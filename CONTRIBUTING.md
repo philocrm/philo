@@ -16,10 +16,19 @@ chooses to keep lives in a lead's free-form `details`
 operator defines for a funnel
 ([ADR-0014](docs/adr/0014-typed-fields-checklists-stage-timers.md)).
 
+## License of contributions
+
+Philo is licensed under the [AGPL-3.0](LICENSE) with the
+[Philo Module Exception](LICENSE-EXCEPTION.md), an additional permission under
+section 7 of the AGPL. By contributing, you license your contribution under
+those same terms: the AGPL together with that exception. You keep the
+copyright in your contribution; there is no contributor license agreement.
+
 ## Developer Certificate of Origin (DCO)
 
 All commits must be signed off. Signing off certifies that you wrote the patch
-or otherwise have the right to submit it under the project's license, per the
+or otherwise have the right to submit it under the project's license (the AGPL
+with the Philo Module Exception), per the
 [Developer Certificate of Origin](https://developercertificate.org/).
 
 Add a sign-off to each commit:

@@ -163,4 +163,7 @@ DCO sign-off, conventional commits, trunk-based releases.
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[AGPL-3.0](LICENSE), with the [Philo Module Exception](LICENSE-EXCEPTION.md):
+a module that talks to Philo only through the interfaces listed in
+[docs/MODULE-INTERFACES.md](docs/MODULE-INTERFACES.md) may be under any
+license. Philo itself, and every change to it, stays under the AGPL.
