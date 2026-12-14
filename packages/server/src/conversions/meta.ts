@@ -2,8 +2,10 @@
  * Meta's Conversions API — ADR-0015, the first adapter. Events go to a dataset
  * (pixel) as the CRM integration describes them: `action_source:
  * "system_generated"`, `custom_data.event_source: "crm"`, one event per stage
- * a lead enters, matched by Meta's lead id, its click id (`fbc`), and hashed
- * email and phone.
+ * a lead enters, matched by Meta's lead id, its click id (`fbc`) and hashed
+ * email. A website lead's first event is the pixel's own `Lead` instead, sent
+ * as a website event with the pixel's event id so Meta counts the submit once
+ * — ADR-0026. No phone hash is ever sent to Meta (ADR-0026).
  */
 
 import { err, ok, type Result } from '../result.ts'
@@ -32,6 +34,17 @@ const MAX_TEST_EVENT_CODE_LENGTH = 50
 const MAX_ACCESS_TOKEN_LENGTH = 1_000
 /** Stored per attempt; enough to say what went wrong, not a copy of the response. */
 const MAX_ERROR_LENGTH = 300
+
+/** The standard event Meta's pixel fires for a form submit, and a website lead's first server event — ADR-0026. */
+export const META_LEAD_EVENT = 'Lead'
+/**
+ * The first stage's event name before ADR-0026. Retired: a connection that still
+ * names it sends `Lead`, and saving the connection writes `Lead`.
+ */
+export const RETIRED_LEAD_EVENT = 'CRMLead'
+
+/** The CRM integration's marker, on every event that is not a website event. */
+const CRM_CUSTOM_DATA = { event_source: 'crm', lead_event_source: 'Philo' } as const
 
 /**
  * Graph error codes that mean "later", not "never": unknown and service
@@ -76,7 +89,12 @@ async function call(url: string, init: RequestInit, context: SendContext): Promi
   }
 }
 
-function toEvent(conversion: Conversion): Record<string, unknown> {
+/**
+ * One event on the wire. `user_data` never carries `ph`: the core does not hash
+ * a phone for Meta (`sendsPhone`), and a phone hash handed in anyway is dropped
+ * here too — ADR-0026.
+ */
+export function toEvent(conversion: Conversion): Record<string, unknown> {
   const userData: Record<string, unknown> = { external_id: [conversion.externalId] }
   const leadId = conversion.ids['lead_id']
   // A placeholder, swapped for the bare digits once serialized: see `serialize`.
@@ -84,15 +102,37 @@ function toEvent(conversion: Conversion): Record<string, unknown> {
   const fbc = conversion.ids['fbc']
   if (fbc !== undefined) userData['fbc'] = fbc
   if (conversion.emailHash !== undefined) userData['em'] = [conversion.emailHash]
-  if (conversion.phoneHash !== undefined) userData['ph'] = [conversion.phoneHash]
-  return {
+  const event: Record<string, unknown> = {
     event_name: conversion.eventName,
     event_time: Math.floor(conversion.occurredAt.getTime() / 1000),
     event_id: conversion.eventId,
-    action_source: 'system_generated',
-    user_data: userData,
-    custom_data: { event_source: 'crm', lead_event_source: 'Philo' },
   }
+  const { website } = conversion
+  if (website === undefined) {
+    return { ...event, action_source: 'system_generated', user_data: userData, custom_data: { ...CRM_CUSTOM_DATA } }
+  }
+  // A website event: Meta requires the page and the user agent, and recommends the address.
+  userData['client_user_agent'] = website.clientUserAgent
+  if (website.clientIpAddress !== undefined) userData['client_ip_address'] = website.clientIpAddress
+  return { ...event, action_source: 'website', event_source_url: website.eventSourceUrl, user_data: userData }
+}
+
+/** Example data only, for the Test button with a test code: never a real lead. */
+export const TEST_EMAIL = 'test@example.test'
+export const TEST_SOURCE_URL = 'https://example.test/'
+export const TEST_USER_AGENT = 'Mozilla/5.0 (compatible; Philo test event)'
+
+/** The test payload: a website `Lead` built from example data, by the same code as a real one. */
+export function testLeadEvent(now: Date): Record<string, unknown> {
+  return toEvent({
+    eventId: `philo-test-${now.getTime()}`,
+    eventName: META_LEAD_EVENT,
+    occurredAt: now,
+    ids: {},
+    emailHash: sha256Hex(TEST_EMAIL),
+    externalId: sha256Hex('philo-test'),
+    website: { eventSourceUrl: TEST_SOURCE_URL, clientUserAgent: TEST_USER_AGENT },
+  })
 }
 
 /**
@@ -128,6 +168,8 @@ export const metaProvider: ConversionProvider<MetaConfig, MetaSecret> = {
   idTypes: ['lead_id', 'fbc'],
   maxBatch: 1_000,
   maxAgeMs: 7 * 24 * 60 * 60 * 1000,
+  websiteEventName: META_LEAD_EVENT,
+  sendsPhone: false,
 
   parseConfig(raw): Result<MetaConfig, 'invalid_config'> {
     const { datasetId, testEventCode = '' } = raw
@@ -155,7 +197,7 @@ export const metaProvider: ConversionProvider<MetaConfig, MetaSecret> = {
     const name = raw.trim()
     // eslint-disable-next-line no-control-regex
     if (name === '' || name.length > MAX_EVENT_NAME_LENGTH || /[\x00-\x1f\x7f]/.test(name)) return undefined
-    return name
+    return name === RETIRED_LEAD_EVENT ? META_LEAD_EVENT : name
   },
 
   normalizeId(type, raw) {
@@ -186,14 +228,7 @@ export const metaProvider: ConversionProvider<MetaConfig, MetaSecret> = {
       const url = `${GRAPH}/${META_GRAPH_VERSION}/${config.datasetId}?fields=id`
       return call(url, { method: 'GET', headers: { Authorization: `Bearer ${secret.accessToken}` } }, context)
     }
-    const event = {
-      event_name: 'PhiloTest',
-      event_time: Math.floor(Date.now() / 1000),
-      event_id: `philo-test-${Date.now()}`,
-      action_source: 'system_generated',
-      user_data: { external_id: [sha256Hex('philo-test')] },
-      custom_data: { event_source: 'crm', lead_event_source: 'Philo' },
-    }
-    return post(config, secret, [event], context)
+    // With a test code the event lands in the Test Events tab and never counts.
+    return post(config, secret, [testLeadEvent(new Date())], context)
   },
 }

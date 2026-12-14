@@ -229,7 +229,7 @@ describe('/api/v1/funnels/:id/conversions', () => {
 })
 
 describe('sending to Meta', () => {
-  it('sends a lead entering a reported stage: ids and hashes, nothing else', async () => {
+  it('sends a lead entering a reported stage: ids and the email hash, nothing else', async () => {
     const h = await harness()
     await enabled(h)
     const leadId = await submit(h, {
@@ -255,13 +255,16 @@ describe('sending to Meta', () => {
         lead_id: Number(LEAD_ID),
         fbc: FBC,
         em: [sha256('jo@example.com')],
-        ph: [sha256('16505551212')],
       },
     })
+    // Never a phone hash to Meta, though the default `contactFields` lists phone — ADR-0026.
+    expect(event!['user_data']).not.toHaveProperty('ph')
     expect(event!['event_id']).toMatch(new RegExp(`^philo-${leadId}-`))
     expect(typeof event!['event_time']).toBe('number')
     const sent = JSON.stringify(call.body)
-    for (const plain of ['Jo Smith', 'jo@example.com', '650 555', 'secret-licence-number']) expect(sent).not.toContain(plain)
+    for (const plain of ['Jo Smith', 'jo@example.com', '650 555', sha256('16505551212'), 'secret-licence-number']) {
+      expect(sent).not.toContain(plain)
+    }
 
     const [connection] = ((await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {
       connections: Array<Record<string, unknown>>
@@ -446,11 +449,26 @@ describe('Test', () => {
     expect((h.calls[0]!.init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`)
   })
 
-  it('sends a test event when there is a test code', async () => {
+  it('sends one website Lead built from example data when there is a test code (ADR-0026)', async () => {
     const h = await harness()
     const id = await enabled(h, { config: { datasetId: '987654321', testEventCode: 'TEST42' } })
     await h.api(`/funnels/${h.funnelId}/conversions/${id}/test`, { method: 'POST' })
-    expect(h.calls[0]!.body).toMatchObject({ test_event_code: 'TEST42', data: [{ event_name: 'PhiloTest' }] })
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]!.body).toMatchObject({ test_event_code: 'TEST42' })
+    const data = h.calls[0]!.body!['data'] as Array<Record<string, unknown>>
+    expect(data).toHaveLength(1)
+    expect(data[0]).toEqual({
+      event_name: 'Lead',
+      event_time: expect.any(Number),
+      event_id: expect.stringMatching(/^philo-test-\d+$/),
+      action_source: 'website',
+      event_source_url: 'https://example.test/',
+      user_data: {
+        external_id: [sha256('philo-test')],
+        em: [sha256('test@example.test')],
+        client_user_agent: expect.stringContaining('Philo test event'),
+      },
+    })
   })
 
   it('answers incomplete without credentials', async () => {
@@ -487,14 +505,15 @@ describe('which identifiers a connection sends (ADR-0023, #150)', () => {
     }
   })
 
-  it('sends no email with phone only', async () => {
+  it('sends no email with phone only, and still no phone to Meta (ADR-0026)', async () => {
     const h = await harness()
     await enabled(h, { contactFields: ['phone'] })
     await submit(h, { email: 'a@example.com', phone: '+1 650 555 1212', meta_lead_id: LEAD_ID })
     await settle(() => h.calls.length > 0)
     const [event] = events(h)
-    expect(event!.user_data['ph']).toEqual([sha256('16505551212')])
+    expect(event!.user_data).not.toHaveProperty('ph')
     expect(event!.user_data).not.toHaveProperty('em')
+    expect(event!.user_data['lead_id']).toBe(Number(LEAD_ID))
   })
 
   it('still takes sendContact, refuses an unknown identifier, and answers contactFields', async () => {

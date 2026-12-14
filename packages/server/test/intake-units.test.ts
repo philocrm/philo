@@ -110,6 +110,21 @@ describe('mapSubmission', () => {
     expect(({} as Record<string, unknown>)['admin']).toBeUndefined()
   })
 
+  it('takes the tracking keys out of fields, valid or not, and hands them on as sent', () => {
+    const submission = mapSubmission({
+      email: 'dana@example.com',
+      web_lead: 'true',
+      event_id: 'evt-1',
+      page_url: 'https://www.example.com/apply?x=1',
+    })
+    expect(submission.fields).toEqual({ web_lead: 'true' })
+    expect(submission.tracking).toEqual({ eventId: 'evt-1', pageUrl: 'https://www.example.com/apply?x=1' })
+    const invalid = mapSubmission({ email: 'dana@example.com', event_id: ['a', 'b'], page_url: { nested: true } })
+    expect(invalid.fields).toEqual({})
+    expect(invalid.tracking).toEqual({ eventId: ['a', 'b'], pageUrl: { nested: true } })
+    expect(mapSubmission({ email: 'dana@example.com' }).tracking).toEqual({ eventId: undefined, pageUrl: undefined })
+  })
+
   it('ignores an empty honeypot, which is what a human submits', () => {
     const submission = mapSubmission({ email: 'dana@example.com', [HONEYPOT_FIELD]: '' })
     expect(submission.isSpam).toBe(false)

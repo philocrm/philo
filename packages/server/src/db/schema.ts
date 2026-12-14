@@ -734,6 +734,25 @@ export const conversionSends = sqliteTable(
 )
 
 /**
+ * What the browser said about a website lead — ADR-0026: kept from intake until
+ * the lead's first conversion is worked out, then deleted. Only for a lead whose
+ * funnel reports its first stage as a website event. Personal data (an IP
+ * address, a user agent): goes with the lead, and is never logged.
+ */
+export const conversionWebsiteContexts = sqliteTable('conversion_website_contexts', {
+  leadId: integer('lead_id')
+    .primaryKey()
+    .references(() => leads.id, { onDelete: 'cascade' }),
+  /** The browser pixel's event id for the same submit, as the form sent it. */
+  eventId: text('event_id'),
+  /** Scheme, host and path of the page the form was on. */
+  eventSourceUrl: text('event_source_url'),
+  clientUserAgent: text('client_user_agent'),
+  clientIpAddress: text('client_ip_address'),
+  createdAt: createdAt(),
+})
+
+/**
  * People who asked not to be shared with ad platforms — ADR-0023. Hashes only,
  * and no link to a lead, so an entry outlives the lead it came from.
  */

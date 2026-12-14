@@ -94,8 +94,11 @@ Lead data leaves the instance only where an admin configured it: email, push
 and webhooks to destinations they chose, and ad platforms
 ([ADR-0015](docs/adr/0015-conversion-tracking-integrations.md)) only as
 platform-issued ids and SHA-256 hashes of email and phone, never names,
-details or field values. A conversion adapter never widens what the core
-sends; anything past ADR-0015's bounds needs a new ADR. Consent for ad
+details or field values. The one exception is a website lead's first Meta
+event, which carries the page, user agent and IP address the browser gave
+([ADR-0026](docs/adr/0026-meta-website-lead-event.md)); Meta never gets a
+phone hash. A conversion adapter never widens what the core
+sends; anything past these bounds needs a new ADR. Consent for ad
 measurement is the operator's job; Philo builds no consent record-keeping.
 
 If you find yourself building a regulated workflow or a hardcoded PII column,

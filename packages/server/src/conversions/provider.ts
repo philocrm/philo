@@ -10,7 +10,11 @@ import type { Result } from '../result.ts'
 
 /** One conversion, as the core hands it to an adapter. Everything personal in it is already hashed. */
 export interface Conversion {
-  /** Stable per connection, lead and event, so the platform drops a resend — ADR-0023. */
+  /**
+   * Stable per connection, lead and event, so the platform drops a resend —
+   * ADR-0023. A website event uses the browser tag's id for the same submit
+   * instead, when the form sent one — ADR-0026.
+   */
   eventId: string
   eventName: string
   occurredAt: Date
@@ -24,6 +28,19 @@ export interface Conversion {
   externalId: string
   /** The lead's consent answer, when the connection names a consent key. */
   consent?: boolean | undefined
+  /**
+   * Set when this is the lead's first event sent as a website event — ADR-0026:
+   * what the browser said at intake. Personal data; never logged. Absent, the
+   * event is the platform's CRM kind.
+   */
+  website?: WebsiteFacts | undefined
+}
+
+/** A website event's required page and browser, and the caller's address when known. */
+export interface WebsiteFacts {
+  eventSourceUrl: string
+  clientUserAgent: string
+  clientIpAddress?: string | undefined
 }
 
 export interface SendOutcome {
@@ -50,6 +67,18 @@ export interface ConversionProvider<Config = Record<string, unknown>, Secret = R
   readonly maxBatch: number
   /** A conversion older than this cannot be sent, so a retry past it is dropped. */
   readonly maxAgeMs: number
+  /**
+   * The event the platform's browser tag fires for a form submit (Meta: `Lead`).
+   * When a lead's first stage is reported under this name, its first event goes
+   * as a website event, deduplicated against the tag — ADR-0026. Undefined: the
+   * platform has none, and every event is a CRM event.
+   */
+  readonly websiteEventName?: string
+  /**
+   * False when the platform is never sent a phone hash, whatever a connection's
+   * `contactFields` say (Meta, ADR-0026). Default true.
+   */
+  readonly sendsPhone?: boolean
   /**
    * Checks and normalizes the non-secret settings, merged over what is stored.
    * Answers an error code for the caller to show.

@@ -15,6 +15,7 @@ import type { LeadRecord } from '../leads/service.ts'
 import { isConsent, normalizeEmail, normalizePhone, sha256Hex } from './hashing.ts'
 import type { Conversion, Fetch, SendContext, SendOutcome } from './provider.ts'
 import { claimSend, isSuppressed, markSent, releaseSend, releaseUnsent } from './suppressions.ts'
+import { takeWebsiteContext, type WebsiteContext } from './website.ts'
 import {
   countSent,
   countSkipped,
@@ -58,6 +59,12 @@ export function sendContext(tuning: ConversionTuning): SendContext {
  * while one is required, or nothing left to match on. Reads the platform ids
  * (from the named intake keys and the captured click ids), the email, the
  * phone and the consent answer, and nothing else about the lead.
+ *
+ * `website` is what intake kept from the browser, handed in only for the
+ * lead's first event — ADR-0026. When the event is the platform's website
+ * event, its event id is the browser tag's (else the stable one), and it goes
+ * as a website event if both the page and the user agent are known; without
+ * them it goes as a CRM event under the same name.
  */
 export function buildConversion(
   db: Db,
@@ -66,6 +73,7 @@ export function buildConversion(
   eventName: string,
   change: { occurredAt: string },
   salt: string,
+  website?: WebsiteContext,
 ): Conversion | undefined {
   const { provider } = target
   // The opt-out list beats everything, consent included — ADR-0023.
@@ -93,14 +101,17 @@ export function buildConversion(
     const email = normalizeEmail(lead.email)
     if (email !== undefined) emailHash = sha256Hex(provider.normalizeEmail?.(email) ?? email)
   }
-  if (target.contactFields.includes('phone')) {
+  // A platform that is never sent a phone never has one read — ADR-0026.
+  if (target.contactFields.includes('phone') && provider.sendsPhone !== false) {
     const phone = normalizePhone(lead.phone, target.phoneCountryCode)
     if (phone !== undefined) phoneHash = sha256Hex(provider.normalizePhone?.(phone) ?? phone)
   }
   if (Object.keys(ids).length === 0 && emailHash === undefined && phoneHash === undefined) return undefined
 
+  const site = website !== undefined && eventName === provider.websiteEventName ? website : undefined
+  const { eventSourceUrl, clientUserAgent, clientIpAddress } = site ?? {}
   return {
-    eventId: conversionEventId(target.id, lead.id, eventName),
+    eventId: site?.eventId ?? conversionEventId(target.id, lead.id, eventName),
     eventName,
     occurredAt: new Date(change.occurredAt),
     ids,
@@ -108,6 +119,10 @@ export function buildConversion(
     phoneHash,
     externalId: sha256Hex(`${salt}:${lead.id}`),
     consent: target.consentKey === '' ? undefined : true,
+    website:
+      eventSourceUrl == null || clientUserAgent == null
+        ? undefined
+        : { eventSourceUrl, clientUserAgent, clientIpAddress: clientIpAddress ?? undefined },
   }
 }
 
@@ -232,13 +247,15 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
     if (event.type !== 'lead.created' && event.type !== 'lead.stage_changed') return
     const { lead } = event.data
     if (lead === undefined || lead.isSpam) return
+    // Kept by intake for the first event only, so taken (and deleted) here whatever happens next — ADR-0026.
+    const website = event.type === 'lead.created' ? takeWebsiteContext(db, lead.id) : undefined
     const targets = enabledTargets(db, lead.funnelId)
     if (targets.length === 0) return
     const salt = externalIdSalt(db)
     for (const target of targets) {
       const eventName = target.stageEvents.get(lead.stageId)
       if (eventName === undefined) continue
-      const conversion = buildConversion(db, target, lead, eventName, event, salt)
+      const conversion = buildConversion(db, target, lead, eventName, event, salt, website)
       // Already sent, or on its way, for this connection and event: once is all — ADR-0023.
       if (conversion === undefined || !claimSend(db, target.id, lead.id, eventName)) countSkipped(db, target.id)
       else enqueue(target.id, { leadId: lead.id, conversion })

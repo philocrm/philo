@@ -230,6 +230,12 @@ Full rationale for the generality decision:
   `event_name`, `sent_at` (null: in flight), `created_at`; primary key on the
   first three. What each ad-platform connection already reported
   ([ADR-0023](adr/0023-conversions-send-once-opt-outs.md)).
+- **`conversion_website_contexts`** — `lead_id` (primary key, cascades),
+  `event_id`, `event_source_url`, `client_user_agent`, `client_ip_address`,
+  `created_at`. What the browser said about a website lead, kept from intake
+  until its first conversion is worked out, then deleted; only for a lead whose
+  funnel reports its first stage as Meta's `Lead`
+  ([ADR-0026](adr/0026-meta-website-lead-event.md)).
 - **`conversion_suppressions`** — `id`, `kind` (`email` | `phone`), `hash`
   (SHA-256 hex), `actor`, `created_at`; unique on kind and hash. The ad opt-out
   list: hashes only, no link to a lead (ADR-0023).
@@ -283,7 +289,8 @@ whatever lead events it was delivered, details included. Deleting sends
 waiting to retry is dropped rather than re-sending the deleted lead. The same
 holds for ad platforms (ADR-0015): conversions waiting to send or retry are
 dropped, and what a platform already received, hashed, stays with it. The
-lead's send records go with it; an entry it put on the ad opt-out list stays,
+lead's send records and any browser context kept for its first conversion
+(ADR-0026) go with it; an entry it put on the ad opt-out list stays,
 since it holds only hashes and exists to outlive the lead (ADR-0023).
 
 Gone from the tables is not gone from the file. Three things, all of them
@@ -328,8 +335,9 @@ DEPLOYMENT.md (Backup).
   real secret is a documented upgrade, not a requirement.
 - **Field mapping: convention over configuration.** Reserved names — `name`
   (or `first_name` + `last_name`), `email`, `phone` — map to columns;
-  everything else lands untouched in `fields` JSON. A renamed or added form
-  field can never drop a submission. Only validation: at least one of email
+  everything else lands untouched in `fields` JSON, except the honeypot and
+  the tracking keys `event_id` and `page_url` (below), which are never
+  stored there. A renamed or added form field can never drop a submission. Only validation: at least one of email
   or phone, else 422.
 - **Attribution** ([ADR-0018](adr/0018-lead-attribution.md)): the fixed keys
   `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`,
@@ -337,7 +345,18 @@ DEPLOYMENT.md (Backup).
   the click ids `fbclid`, `gclid`, `gbraid`, `wbraid`, `ttclid` and
   `li_fat_id` are copied, cleaned and capped, into `leads.attribution`. A
   value that does not fit is dropped from it, never a reason to refuse the
-  lead, and every key stays in `fields` as sent. The lead list filters by
+  lead, and every key stays in `fields` as sent.
+- **Website conversion context** ([ADR-0026](adr/0026-meta-website-lead-event.md)):
+  the optional keys `event_id` (the Meta pixel's `eventID` for the submit: a
+  non-empty string, at most 100 characters, no control characters; anything
+  else counts as missing) and `page_url` (the page's full URL), with the
+  request's `User-Agent`, `Referer` and `Origin` and the caller's public
+  address (by the rate limit's proxy rule), are kept in
+  `conversion_website_contexts` only when the funnel has an enabled
+  connection reporting its first stage as `Lead`, and only until that event is
+  worked out. Both keys are taken out of the submission like the honeypot,
+  whether or not the context is kept, so neither is ever in `fields` nor the
+  dedupe key. The lead list filters by
   `utmSource`, `utmMedium` and `utmCampaign`, exact and ignoring case.
   The PWA offers these and every other lead-list filter as operators in one
   search box, parsed into the same query parameters
@@ -463,7 +482,9 @@ Full rationale: [ADR-0010](adr/0010-change-feed-and-webhooks.md).
 
 Full rationale: [ADR-0015](adr/0015-conversion-tracking-integrations.md);
 send-once, the opt-out list and `contactFields` in
-[ADR-0023](adr/0023-conversions-send-once-opt-outs.md).
+[ADR-0023](adr/0023-conversions-send-once-opt-outs.md); Meta's website `Lead`
+and the end of phone hashes to Meta in
+[ADR-0026](adr/0026-meta-website-lead-event.md).
 
 - **A third consumer of the change feed**, in `packages/server/src/conversions`.
   A funnel's admin adds a connection to an ad platform account
@@ -494,7 +515,8 @@ send-once, the opt-out list and `contactFields` in
   sent), each only if the connection's `contactFields` lists it, a hash of a per-instance salt and the lead id as the external id, and
   the consent answer if a consent key is named. Names, `details`, typed field
   values, checklist answers, attachments, IP addresses and user agents are never
-  sent. By default a lead without an id the platform issued is skipped.
+  sent, except a website lead's first Meta event (below). By default a lead
+  without an id the platform issued is skipped.
 - **Delivery** follows webhooks: a failure is retried twice (10 s, 60 s) unless
   the adapter says it is permanent, a retry is dropped once the lead is deleted
   or the conversion is past the platform's maximum age, and nothing survives a
@@ -507,8 +529,15 @@ send-once, the opt-out list and `contactFields` in
   digits) and `fbc`. Events go to `graph.facebook.com/<META_GRAPH_VERSION>/<dataset>/events`
   with `action_source: "system_generated"` and `custom_data: { event_source:
   "crm", lead_event_source: "Philo" }`, up to 1,000 per batch, at most 7 days
-  old. Test sends a `PhiloTest` event when a test code is set, and otherwise
-  checks the token can read the dataset.
+  old. No phone hash is ever read or sent for Meta, whatever `contactFields`
+  says (ADR-0026). A lead's first event (`lead.created`), when its stage is
+  reported as `Lead` (a stored `CRMLead` is read as `Lead`), is a **website
+  event**: `action_source: "website"`, `event_source_url`,
+  `user_data.client_user_agent` and, when known, `client_ip_address`, no
+  `custom_data`, and the form's `event_id` when it sent a valid one (else the
+  stable id). Without a page or a user agent it goes as a CRM `Lead`. Test
+  sends one website `Lead` built from example data (`test@example.test`) when
+  a test code is set, and otherwise checks the token can read the dataset.
 - **Google** (`google.ts`, [ADR-0021](adr/0021-google-ads-conversions.md)):
   `config` is `{ customerId, loginCustomerId, auth }` (10-digit Google Ads ids,
   dashes dropped; `auth` is `service_account` until the hosted sign-in, 2.5),

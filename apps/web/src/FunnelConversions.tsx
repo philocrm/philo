@@ -117,7 +117,7 @@ const META: Platform = {
   testPassed: (values) =>
     (values['testEventCode'] ?? '').trim() === ''
       ? 'Test passed: the token can reach this dataset.'
-      : 'Test event sent. Look for PhiloTest in Events Manager, Test events.',
+      : 'Test event sent. Look for a Lead event from test@example.test in Events Manager, Test events.',
 }
 
 const GOOGLE: Platform = {

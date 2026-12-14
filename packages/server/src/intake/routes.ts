@@ -1,7 +1,13 @@
 import { asc, eq } from 'drizzle-orm'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { clientKey } from '../client-key.ts'
+import { clientKey, publicClientAddress } from '../client-key.ts'
+import {
+  captureWebsiteContext,
+  storeWebsiteContext,
+  wantsWebsiteContext,
+  type WebsiteContext,
+} from '../conversions/website.ts'
 import type { Db } from '../db/index.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { intakeForms, leadEvents, leads, stages } from '../db/schema.ts'
@@ -209,7 +215,12 @@ function isSupportedContentType(c: Context): boolean {
  * undefined when the form's funnel has no stage to file the lead under, which
  * the last-stage rule in stages/service.ts keeps from happening.
  */
-function createLead(db: Db, form: IntakeForm, submission: Submission): CreatedLead | undefined {
+function createLead(
+  db: Db,
+  form: IntakeForm,
+  submission: Submission,
+  website: () => WebsiteContext,
+): CreatedLead | undefined {
   return db.transaction((tx) => {
     // The first stage of the form's own funnel — ADR-0009.
     const funnelId = form.pipelineId ?? defaultFunnelId(db)
@@ -251,6 +262,10 @@ function createLead(db: Db, form: IntakeForm, submission: Submission): CreatedLe
       .returning({ id: leads.id })
       .all()
     if (lead === undefined) throw new Error('intake insert returned no lead')
+
+    // What the browser said, kept only for a lead whose first event is a website
+    // event, and only until that event is worked out — ADR-0026. Spam never.
+    if (!submission.isSpam && wantsWebsiteContext(db, funnelId, stage.id)) storeWebsiteContext(tx, lead.id, website())
 
     tx.insert(leadEvents)
       .values({
@@ -342,7 +357,17 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
     const seen = dedupe.leadFor(hash)
     if (seen !== undefined && leadExists(deps.db, seen)) return accepted(c)
 
-    const created = createLead(deps.db, form, submission)
+    const created = createLead(deps.db, form, submission, () =>
+      captureWebsiteContext({
+        eventId: submission.tracking.eventId,
+        pageUrl: submission.tracking.pageUrl,
+        userAgent: c.req.header('user-agent'),
+        referer: c.req.header('referer'),
+        origin: c.req.header('origin'),
+        allowedOrigins: allowedOrigins(form),
+        clientAddress: publicClientAddress(c, deps.trustProxy),
+      }),
+    )
     if (created === undefined) return c.json({ error: 'no_stage_configured' }, 503)
     dedupe.record(hash, created.id)
 

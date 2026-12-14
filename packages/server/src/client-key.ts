@@ -22,6 +22,18 @@ export function clientKey(c: Context, trustProxy = false): string {
 }
 
 /**
+ * The caller's own address, by the same rule as `clientKey` but whole (no /64),
+ * or undefined when there is none a third party could use: no socket, or a
+ * private address — the proxy itself when `PHILO_TRUSTED_PROXY` is not set.
+ * Personal data: for a website conversion only (ADR-0026), never logged.
+ */
+export function publicClientAddress(c: Context, trustProxy = false): string | undefined {
+  const address = resolveClientAddress(peerAddress(c), c.req.header('x-forwarded-for'), trustProxy)
+  if (address === UNKNOWN_ADDRESS || isPrivateAddress(address)) return undefined
+  return address
+}
+
+/**
  * The caller's address, given what the socket says and what the proxy claims.
  *
  * `X-Forwarded-For` is only trustworthy from the right, and only as far as the

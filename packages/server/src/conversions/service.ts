@@ -134,13 +134,24 @@ function parseJson<T>(raw: string | null, fallback: T, check: (value: unknown) =
 
 const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/**
+ * The stored mapping, each name read through the adapter's normalization, so a
+ * name the adapter has since retired (Meta's `CRMLead`, ADR-0026) is answered
+ * and sent as its replacement without rewriting the row.
+ */
 function storedStageEvents(row: Row): StageEvent[] {
-  return parseJson<unknown[]>(row.stageEvents, [], Array.isArray).filter(
-    (entry): entry is StageEvent =>
-      isObject(entry) &&
-      Number.isSafeInteger((entry as StageEvent).stageId) &&
-      typeof (entry as StageEvent).eventName === 'string',
-  )
+  const provider = PROVIDERS[row.provider]
+  return parseJson<unknown[]>(row.stageEvents, [], Array.isArray)
+    .filter(
+      (entry): entry is StageEvent =>
+        isObject(entry) &&
+        Number.isSafeInteger((entry as StageEvent).stageId) &&
+        typeof (entry as StageEvent).eventName === 'string',
+    )
+    .map((entry) => ({
+      stageId: entry.stageId,
+      eventName: provider?.normalizeEventName(entry.eventName) ?? entry.eventName,
+    }))
 }
 
 function storedClickIdKeys(row: Row): Record<string, string> {

@@ -1,6 +1,6 @@
 # 0023 — Conversions: send each lead once, an opt-out list, and which identifiers go
 
-- **Status:** Accepted
+- **Status:** Accepted (the event id of a website lead's first Meta event, and `contactFields` for Meta, amended by [0026](0026-meta-website-lead-event.md))
 - **Date:** 2026-12-08
 - **Amends:** [0015](0015-conversion-tracking-integrations.md) (delivery, `sendContact`, the event id, the skip rules)
 

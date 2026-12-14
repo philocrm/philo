@@ -57,7 +57,11 @@ act on the default one, so read the funnel list first.
 - ${base}/api/v1/... — REST: the API itself. MCP is a client of it.
 - ${base}/api/intake/{form_key} — public form intake. No credential, and not for you.
   Each funnel has its own form key, so the URL alone files a submission into the
-  right funnel; GET /funnels lists every form's \`intakeUrl\`.
+  right funnel; GET /funnels lists every form's \`intakeUrl\`. Optional keys
+  for Meta's website \`Lead\`: \`event_id\` (the pixel's \`eventID\` for the
+  submit; at most 100 characters, no control characters, else ignored) and
+  \`page_url\` (the page's full URL; only scheme, host and path are used).
+  Neither is stored in the lead's fields.
 - ${base}/version — {"name":"philo","version":"..."}. No credential.
 - ${base}/llms.txt — this file.
 
@@ -355,6 +359,16 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   identifiers in \`contactFields\` (\`["email", "phone"]\` by default; \`[]\`
   for ids only), never its name, details or field values, and by default only
   if it carries an id the platform issued. The secret is never answered back.
+  Meta never gets a phone hash, whatever \`contactFields\` says. A Meta
+  connection that reports the first stage as \`Lead\` (a stored \`CRMLead\` is
+  read as \`Lead\`) sends a new lead's first event as a website event: the
+  page (\`page_url\`, else the Referer, else the Origin, else the form's
+  first allowed origin), the browser's user agent and, when known, its IP
+  address, with the form's \`event_id\`, or when there is none the stable
+  \`philo-<lead id>-<hash>\` id. Without a user agent or page it goes as a
+  CRM event. Other stages stay CRM events. With a \`testEventCode\`, Test
+  sends one example \`Lead\` (test@example.test) to Events Manager's Test
+  Events tab.
 - GET /conversions/suppressions, POST, DELETE /conversions/suppressions/{id}
   — the ad-platform opt-out list, hashes only. POST \`{"email": "..."}\`,
   \`{"phone": "+1 ...", "countryCode": "1"}\` or \`{"leadId": n}\` (any
