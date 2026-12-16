@@ -272,13 +272,13 @@ describe('changing a person — PATCH /api/v1/users/:id', () => {
     }
   })
 
-  it('never leaves the instance without an admin who has access', () => {
+  it('never leaves the instance without an admin who has access', async () => {
     const testApp = createTestApp()
     const onlyAdmin = createPerson(testApp, { email: 'only@example.com', role: 'admin' })
     const other = createPerson(testApp, { email: 'other@example.com', role: 'user' })
     const mode = { policy: ROLES_ON_ACCOUNTS, builtIn: true }
     for (const patch of [{ role: 'user' as const }, { disabled: true }]) {
-      expect(updatePerson(testApp.db, mode, other, onlyAdmin, patch)).toEqual({ ok: false, error: 'last_admin' })
+      expect(await updatePerson(testApp.tenant, mode, other, onlyAdmin, patch)).toEqual({ ok: false, error: 'last_admin' })
     }
     expect(testApp.db.select().from(users).where(eq(users.id, onlyAdmin)).all()[0]).toMatchObject({
       role: 'admin',

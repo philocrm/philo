@@ -6,7 +6,8 @@ import { hashPassword, verifyPassword } from '../auth/password.ts'
 import { waitOut } from '../auth/rate-limit.ts'
 import type { AuthGuards } from '../auth/routes.ts'
 import type { Role } from '../auth/session.ts'
-import type { Db } from '../db/index.ts'
+import { transaction } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { users } from '../db/schema.ts'
 import { readJsonBody } from '../json-body.ts'
 import { hashAccessToken } from '../oauth/tokens.ts'
@@ -26,7 +27,7 @@ import {
 export const MAX_NAME_LENGTH = 200
 
 export interface UserRoutesDeps {
-  db: Db
+  tenant: PhiloTenantContext
   mode: PeopleMode
   /** Where invite and reset links open: the built-in IdP's origin. */
   publicBaseUrl: string
@@ -74,10 +75,10 @@ function fail(c: Context, error: string) {
  */
 export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
-  const { db, mode } = deps
+  const { tenant, mode } = deps
 
-  routes.get('/', (c) =>
-    c.json({ users: listPeople(db, mode), invites: mode.builtIn, rolesManagedByIdp: mode.policy.rolesFromIdp }),
+  routes.get('/', async (c) =>
+    c.json({ users: await listPeople(tenant, mode), invites: mode.builtIn, rolesManagedByIdp: mode.policy.rolesFromIdp }),
   )
 
   routes.post('/', async (c) => {
@@ -91,7 +92,7 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     const name = parseName(body['name'])
     if (name === false) return c.json({ error: 'invalid_name' }, 400)
 
-    const result = await invitePerson(db, mode, { email, role, name: name ?? null }, currentUser(c).id)
+    const result = await invitePerson(tenant, mode, { email, role, name: name ?? null }, currentUser(c).id)
     if (!result.ok) return fail(c, result.error)
     const { person, link } = result.value
     return c.json(
@@ -115,7 +116,7 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
       if (typeof body['disabled'] !== 'boolean') return c.json({ error: 'invalid_request' }, 400)
       patch.disabled = body['disabled']
     }
-    const result = updatePerson(db, mode, currentUser(c).id, id, patch)
+    const result = await updatePerson(tenant, mode, currentUser(c).id, id, patch)
     return result.ok ? c.json({ user: result.value }) : fail(c, result.error)
   })
 
@@ -123,17 +124,17 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     if (!mode.builtIn) return c.json({ error: 'managed_by_idp' }, 409)
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = await reinvitePerson(db, mode, id, currentUser(c).id)
+    const result = await reinvitePerson(tenant, mode, id, currentUser(c).id)
     if (!result.ok) return fail(c, result.error)
     const { person, link } = result.value
     return c.json({ user: person, inviteUrl: linkUrl(deps.publicBaseUrl, link.token), expiresAt: link.expiresAt.toISOString() })
   })
 
-  routes.post('/:id/reset-link', (c) => {
+  routes.post('/:id/reset-link', async (c) => {
     if (!mode.builtIn) return c.json({ error: 'managed_by_idp' }, 409)
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = issueResetLink(db, mode, id, currentUser(c).id)
+    const result = await issueResetLink(tenant, mode, id, currentUser(c).id)
     if (!result.ok) return fail(c, result.error)
     return c.json({ resetUrl: linkUrl(deps.publicBaseUrl, result.value.token), expiresAt: result.value.expiresAt.toISOString() })
   })
@@ -155,7 +156,11 @@ async function currentPasswordMatches(
   if (typeof given !== 'string' || given === '') return false
   const key = `account:${userId}`
   if (!(await waitOut(guards.throttle.recordAttempt(key), c.req.raw.signal))) return false
-  const [row] = deps.db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId)).all()
+  const [row] = await deps.tenant.db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
   if (row === undefined) return false
   if (!guards.hashGate.tryAcquire()) return 'busy'
   try {
@@ -170,15 +175,15 @@ async function currentPasswordMatches(
 /** A person's own account — ADR-0012. Open to every user. */
 export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
-  const { db, guards } = deps
+  const { tenant, guards } = deps
 
-  const account = (c: Context<AuthEnv>) => {
+  const account = async (c: Context<AuthEnv>) => {
     const user = currentUser(c)
-    const [row] = db
+    const [row] = await tenant.db
       .select({ name: users.name, email: users.email, followUpDigest: users.followUpDigest })
       .from(users)
       .where(eq(users.id, user.id))
-      .all()
+      .limit(1)
     return {
       account: {
         id: user.id,
@@ -192,7 +197,7 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     }
   }
 
-  routes.get('/', (c) => c.json(account(c)))
+  routes.get('/', async (c) => c.json(await account(c)))
 
   routes.patch('/', async (c) => {
     const body = await readJsonBody(c)
@@ -213,9 +218,9 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
       if (matches === 'busy') return c.json({ error: 'busy' }, 429)
       if (!matches) return c.json({ error: 'wrong_password' }, 400)
     }
-    const changed = db.transaction((tx) => {
+    const changed = await transaction(tenant, async (tx) => {
       if (email !== undefined) {
-        const holder = tx.select({ id: users.id }).from(users).where(eq(users.email, email)).all()[0]
+        const [holder] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
         if (holder !== undefined && holder.id !== userId) return false
       }
       const set = {
@@ -223,11 +228,11 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
         ...(email === undefined ? {} : { email }),
         ...(followUpDigest === undefined ? {} : { followUpDigest }),
       }
-      if (Object.keys(set).length > 0) tx.update(users).set(set).where(eq(users.id, userId)).run()
+      if (Object.keys(set).length > 0) await tx.update(users).set(set).where(eq(users.id, userId))
       return true
     })
     if (!changed) return c.json({ error: 'email_taken' }, 409)
-    return c.json(account(c))
+    return c.json(await account(c))
   })
 
   routes.post('/password', async (c) => {
@@ -248,7 +253,7 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
       guards.hashGate.release()
     }
     const token = bearerToken(c.req.header('authorization'))
-    changePassword(db, userId, passwordHash, token === undefined ? undefined : hashAccessToken(token))
+    await changePassword(tenant, userId, passwordHash, token === undefined ? undefined : hashAccessToken(token))
     return c.body(null, 204)
   })
 

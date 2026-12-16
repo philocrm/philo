@@ -6,10 +6,10 @@ afterEach(() => {
   cleanupTestApps()
 })
 
-function run(args: string[], env: NodeJS.ProcessEnv) {
+async function run(args: string[], env: NodeJS.ProcessEnv) {
   const out: string[] = []
   const err: string[] = []
-  const code = runCli(args, env, { out: (line) => out.push(line), err: (line) => err.push(line) })
+  const code = await runCli(args, env, { out: (line) => out.push(line), err: (line) => err.push(line) })
   return { code, out, err }
 }
 
@@ -19,7 +19,7 @@ describe('philo reset-link', () => {
     await setupAdmin(testApp)
     const env = { PHILO_DATA_DIR: testApp.dataDir, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
 
-    const { code, out } = run(['reset-link', ADMIN_EMAIL.toUpperCase()], env)
+    const { code, out } = await run(['reset-link', ADMIN_EMAIL.toUpperCase()], env)
     expect(code).toBe(0)
     const url = new URL(out[0]!)
     expect(url.origin).toBe(TEST_PUBLIC_BASE_URL)
@@ -36,8 +36,8 @@ describe('philo reset-link', () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
     const env = { PHILO_DATA_DIR: testApp.dataDir, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
-    expect(run(['reset-link', 'nobody@example.com'], env).code).toBe(1)
-    expect(run(['reset-link'], env).code).toBe(2)
-    expect(run(['something-else', ADMIN_EMAIL], env).code).toBe(2)
+    expect((await run(['reset-link', 'nobody@example.com'], env)).code).toBe(1)
+    expect((await run(['reset-link'], env)).code).toBe(2)
+    expect((await run(['something-else', ADMIN_EMAIL], env)).code).toBe(2)
   })
 })

@@ -263,7 +263,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // invite and reset links, and a person changing their own password.
   const authGuards = options.externalIdp === undefined ? createAuthGuards(options.authTuning ?? {}) : undefined
   const people = {
-    db: options.tenant.db,
+    tenant: options.tenant,
     mode: { policy: deps.access ?? accessPolicyOf(options.externalIdp), builtIn: options.externalIdp === undefined },
     publicBaseUrl: options.publicBaseUrl,
     guards: authGuards,
