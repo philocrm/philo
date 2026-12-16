@@ -1,8 +1,11 @@
 import { Client, StreamableHTTPClientTransport, type Transport } from '@modelcontextprotocol/client'
 import { Hono } from 'hono'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApiKey } from '../../../packages/server/src/auth/api-keys.ts'
+import { BLOB_DIRNAME } from '../../../packages/server/src/blobs/fs-store.ts'
 import { MAX_ATTACHMENT_BYTES } from '../../../packages/server/src/leads/attachments.ts'
 import {
   ATTACHMENT_BUSY_ERROR,
@@ -43,15 +46,13 @@ function createTestApp(): TestApp {
   return { ...server, app: app as unknown as TestApp['app'] }
 }
 
-interface CountRow {
-  n: number
-}
-
+/** Bytes in the blob store — ADR-0027 — as the filesystem holds them. */
 function storedBytes(testApp: TestApp): number {
-  const row = testApp.db.$client
-    .prepare('SELECT coalesce(sum(length(data)), 0) AS n FROM lead_attachment_blobs')
-    .get() as CountRow
-  return row.n
+  const root = join(testApp.dataDir, BLOB_DIRNAME)
+  if (!existsSync(root)) return 0
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .reduce((sum, entry) => sum + statSync(join(entry.parentPath, entry.name)).size, 0)
 }
 
 async function setup() {
