@@ -1,6 +1,6 @@
 # 0027 — A tenancy provider, and pluggable database and file backends
 
-- **Status:** Accepted
+- **Status:** Accepted (phases amended by [0028](0028-async-data-layer.md): the context and async passes are one, per domain)
 - **Date:** 2026-12-16
 - **Amends:** the "single-tenant, permanently" rule in AGENTS.md, DESIGN.md
   and the README; [ADR-0002](0002-sqlite-over-postgres.md), which chose SQLite

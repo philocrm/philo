@@ -47,4 +47,5 @@ named `NNNN-short-kebab-title.md`.
 - [0024 — Saved views on the lead list, and asking for a field on entering a stage](0024-saved-views-and-close-reason.md)
 - [0025 — Skills served by the MCP server, and the MCP SDK's v2 line](0025-mcp-skills.md)
 - [0026 — An AGPL section 7 exception for modules built on listed interfaces](0026-agpl-module-exception.md) (Proposed)
-- [0027 — A tenancy provider, and pluggable database and file backends](0027-tenancy-provider-and-backends.md) (amends 0002, 0008 and the single-tenant rule)
+- [0027 — A tenancy provider, and pluggable database and file backends](0027-tenancy-provider-and-backends.md) (amends 0002, 0008 and the single-tenant rule; phases amended by 0028)
+- [0028 — The async data layer: one pass per domain, and how services stay dialect-neutral](0028-async-data-layer.md) (amends 0027's phases)
