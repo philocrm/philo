@@ -75,14 +75,14 @@ export function bootServer(config: Config): BootedServer {
 
   const pushDeps = { db, appUrl: config.appUrl, vapidKeys: vapid.keys, access }
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
-  startDigestRunner({ db, appUrl: config.appUrl, createSender, access, push: pushDeps })
+  startDigestRunner({ tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access, push: pushDeps })
   const liveFeed = new LiveFeed()
   const changeFeed = new ChangeFeed()
   startWebhookDelivery(db, changeFeed)
   // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
   startConversionDelivery(db, changeFeed)
   // The one unattended writer — ADR-0014. Publishes its own moves.
-  startRuleRunner(db, changeFeed)
+  startRuleRunner(tenancy.resolve(), changeFeed)
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
   startReplyNotifications({ db, appUrl: config.appUrl, changes: changeFeed, live: liveFeed, push: pushDeps })
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.

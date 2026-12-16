@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { hasAccess, ACCOUNT_COLUMNS, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads, pipelines, stages, users } from '../db/schema.ts'
 import { isEmailConfigured, readEmailSettings } from '../email/settings.ts'
 import { smtpSender, type EmailSenderFactory } from '../email/transport.ts'
@@ -33,7 +34,8 @@ export const DIGEST_SWEEP_MS = 60_000
 export const FOLLOW_UPS_PATH = '/follow-ups'
 
 export interface DigestDeps {
-  db: Db
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   appUrl: string
   createSender?: EmailSenderFactory | undefined
   access?: AccessPolicy | undefined
@@ -60,9 +62,9 @@ export interface DueFollowUps {
 }
 
 /** Due, non-spam next steps, overdue first (soonest first is overdue first), up to the email limit. */
-export function dueFollowUps(db: Db, clock: LocalClock): DueFollowUps {
+export async function dueFollowUps(db: Executor, clock: LocalClock): Promise<DueFollowUps> {
   const where = and(eq(leads.isSpam, false), nextStepCondition('due', clock))
-  const rows = db
+  const rows = await db
     .select({
       id: leads.id,
       name: leads.name,
@@ -79,15 +81,13 @@ export function dueFollowUps(db: Db, clock: LocalClock): DueFollowUps {
     .where(where)
     .orderBy(asc(leads.nextStepAt), asc(leads.id))
     .limit(DIGEST_EMAIL_LIMIT)
-    .all()
-  const [counts] = db
+  const [counts] = await db
     .select({
       total: sql<number>`count(*)`,
       overdue: sql<number>`coalesce(sum(CASE WHEN ${nextStepCondition('overdue', clock)} THEN 1 ELSE 0 END), 0)`,
     })
     .from(leads)
     .where(where)
-    .all()
   return {
     items: rows.map((row) => ({ ...row, at: row.at ?? '', overdue: row.at !== null && isOverdue(row.at, clock) })),
     total: counts?.total ?? 0,
@@ -96,12 +96,15 @@ export function dueFollowUps(db: Db, clock: LocalClock): DueFollowUps {
 }
 
 /** Who gets it: every account with access that has not turned it off — ADR-0017. */
-export function digestRecipients(db: Db, policy: AccessPolicy, now = new Date()): { id: number; email: string }[] {
-  return db
+export async function digestRecipients(
+  db: Executor,
+  policy: AccessPolicy,
+  now = new Date(),
+): Promise<{ id: number; email: string }[]> {
+  return (await db
     .select({ ...ACCOUNT_COLUMNS, followUpDigest: users.followUpDigest })
     .from(users)
-    .orderBy(asc(users.id))
-    .all()
+    .orderBy(asc(users.id)))
     .filter((row) => row.followUpDigest && hasAccess(row, policy, now))
     .map((row) => ({ id: row.id, email: row.email }))
 }
@@ -189,14 +192,15 @@ export interface DigestOutcome {
 export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<DigestOutcome> {
   const outcome: DigestOutcome = { due: 0, emailed: 0, pushedTo: 0 }
   try {
-    const clock = localClock(readTimezone(deps.db), now)
-    const due = dueFollowUps(deps.db, clock)
+    const { db } = deps.tenant
+    const clock = localClock(readTimezone(db), now)
+    const due = await dueFollowUps(db, clock)
     outcome.due = due.total
     if (due.total === 0) return outcome
-    const recipients = digestRecipients(deps.db, deps.access ?? ROLES_ON_ACCOUNTS, now)
+    const recipients = await digestRecipients(db, deps.access ?? ROLES_ON_ACCOUNTS, now)
     if (recipients.length === 0) return outcome
 
-    const config = readEmailSettings(deps.db)
+    const config = readEmailSettings(db)
     if (isEmailConfigured(config)) {
       const { subject, html } = renderDigestEmail(due, deps.appUrl, config.businessName)
       const send = (deps.createSender ?? smtpSender)(config)
@@ -244,10 +248,12 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
  * (the instance was down) is made up later the same local day, never the next.
  */
 export async function runDigestIfOwed(deps: DigestDeps, now = new Date()): Promise<DigestOutcome | undefined> {
-  const clock = localClock(readTimezone(deps.db), now)
-  if (clock.hour < readDigestHour(deps.db)) return undefined
-  if (readDigestLastSent(deps.db) === clock.today) return undefined
-  writeDigestLastSent(deps.db, clock.today)
+  // Settings stay synchronous until their own pass: shared leaf helpers convert last — ADR-0028.
+  const { db } = deps.tenant
+  const clock = localClock(readTimezone(db), now)
+  if (clock.hour < readDigestHour(db)) return undefined
+  if (readDigestLastSent(db) === clock.today) return undefined
+  writeDigestLastSent(db, clock.today)
   return sendDigest(deps, now)
 }
 

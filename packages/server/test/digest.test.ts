@@ -58,7 +58,7 @@ function digestDeps(testApp: TestApp, sender = recordingSender(), push = recordi
   pushes: ReturnType<typeof recordingPush>
 } {
   return {
-    db: testApp.db,
+    tenant: testApp.tenant,
     appUrl: TEST_APP_URL,
     createSender: sender.factory,
     push: { db: testApp.db, appUrl: TEST_APP_URL, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' }, send: push.send },
@@ -81,7 +81,7 @@ describe('what is due', () => {
     const spam = await submit(testApp, 'Spam', day(-1))
     testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, spam)).run()
 
-    const due = dueFollowUps(testApp.db, localClock('UTC'))
+    const due = await dueFollowUps(testApp.db, localClock('UTC'))
     expect(due.items.map((item) => item.name)).toEqual(['Late', 'Today'])
     expect(due.total).toBe(2)
     expect(due.overdue).toBe(1)

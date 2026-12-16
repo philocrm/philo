@@ -314,12 +314,12 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
     const { testApp, sender, stage, leadId } = await setup()
     const { db } = testApp
     const first = stageIds(testApp)[0]!
-    const rule = createRule(db, 1, { fromStageId: first, condition: 'time_in_stage', hours: 1, toStageId: stage }, 'test')
+    const rule = await createRule(testApp.tenant, 1, { fromStageId: first, condition: 'time_in_stage', hours: 1, toStageId: stage }, 'test')
     expect(rule.ok).toBe(true)
     // Enabled directly: the preview handshake is the rules suite's business.
     db.update(stageRules).set({ enabled: true }).run()
     db.update(leads).set({ stageEnteredAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(leads.id, leadId)).run()
-    sweepRules(db, undefined)
+    await sweepRules(testApp.tenant, undefined)
     await settle()
     const [row] = db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId)).all()
     expect(row?.stage).toBe(stage)

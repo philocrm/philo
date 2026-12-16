@@ -204,7 +204,7 @@ describe('what each condition matches', () => {
     })
     expect(await previewTotal(testApp, auth, r)).toBe(1)
     await call(testApp, auth, 'POST', `/rules/${r.id}/enable`, { expectedCount: 1 })
-    expect(sweepRules(testApp.db, undefined).moved).toEqual([{ leadId: both, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined)).moved).toEqual([{ leadId: both, ruleId: r.id }])
   })
 
   it('combines answers with a time condition', async () => {
@@ -219,7 +219,7 @@ describe('what each condition matches', () => {
     const r = await rule(testApp, auth, { condition: 'time_in_stage', hours: 24, answers: [{ field: 'years', op: 'lt', value: 2 }] })
     expect(await previewTotal(testApp, auth, r)).toBe(1)
     await call(testApp, auth, 'POST', `/rules/${r.id}/enable`, { expectedCount: 1 })
-    sweepRules(testApp.db, undefined, new Date(now))
+    await sweepRules(testApp.tenant, undefined, new Date(now))
     expect(stageOf(testApp, oldMatch)).toBe(r.toStageId)
     expect(stageOf(testApp, newMatch)).toBe(r.fromStageId)
     expect(stageOf(testApp, oldOther)).toBe(r.fromStageId)
@@ -232,13 +232,13 @@ describe('the sweep with answers', () => {
     const id = await lead(testApp, {})
     const r = await rule(testApp, auth, { answers: [{ field: 'years', op: 'lt', value: 2 }] })
     await call(testApp, auth, 'POST', `/rules/${r.id}/enable`, { expectedCount: 0 })
-    expect(sweepRules(testApp.db, undefined).moved).toEqual([])
+    expect((await sweepRules(testApp.tenant, undefined)).moved).toEqual([])
 
     // A person fills the field through the API; the next sweep moves the lead.
     const res = await testApp.app.request(`/api/v1/leads/${id}`, send('PATCH', { fieldValues: { years: 1 } }, auth))
     expect(res.status).toBe(200)
     expect(stageOf(testApp, id)).toBe(r.fromStageId)
-    expect(sweepRules(testApp.db, undefined).moved).toEqual([{ leadId: id, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined)).moved).toEqual([{ leadId: id, ruleId: r.id }])
     expect(stageOf(testApp, id)).toBe(r.toStageId)
   })
 
@@ -253,7 +253,7 @@ describe('the sweep with answers', () => {
     await call(testApp, auth, 'POST', `/rules/${timed.id}/enable`, { expectedCount: 1 })
     await call(testApp, auth, 'POST', `/rules/${instant.id}/enable`, { expectedCount: 1 })
     // The no-wait rule was due from stage entry; the timed one 24 hours later.
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([{ leadId: id, ruleId: instant.id }])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([{ leadId: id, ruleId: instant.id }])
     expect(stageOf(testApp, id)).toBe(c)
   })
 
@@ -384,7 +384,7 @@ describe('checklist conditions', () => {
     const r = await rule(testApp, auth, { answers: [{ checklist: 'flag' }, { field: 'years', op: 'lt', value: 2 }] })
     expect(r.answers).toEqual([{ checklist: 'flag' }, { field: 'years', op: 'lt', value: 2 }])
     await call(testApp, auth, 'POST', `/rules/${r.id}/enable`, { expectedCount: 1 })
-    expect(sweepRules(testApp.db, undefined).moved).toEqual([{ leadId: flagged, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined)).moved).toEqual([{ leadId: flagged, ruleId: r.id }])
     expect(stageOf(testApp, flaggedSenior)).toBe(r.fromStageId)
   })
 
@@ -395,7 +395,7 @@ describe('checklist conditions', () => {
     await call(testApp, auth, 'POST', `/rules/${r.id}/enable`, { expectedCount: 0 })
     const res = await testApp.app.request(`/api/v1/leads/${id}`, send('PATCH', { checklist: { references: { result: 'flag' } } }, auth))
     expect(res.status).toBe(200)
-    expect(sweepRules(testApp.db, undefined).moved).toEqual([{ leadId: id, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined)).moved).toEqual([{ leadId: id, ruleId: r.id }])
   })
 
   it('keeps an item a rule names from being deleted, but not items a rule on the overall result covers', async () => {

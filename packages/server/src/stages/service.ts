@@ -261,8 +261,7 @@ export async function deleteStage(ctx: PhiloTenantContext, id: number): Promise<
     const [occupant] = await tx.select({ id: leads.id }).from(leads).where(eq(leads.currentStageId, id)).limit(1)
     if (occupant !== undefined) return 'stage_not_empty' as const
     // A rule is never removed silently — ADR-0014: delete or repoint it first.
-    // Still synchronous: rules convert in their own pass.
-    if (rulesNamingStage(tx, id).length > 0) return 'stage_in_use' as const
+    if ((await rulesNamingStage(tx, id)).length > 0) return 'stage_in_use' as const
 
     await tx.delete(stages).where(eq(stages.id, id))
     // Its stage email goes with it — ADR-0019: the trigger names the stage by

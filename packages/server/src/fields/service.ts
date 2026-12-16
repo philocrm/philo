@@ -241,7 +241,7 @@ export async function updateField(
   if (patch.label !== undefined && nextLabel === undefined) return err('invalid_label')
   const nextOptions = patch.options === undefined ? undefined : options(patch.options, current.type)
   if (patch.options !== undefined && nextOptions === undefined) return err('invalid_options')
-  const optionRules = nextOptions === undefined ? [] : removedOptionsInUse(db, current, nextOptions)
+  const optionRules = nextOptions === undefined ? [] : await removedOptionsInUse(db, current, nextOptions)
   if (optionRules.length > 0) return errRules('field_in_use', optionRules)
   const nextKeys = patch.intakeKeys === undefined ? undefined : intakeKeys(patch.intakeKeys)
   if (patch.intakeKeys !== undefined && nextKeys === undefined) return err('invalid_intake_keys')
@@ -263,7 +263,11 @@ export async function updateField(
  * The rules naming an option value that `next` would remove from the field —
  * ADR-0016: a rule's option list never silently loses a value.
  */
-export function removedOptionsInUse(db: Pick<Db, 'select'>, field: FieldDefinition, next: readonly FieldOption[]): number[] {
+export async function removedOptionsInUse(
+  db: Pick<Db, 'select'>,
+  field: FieldDefinition,
+  next: readonly FieldOption[],
+): Promise<number[]> {
   const removed = field.options.map((option) => option.value).filter((value) => !next.some((option) => option.value === value))
   return removed.length === 0 ? [] : rulesNamingField(db, field.funnelId, field.key, removed)
 }
@@ -288,7 +292,7 @@ export async function deleteField(
   const current = await findField(db, funnelId, fieldId)
   if (current === undefined) return err('field_not_found')
   // A rule is never left testing a field that is gone — ADR-0016.
-  const naming = rulesNamingField(db, funnelId, current.key)
+  const naming = await rulesNamingField(db, funnelId, current.key)
   if (naming.length > 0) return errRules('field_in_use', naming)
   await transaction(ctx, async (tx) => {
     await tx.delete(funnelFields).where(eq(funnelFields.id, fieldId))

@@ -283,7 +283,7 @@ describe('the sweep', () => {
     await enable(testApp, auth, r, { expectedCount: 1 })
 
     const { calls, changes } = recorder()
-    const result = sweepRules(testApp.db, changes, new Date(now))
+    const result = await sweepRules(testApp.tenant, changes, new Date(now))
     expect(result.moved).toEqual([{ leadId: old, ruleId: r.id }])
     expect(stageOf(testApp, old)).toBe(r.toStageId)
     expect(stageOf(testApp, fresh)).toBe(r.fromStageId)
@@ -294,7 +294,7 @@ describe('the sweep', () => {
     expect(JSON.parse(String(event!.payload))).toMatchObject({ rule: r.id })
 
     // The move restarted the clock, so a second sweep does nothing.
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([])
   })
 
   it('leaves disabled rules and spam alone', async () => {
@@ -304,10 +304,10 @@ describe('the sweep', () => {
     const lead = await submit(testApp, 'Quiet')
     age(testApp, lead, now, 100)
     const r = await rule(testApp, auth)
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([])
     await enable(testApp, auth, r, { expectedCount: 1 })
     testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, lead)).run()
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([])
     expect(stageOf(testApp, lead)).toBe(r.fromStageId)
   })
 
@@ -327,7 +327,7 @@ describe('the sweep', () => {
     const shown = await preview(testApp, auth, r)
     expect(shown.body.leads.map((l) => l.name).toSorted()).toEqual(['Lapsed', 'Stale'])
     await enable(testApp, auth, r, { expectedCount: 2 })
-    const moved = sweepRules(testApp.db, undefined, new Date(now)).moved.map((m) => m.leadId).toSorted()
+    const moved = (await sweepRules(testApp.tenant, undefined, new Date(now))).moved.map((m) => m.leadId).toSorted()
     expect(moved).toEqual([stale, lapsed].toSorted())
   })
 
@@ -342,14 +342,14 @@ describe('the sweep', () => {
     const quick = await rule(testApp, auth, { fromStageId: a, toStageId: c, hours: 10 })
     await enable(testApp, auth, slow, { expectedCount: 1 })
     await enable(testApp, auth, quick, { expectedCount: 1 })
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([{ leadId: lead, ruleId: quick.id }])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([{ leadId: lead, ruleId: quick.id }])
     expect(stageOf(testApp, lead)).toBe(c)
 
     const tied = await submit(testApp, 'Tied')
     age(testApp, tied, now, 50)
     const twin = await rule(testApp, auth, { fromStageId: a, toStageId: b, hours: 10 })
     await enable(testApp, auth, twin, { expectedCount: 1 })
-    expect(sweepRules(testApp.db, undefined, new Date(now)).moved).toEqual([{ leadId: tied, ruleId: quick.id }])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([{ leadId: tied, ruleId: quick.id }])
   })
 
   it('skips a lead a person contacted in the meantime', async () => {
@@ -362,7 +362,7 @@ describe('the sweep', () => {
     await enable(testApp, auth, r, { expectedCount: 1 })
     const note = await testApp.app.request(`/api/v1/leads/${lead}/notes`, jsonPost({ note: 'Rang them', contact: 'call' }, { authorization: auth }))
     expect(note.status).toBeLessThan(300)
-    expect(sweepRules(testApp.db, undefined, new Date()).moved).toEqual([])
+    expect((await sweepRules(testApp.tenant, undefined, new Date())).moved).toEqual([])
     expect(stageOf(testApp, lead)).toBe(r.fromStageId)
   })
 })
@@ -384,7 +384,7 @@ describe('the sweep re-checks each move', () => {
         if (leadId === first) between(testApp, r, second)
       },
     }
-    const result = sweepRules(testApp.db, changes, new Date(now))
+    const result = await sweepRules(testApp.tenant, changes, new Date(now))
     return { testApp, r, first, second, result }
   }
 
@@ -422,8 +422,8 @@ describe('the sweep re-checks each move', () => {
     age(testApp, older, now, 90)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 2 })
-    expect(sweepRules(testApp.db, undefined, new Date(now), 1).moved).toEqual([{ leadId: older, ruleId: r.id }])
-    expect(sweepRules(testApp.db, undefined, new Date(now), 1).moved).toEqual([{ leadId: newer, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now), 1)).moved).toEqual([{ leadId: older, ruleId: r.id }])
+    expect((await sweepRules(testApp.tenant, undefined, new Date(now), 1)).moved).toEqual([{ leadId: newer, ruleId: r.id }])
   })
 
   it('runs at start through the runner, and stops', async () => {
@@ -434,7 +434,7 @@ describe('the sweep re-checks each move', () => {
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 1 })
     const { calls, changes } = recorder()
-    const stop = startRuleRunner(testApp.db, changes, 60_000)
+    const stop = startRuleRunner(testApp.tenant, changes, 60_000)
     await new Promise((resolve) => setTimeout(resolve, 20))
     stop()
     expect(stageOf(testApp, lead)).toBe(r.toStageId)

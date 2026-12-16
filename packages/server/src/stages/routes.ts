@@ -133,7 +133,7 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     const result = await deleteStage(deps.tenant, id)
     // ADR-0014: the refusal names the rules, so the operator knows what to fix.
     if (!result.ok && result.error === 'stage_in_use') {
-      return c.json({ error: 'stage_in_use', rules: rulesNamingStage(deps.tenant.db, id) }, 409)
+      return c.json({ error: 'stage_in_use', rules: await rulesNamingStage(deps.tenant.db, id) }, 409)
     }
     return respondList(c, result, funnelId)
   })

@@ -1,7 +1,7 @@
 import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -44,7 +44,7 @@ function parseId(raw: string | undefined): number | undefined {
  * Reading the list is open to every user; everything else is configuration,
  * left off USER_API_ROUTES in app.ts so it needs an admin (ADR-0012).
  */
-export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; changes: ChangeFeed }): void {
+export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext; changes: ChangeFeed }): void {
   function answer(c: Context<AuthEnv>, funnelId: number, result: RuleResult, status: ContentfulStatusCode = 200) {
     if (!result.ok) {
       if ('count' in result) return c.json({ error: result.error, count: result.count }, RULE_STATUS[result.error])
@@ -55,10 +55,10 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; change
     return c.json({ rule: result.value }, status)
   }
 
-  routes.get('/:id/rules', (c) => {
+  routes.get('/:id/rules', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     if (funnelId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = listRules(deps.db, funnelId)
+    const result = await listRules(deps.tenant, funnelId)
     return result.ok ? c.json({ rules: result.value }) : c.json({ error: result.error }, RULE_STATUS[result.error])
   })
 
@@ -66,7 +66,7 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; change
     const funnelId = parseId(c.req.param('id'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return answer(c, funnelId, createRule(deps.db, funnelId, body, actorOf(c)), 201)
+    return answer(c, funnelId, await createRule(deps.tenant, funnelId, body, actorOf(c)), 201)
   })
 
   routes.patch('/:id/rules/:ruleId', async (c) => {
@@ -74,7 +74,7 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; change
     const ruleId = parseId(c.req.param('ruleId'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || ruleId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return answer(c, funnelId, updateRule(deps.db, funnelId, ruleId, body))
+    return answer(c, funnelId, await updateRule(deps.tenant, funnelId, ruleId, body))
   })
 
   /** The dry run. The body may hold a draft's stages, time condition or answers, to preview an edit before saving it. */
@@ -83,7 +83,7 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; change
     const ruleId = parseId(c.req.param('ruleId'))
     const body = (await readJsonBody(c)) ?? {}
     if (funnelId === undefined || ruleId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = previewRule(deps.db, funnelId, ruleId, body)
+    const result = await previewRule(deps.tenant, funnelId, ruleId, body)
     return result.ok ? c.json(result.value) : c.json({ error: result.error }, RULE_STATUS[result.error])
   })
 
@@ -93,14 +93,14 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { db: Db; change
     const ruleId = parseId(c.req.param('ruleId'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || ruleId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return answer(c, funnelId, enableRule(deps.db, funnelId, ruleId, body['expectedCount']))
+    return answer(c, funnelId, await enableRule(deps.tenant, funnelId, ruleId, body['expectedCount']))
   })
 
-  routes.delete('/:id/rules/:ruleId', (c) => {
+  routes.delete('/:id/rules/:ruleId', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     const ruleId = parseId(c.req.param('ruleId'))
     if (funnelId === undefined || ruleId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = deleteRule(deps.db, funnelId, ruleId)
+    const result = await deleteRule(deps.tenant, funnelId, ruleId)
     if (!result.ok) return c.json({ error: result.error }, RULE_STATUS[result.error])
     deps.changes.publish('funnel.changed', funnelId, actorOf(c))
     return c.json({ rules: result.value })

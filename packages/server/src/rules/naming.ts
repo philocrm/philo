@@ -11,22 +11,26 @@ import { stageRules } from '../db/schema.ts'
  * `options`, name any of those option values of it. A field, or an option, a
  * rule names cannot be removed until the rule is changed.
  */
-export function rulesNamingField(db: Pick<Db, 'select'>, funnelId: number, key: string, options?: readonly string[]): number[] {
+export async function rulesNamingField(
+  db: Pick<Db, 'select'>,
+  funnelId: number,
+  key: string,
+  options?: readonly string[],
+): Promise<number[]> {
   return rulesWhere(db, funnelId, (answer) => names(answer, key, options))
 }
 
 /** The rules of a funnel with a condition on one checklist item. Testing the overall result names no item. */
-export function rulesNamingItem(db: Pick<Db, 'select'>, funnelId: number, key: string): number[] {
+export async function rulesNamingItem(db: Pick<Db, 'select'>, funnelId: number, key: string): Promise<number[]> {
   return rulesWhere(db, funnelId, (answer) => typeof answer === 'object' && answer !== null && (answer as { check?: unknown }).check === key)
 }
 
-function rulesWhere(db: Pick<Db, 'select'>, funnelId: number, test: (answer: unknown) => boolean): number[] {
-  const rows = db
+async function rulesWhere(db: Pick<Db, 'select'>, funnelId: number, test: (answer: unknown) => boolean): Promise<number[]> {
+  const rows = await db
     .select({ id: stageRules.id, answers: stageRules.answers })
     .from(stageRules)
     .where(eq(stageRules.pipelineId, funnelId))
     .orderBy(asc(stageRules.id))
-    .all()
   return rows.filter((row) => answersOf(row.answers).some(test)).map((row) => row.id)
 }
 

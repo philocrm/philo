@@ -178,7 +178,7 @@ export async function deleteChecklistItem(
   const item = await findItem(db, funnelId, itemId)
   if (item === undefined) return err('item_not_found')
   // A rule is never left testing an item that is gone — ADR-0016.
-  const naming = rulesNamingItem(db, funnelId, item.key)
+  const naming = await rulesNamingItem(db, funnelId, item.key)
   if (naming.length > 0) return errRules('checklist_item_in_use', naming)
   await db.delete(funnelChecklistItems).where(eq(funnelChecklistItems.id, itemId))
   return ok(checklistOf(db, funnelId))

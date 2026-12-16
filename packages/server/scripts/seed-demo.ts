@@ -268,8 +268,8 @@ async function main(): Promise<void> {
     must(await createChecklistItem(tenant, drivers, { key: 'clean_record', question: 'Clean driving record for the last three years?' }), 'checklist')
     must(await createChecklistItem(tenant, drivers, { key: 'regional_ok', question: 'Comfortable with regional routes, home weekends?' }), 'checklist')
 
-    must(createRule(db, drivers, { fromStageId: newStage!.id, toStageId: contacted!.id, condition: 'no_contact', hours: 48 }, actor), 'rule')
-    must(createRule(db, drivers, {
+    must(await createRule(tenant, drivers, { fromStageId: newStage!.id, toStageId: contacted!.id, condition: 'no_contact', hours: 48 }, actor), 'rule')
+    must(await createRule(tenant, drivers, {
       fromStageId: contacted!.id, toStageId: qualified!.id,
       answers: [{ field: 'cdl_class', op: 'in', value: ['A'] }, { check: 'cdl_valid', result: 'pass' }],
     }, actor), 'rule')
