@@ -162,24 +162,24 @@ async function seedLeads(tenant: PhiloTenantContext, actor: string, funnelId: nu
   let messageSeq = 0
   for (const sample of samples) {
     const lead = must(
-      createLead(db, {
+      await createLead(tenant, {
         name: sample.name, email: sample.email, phone: sample.phone, source: sample.source,
         funnelId, fields: sample.intake, fieldValues: sample.values,
       }, sample.intake ? 'form:website' : actor),
       `creating ${sample.name}`,
     )
     if (sample.details || sample.checklist) {
-      must(updateLead(db, lead.id, { details: sample.details, checklist: sample.checklist }, actor), `updating ${sample.name}`)
+      must(await updateLead(tenant, lead.id, { details: sample.details, checklist: sample.checklist }, actor), `updating ${sample.name}`)
     }
     if (sample.stage > 0) {
       // Through the open stages in order, then on to a closing one if that is where it ends.
       const path = [...stageIds.slice(1, Math.min(sample.stage, 3) + 1), ...(sample.stage > 3 ? [stageIds[sample.stage]] : [])]
-      for (const stageId of path) must(moveLeadStage(db, lead.id, stageId, actor), `moving ${sample.name}`)
+      for (const stageId of path) must(await moveLeadStage(tenant, lead.id, stageId, actor), `moving ${sample.name}`)
     }
     for (const note of sample.notes ?? []) {
-      must(addLeadNote(db, lead.id, { note: note.note, contact: note.contact }, actor), `noting ${sample.name}`)
+      must(await addLeadNote(tenant, lead.id, { note: note.note, contact: note.contact }, actor), `noting ${sample.name}`)
     }
-    if (sample.nextStep) must(updateLead(db, lead.id, { nextStep: sample.nextStep }, actor), `next step for ${sample.name}`)
+    if (sample.nextStep) must(await updateLead(tenant, lead.id, { nextStep: sample.nextStep }, actor), `next step for ${sample.name}`)
     for (const mail of sample.thread ?? []) {
       const now = new Date()
       const out = mail.direction === 'out'

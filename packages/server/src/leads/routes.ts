@@ -8,8 +8,8 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
-import type { BlobStore } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { MAX_UTM_LENGTH } from '../intake/attribution.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -61,8 +61,8 @@ import { NEXT_STEP_FILTERS, type NextStepFilter } from './next-step.ts'
 import { localDayBounds, readTimezone } from '../settings/zone.ts'
 
 export interface LeadRoutesDeps {
-  db: Db
-  blobs: BlobStore
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /** Re-fired when a quarantined lead is promoted — see clearLeadSpam. */
   onLeadCreated?: LeadCreatedHook | undefined
   /** Told about every committed change — ADR-0010. */
@@ -451,12 +451,12 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   /** Answers with the lead, and tells the feed it changed. */
   function updated(c: Context<AuthEnv>, result: Result<LeadDetail, LeadError>) {
     if (!result.ok) return fail(c, result.error, result.key)
-    deps.changes.publishLead(deps.db, 'lead.updated', result.value.id, actorOf(c))
+    deps.changes.publishLead(deps.tenant.db, 'lead.updated', result.value.id, actorOf(c))
     return c.json({ lead: result.value })
   }
 
-  routes.get('/', (c) => {
-    const filters = parseListQuery(c, deps.db)
+  routes.get('/', async (c) => {
+    const filters = parseListQuery(c, deps.tenant.db)
     if (!filters.ok) {
       return c.json(
         filters.key === undefined
@@ -472,7 +472,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         400,
       )
     }
-    return c.json(listLeads(deps.db, filters.value))
+    return c.json(await listLeads(deps.tenant, filters.value))
   })
 
   /**
@@ -482,22 +482,22 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   routes.post('/', async (c) => {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = createLead(deps.db, body, actorOf(c))
+    const result = await createLead(deps.tenant, body, actorOf(c))
     if (!result.ok) return fail(c, result.error, result.key)
-    deps.changes.publishLead(deps.db, 'lead.created', result.value.id, actorOf(c))
+    deps.changes.publishLead(deps.tenant.db, 'lead.created', result.value.id, actorOf(c))
     return c.json({ lead: result.value }, 201)
   })
 
   routes.get('/:id', (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const lead = getLead(deps.db, id)
+    const lead = getLead(deps.tenant.db, id)
     if (lead === undefined) return fail(c, 'not_found')
     return c.json({ lead })
   })
 
   /** The timeline alone, newest first and paged — ADR-0014. */
-  routes.get('/:id/events', (c) => {
+  routes.get('/:id/events', async (c) => {
     const id = parseId(c.req.param('id'))
     const types = parseTypes(c.req.query('types'))
     const limit = parseBoundedInt(c.req.query('limit'), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE)
@@ -505,7 +505,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined || types === 'invalid' || limit === 'invalid' || offset === 'invalid') {
       return c.json({ error: 'invalid_request' }, 400)
     }
-    const page = listLeadEvents(deps.db, id, { types, limit, offset })
+    const page = await listLeadEvents(deps.tenant, id, { types, limit, offset })
     if (page === undefined) return fail(c, 'not_found')
     return c.json(page)
   })
@@ -515,16 +515,16 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return updated(c, updateLead(deps.db, id, body, actorOf(c)))
+    return updated(c, await updateLead(deps.tenant, id, body, actorOf(c)))
   })
 
   /** For good: no undo, no tombstone. Open to any credential — ADR-0007. */
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     // Read first: afterwards there is nothing left to say which funnel it was in.
-    const lead = findLead(deps.db, id)
-    if (lead === undefined || !deleteLead(deps.db, deps.blobs, id, actorOf(c))) return fail(c, 'not_found')
+    const lead = findLead(deps.tenant.db, id)
+    if (lead === undefined || !(await deleteLead(deps.tenant, id, actorOf(c)))) return fail(c, 'not_found')
     // The id alone — ADR-0010: an event naming the person would outlive the erasure.
     if (!lead.isSpam) deps.changes.publish('lead.deleted', lead.funnelId, actorOf(c), { leadId: id })
     return c.body(null, 204)
@@ -543,16 +543,16 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const emailHash = body['emailHash']
     if (emailHash !== undefined && typeof emailHash !== 'string') return c.json({ error: 'invalid_request' }, 400)
     if (sendEmail === true && emailHash !== undefined && Number.isSafeInteger(body['stageId'])) {
-      if (findLead(deps.db, id) === undefined) return fail(c, 'not_found')
-      const planned = planStageEmail(deps.db, deps.appUrl, id, body['stageId'] as number)
+      if (findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
+      const planned = planStageEmail(deps.tenant.db, deps.appUrl, id, body['stageId'] as number)
       if (!planned.ok || planned.plan.hash !== emailHash) return c.json({ error: 'stage_email_changed' }, 409)
     }
-    const before = findLead(deps.db, id)
-    const result = moveLeadStage(deps.db, id, body['stageId'], actorOf(c))
+    const before = findLead(deps.tenant.db, id)
+    const result = await moveLeadStage(deps.tenant, id, body['stageId'], actorOf(c))
     if (!result.ok) return fail(c, result.error)
     const moved = before !== undefined && before.stageId !== result.value.stageId
     if (moved) {
-      deps.changes.publishLead(deps.db, 'lead.stage_changed', id, actorOf(c), {
+      deps.changes.publishLead(deps.tenant.db, 'lead.stage_changed', id, actorOf(c), {
         id: before.stageId,
         name: before.stageName,
         funnelId: before.funnelId,
@@ -562,9 +562,9 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (sendEmail !== true) stageEmail = { status: 'not_sent', reason: 'not_requested' }
     else if (!moved) stageEmail = { status: 'not_sent', reason: 'unchanged' }
     else {
-      const planned = planStageEmail(deps.db, deps.appUrl, id, result.value.stageId)
+      const planned = planStageEmail(deps.tenant.db, deps.appUrl, id, result.value.stageId)
       if (planned.ok) {
-        const queued = queueStageEmail(deps.db, id, planned.plan, actorOf(c))
+        const queued = queueStageEmail(deps.tenant.db, id, planned.plan, actorOf(c))
         if (queued.status === 'draft') stageEmail = { status: 'draft', to: planned.plan.to }
         else {
           stageEmail = { status: 'sending', to: planned.plan.to }
@@ -579,7 +579,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   routes.get('/:id/messages', (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = listMessages(deps.db, id, { limit: c.req.query('limit'), before: c.req.query('before') })
+    const result = listMessages(deps.tenant.db, id, { limit: c.req.query('limit'), before: c.req.query('before') })
     if (!result.ok) return c.json({ error: result.error }, MESSAGE_STATUS[result.error])
     return c.json(result.value)
   })
@@ -591,7 +591,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = composeMessage(
-      deps.db,
+      deps.tenant.db,
       id,
       { subject: body['subject'], body: body['body'], draft: body['draft'] },
       actorOf(c),
@@ -618,7 +618,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       discardUnreadBody(c)
       return c.json({ error: 'email_too_large' }, 413)
     }
-    if (findLead(deps.db, id) === undefined) {
+    if (findLead(deps.tenant.db, id) === undefined) {
       discardUnreadBody(c)
       return fail(c, 'not_found')
     }
@@ -638,8 +638,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       if (mail.from === '' && mail.text.trim() === '' && mail.attachments.length === 0) {
         return c.json({ error: 'invalid_email' }, 400)
       }
-      const insiders = insiderAddresses(deps.db)
-      const outcome = await importToLead(deps.db, deps.blobs, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
+      const insiders = insiderAddresses(deps.tenant.db)
+      const outcome = await importToLead(deps.tenant.db, deps.tenant.blobs, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
         actor: actorOf(c),
         insiders,
       })
@@ -647,8 +647,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       const rows =
         outcome.ids.length === 0
           ? []
-          : deps.db.select().from(leadMessages).where(inArray(leadMessages.id, outcome.ids)).all()
-      deps.changes.publishMessages(deps.db, id, outcome.ids, actorOf(c))
+          : deps.tenant.db.select().from(leadMessages).where(inArray(leadMessages.id, outcome.ids)).all()
+      deps.changes.publishMessages(deps.tenant.db, id, outcome.ids, actorOf(c))
       return c.json(
         { messages: rows.map(toRecord), duplicates: outcome.duplicates, dropped: outcome.dropped },
         outcome.ids.length > 0 ? 201 : 200,
@@ -663,8 +663,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const id = parseId(c.req.param('id'))
     const stageId = parseId(c.req.param('stageId'))
     if (id === undefined || stageId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    if (findLead(deps.db, id) === undefined) return fail(c, 'not_found')
-    return c.json(previewStageEmail(deps.db, deps.appUrl, id, stageId))
+    if (findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
+    return c.json(previewStageEmail(deps.tenant.db, deps.appUrl, id, stageId))
   })
 
   routes.post('/:id/notes', async (c) => {
@@ -674,8 +674,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     return updated(
       c,
-      addLeadNote(
-        deps.db,
+      await addLeadNote(
+        deps.tenant,
         id,
         { note: body['note'], contact: body['contact'], contactedAt: body['contactedAt'], nextStep: body['nextStep'] },
         actorOf(c),
@@ -689,16 +689,16 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
    * and only on the call that actually promotes it, so a double click cannot
    * send the acknowledgment twice.
    */
-  routes.post('/:id/not-spam', (c) => {
+  routes.post('/:id/not-spam', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = clearLeadSpam(deps.db, id, actorOf(c))
+    const result = await clearLeadSpam(deps.tenant, id, actorOf(c))
     if (!result.ok) return fail(c, result.error)
 
     const { lead, promoted, formId } = result.value
     if (promoted) {
       notifyLeadCreated(deps.onLeadCreated, { id: lead.id, formId, isSpam: false })
-      deps.changes.publishLead(deps.db, 'lead.created', lead.id, actorOf(c))
+      deps.changes.publishLead(deps.tenant.db, 'lead.created', lead.id, actorOf(c))
     }
     return c.json({ lead })
   })
@@ -723,7 +723,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return refuse('invalid_request', 400)
     const declared = declaredLength(c)
     if (declared !== undefined && declared > MAX_ATTACHMENT_BYTES) return refuse('attachment_too_large', 413)
-    const room = attachmentRoom(deps.db, id, deps.attachmentQuota)
+    const room = attachmentRoom(deps.tenant.db, id, deps.attachmentQuota)
     if (room === undefined) return refuse('not_found', 404)
     if (room === 0 || (declared !== undefined && declared > room)) return refuse('attachment_quota_exceeded', 413)
     if (!deps.attachmentUploads.tryAcquire()) return refuse('attachment_upload_busy', 429)
@@ -735,15 +735,15 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         return c.json({ error }, 413)
       }
       const result = await addAttachment(
-        deps.db,
-        deps.blobs,
+        deps.tenant.db,
+        deps.tenant.blobs,
         id,
         { filename: c.req.query('filename'), contentType: c.req.header('content-type'), data },
         actorOf(c),
         deps.attachmentQuota,
       )
       if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
-      deps.changes.publishLead(deps.db, 'lead.updated', id, actorOf(c))
+      deps.changes.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
       return c.json({ lead: result.value }, 201)
     } finally {
       deps.attachmentUploads.release()
@@ -758,7 +758,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = await getAttachmentFile(deps.db, deps.blobs, id, attachmentId)
+    const result = await getAttachmentFile(deps.tenant.db, deps.tenant.blobs, id, attachmentId)
     if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
     const file = result.value
     return c.body(file.body, 200, {
@@ -774,9 +774,9 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = removeAttachment(deps.db, deps.blobs, id, attachmentId, actorOf(c))
+    const result = removeAttachment(deps.tenant.db, deps.tenant.blobs, id, attachmentId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
-    deps.changes.publishLead(deps.db, 'lead.updated', id, actorOf(c))
+    deps.changes.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
     return c.json({ lead: result.value })
   })
 

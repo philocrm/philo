@@ -26,3 +26,28 @@ export function jsonArrayWithout(column: SQLWrapper, value: string): SQL<string>
 export function jsonArrayHas(column: SQLWrapper, value: string): SQL<boolean> {
   return sql<boolean>`EXISTS (SELECT 1 FROM json_each(${column}) WHERE value = ${value})`
 }
+
+/**
+ * The JSON value at a path in a JSON column, as SQL compares it: a string,
+ * a number, or a JSON boolean as 1 or 0. Null when absent.
+ */
+export function jsonValue(column: SQLWrapper, path: string): SQL<unknown> {
+  return sql`json_extract(${column}, ${path})`
+}
+
+/** Whether the JSON array at a path in a column holds any of `values`. */
+export function jsonArrayAtHasAny(column: SQLWrapper, path: string, values: readonly (string | number)[]): SQL<boolean> {
+  const list = sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )
+  return sql<boolean>`EXISTS (SELECT 1 FROM json_each(${column}, ${path}) WHERE value IN (${list}))`
+}
+
+/**
+ * Leads whose search text matches `match`, a query toMatchQuery built — the
+ * FTS5 index of drizzle/0001_leads_fts.sql, whose rowid mirrors `leads.id`.
+ */
+export function leadSearchMatch(leadId: SQLWrapper, match: string): SQL<boolean> {
+  return sql<boolean>`${leadId} IN (SELECT rowid FROM leads_fts WHERE leads_fts MATCH ${match})`
+}

@@ -341,8 +341,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     `${API_PREFIX}/leads`,
     createLeadRoutes({
-      db: options.tenant.db,
-      blobs: options.tenant.blobs,
+      tenant: options.tenant,
       onLeadCreated: options.onLeadCreated,
       changes,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,

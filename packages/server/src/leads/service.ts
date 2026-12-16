@@ -1,8 +1,10 @@
-import type { BlobStore } from '@philo/contracts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import { truncateWal, type Db } from '../db/index.ts'
+import { jsonArrayAtHasAny, jsonArrayLength, jsonText, jsonValue, leadSearchMatch } from '../db/dialect.ts'
+import { transaction } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadAttachments, leadEvents, leads, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { parseAttribution, type Attribution } from '../intake/attribution.ts'
@@ -453,20 +455,19 @@ function buildFilters(filters: ListLeadsFilters, match: string | undefined, cloc
   for (const filter of filters.fieldFilters ?? []) conditions.push(fieldCondition(filter))
   if (filters.fieldIssues !== undefined) {
     conditions.push(
-      filters.fieldIssues ? sql`json_array_length(${leads.fieldIssues}) > 0` : sql`json_array_length(${leads.fieldIssues}) = 0`,
+      filters.fieldIssues ? sql`${jsonArrayLength(leads.fieldIssues)} > 0` : sql`${jsonArrayLength(leads.fieldIssues)} = 0`,
     )
   }
   if (filters.checklistStatus !== undefined) conditions.push(sql`${CHECKLIST_STATUS_SQL} = ${filters.checklistStatus}`)
   for (const key of ['utmSource', 'utmMedium', 'utmCampaign'] as const) {
     const value = filters[key]
     // Stored as sent; matched ignoring case, so `Facebook` and `facebook` group together.
-    if (value !== undefined) conditions.push(sql`lower(json_extract(${leads.attribution}, ${`$.${key}`})) = lower(${value})`)
+    if (value !== undefined) conditions.push(sql`lower(${jsonText(leads.attribution, `$.${key}`)}) = lower(${value})`)
   }
   for (const filter of filters.itemFilters ?? []) conditions.push(itemResultCondition(filter.key, filter.result))
   if (filters.nextStep !== undefined) conditions.push(nextStepCondition(filters.nextStep, clock))
   if (match !== undefined) {
-    // `leads_fts.rowid` mirrors `leads.id` — see drizzle/0001_leads_fts.sql.
-    conditions.push(sql`${leads.id} IN (SELECT rowid FROM leads_fts WHERE leads_fts MATCH ${match})`)
+    conditions.push(leadSearchMatch(leads.id, match))
   }
   return and(...conditions)
 }
@@ -478,7 +479,7 @@ const HOUR_MS = 3_600_000
  * needs no escaping, but it is still bound as a parameter, never spliced.
  */
 function fieldPath(field: FieldDefinition): SQL {
-  return sql`json_extract(${leads.fieldValues}, ${`$.${field.key}`})`
+  return jsonValue(leads.fieldValues, `$.${field.key}`)
 }
 
 /**
@@ -493,25 +494,23 @@ function bound(value: string | number | boolean): string | number {
 function fieldCondition(filter: FieldFilter): SQL {
   const path = fieldPath(filter.field)
   const multi = filter.field.type === 'multi_select'
-  const each = sql`json_each(${leads.fieldValues}, ${`$.${filter.field.key}`})`
   switch (filter.op) {
     case 'eq':
       // Equals; for a multi-select, "has this one among its values".
       return multi
-        ? sql`EXISTS (SELECT 1 FROM ${each} WHERE value = ${bound(filter.value)})`
+        ? jsonArrayAtHasAny(leads.fieldValues, `$.${filter.field.key}`, [bound(filter.value)])
         : sql`${path} = ${bound(filter.value)}`
     case 'gte':
       return sql`${path} >= ${filter.value}`
     case 'lte':
       return sql`${path} <= ${filter.value}`
     case 'in': {
+      if (multi) return jsonArrayAtHasAny(leads.fieldValues, `$.${filter.field.key}`, filter.values)
       const values = sql.join(
         filter.values.map((value) => sql`${value}`),
         sql`, `,
       )
-      return multi
-        ? sql`EXISTS (SELECT 1 FROM ${each} WHERE value IN (${values}))`
-        : sql`${path} IN (${values})`
+      return sql`${path} IN (${values})`
     }
     case 'empty':
       return filter.empty ? sql`${path} IS NULL` : sql`${path} IS NOT NULL`
@@ -555,7 +554,8 @@ function fieldOrder(field: FieldDefinition, order: 'asc' | 'desc'): SQL[] {
  * ordering that never changes underfoot beats two that do. A caller may ask
  * for another key — ADR-0014 — but never for relevance.
  */
-export function listLeads(db: Db, filters: ListLeadsFilters): LeadPage {
+export async function listLeads(ctx: PhiloTenantContext, filters: ListLeadsFilters): Promise<LeadPage> {
+  const { db } = ctx
   // An empty or blank `search` is no search at all — a client that clears its
   // search box still sends the key — so it is not the "matched nothing" case
   // below. Getting that wrong answers the funnel's main screen with "no leads".
@@ -570,7 +570,7 @@ export function listLeads(db: Db, filters: ListLeadsFilters): LeadPage {
   const clock = localClock(readTimezone(db), filters.now)
   const where = buildFilters(filters, match, clock)
   const sort = filters.sort ?? 'created'
-  const rows = db
+  const rows = await db
     .select(LEAD_COLUMNS)
     .from(leads)
     .innerJoin(stages, eq(stages.id, leads.currentStageId))
@@ -582,13 +582,11 @@ export function listLeads(db: Db, filters: ListLeadsFilters): LeadPage {
     )
     .limit(filters.limit)
     .offset(filters.offset)
-    .all()
 
-  const [counted] = db
+  const [counted] = await db
     .select({ total: sql<number>`count(*)` })
     .from(leads)
     .where(where)
-    .all()
 
   return {
     leads: rows.map((row) => toRecord(row, clock)),
@@ -639,8 +637,9 @@ function timeline(db: Db, leadId: number): LeadEventRecord[] {
  * Undefined when there is no such lead, so an empty page always means a lead
  * with nothing (of those types) on it.
  */
-export function listLeadEvents(db: Db, leadId: number, query: LeadEventQuery): LeadEventPage | undefined {
-  const [lead] = db.select({ id: leads.id }).from(leads).where(eq(leads.id, leadId)).limit(1).all()
+export async function listLeadEvents(ctx: PhiloTenantContext, leadId: number, query: LeadEventQuery): Promise<LeadEventPage | undefined> {
+  const { db } = ctx
+  const [lead] = await db.select({ id: leads.id }).from(leads).where(eq(leads.id, leadId)).limit(1)
   if (lead === undefined) return undefined
 
   const types = query.types ?? []
@@ -648,7 +647,7 @@ export function listLeadEvents(db: Db, leadId: number, query: LeadEventQuery): L
     eq(leadEvents.leadId, leadId),
     types.length === 0 ? undefined : inArray(leadEvents.type, [...types]),
   )
-  const events = db
+  const events = (await db
     .select({
       id: leadEvents.id,
       type: leadEvents.type,
@@ -660,8 +659,7 @@ export function listLeadEvents(db: Db, leadId: number, query: LeadEventQuery): L
     .where(where)
     .orderBy(desc(leadEvents.createdAt), desc(leadEvents.id))
     .limit(query.limit)
-    .offset(query.offset)
-    .all()
+    .offset(query.offset))
     .map((event) => ({
       id: event.id,
       type: event.type,
@@ -669,7 +667,7 @@ export function listLeadEvents(db: Db, leadId: number, query: LeadEventQuery): L
       actor: event.actor,
       createdAt: event.createdAt.toISOString(),
     }))
-  const [counted] = db.select({ total: sql<number>`count(*)` }).from(leadEvents).where(where).all()
+  const [counted] = await db.select({ total: sql<number>`count(*)` }).from(leadEvents).where(where)
   return { events, total: counted?.total ?? 0, limit: query.limit, offset: query.offset }
 }
 
@@ -842,11 +840,12 @@ function mergeFieldValues(
  * a lead the hook never fired for looks exactly like one whose process died
  * mid-send. `CREATED_VIA_API` on the timeline is what tells them apart.
  */
-export function createLead(
-  db: Db,
+export async function createLead(
+  ctx: PhiloTenantContext,
   input: CreateLeadInput,
   actor: string,
-): Result<LeadDetail, LeadError> {
+): Promise<Result<LeadDetail, LeadError>> {
+  const { db } = ctx
   const name = contactField(input.name, MAX_CONTACT_FIELD_LENGTH)
   const email = contactField(input.email, MAX_EMAIL_LENGTH)
   const phone = contactField(input.phone, MAX_CONTACT_FIELD_LENGTH)
@@ -883,24 +882,22 @@ export function createLead(
   const funnelId = resolveFunnelId(db, requestedFunnel as number | undefined)
   if (funnelId === undefined) return err(requestedFunnel === undefined ? 'no_stage' : 'invalid_funnel')
 
-  const outcome = db.transaction((tx) => {
+  const outcome = await transaction(ctx, async (tx) => {
     // Unnamed files the lead under the funnel's first stage, exactly as intake
     // does — ADR-0009.
     const [stage] =
       requestedStageId === undefined
-        ? tx
+        ? await tx
             .select({ id: stages.id, pipelineId: stages.pipelineId })
             .from(stages)
             .where(eq(stages.pipelineId, funnelId))
             .orderBy(asc(stages.position), asc(stages.id))
             .limit(1)
-            .all()
-        : tx
+        : await tx
             .select({ id: stages.id, pipelineId: stages.pipelineId })
             .from(stages)
             .where(eq(stages.id, requestedStageId))
             .limit(1)
-            .all()
     if (stage === undefined) return requestedStageId === undefined ? 'no_stage' : 'invalid_stage'
     if (requestedFunnel !== undefined && stage.pipelineId !== funnelId) return 'invalid_stage'
 
@@ -919,7 +916,7 @@ export function createLead(
 
     // One instant for both, so a new lead's time in stage is exactly its age.
     const now = new Date()
-    const [lead] = tx
+    const [lead] = await tx
       .insert(leads)
       .values({
         name: name ?? null,
@@ -934,20 +931,18 @@ export function createLead(
         stageEnteredAt: now,
       })
       .returning({ id: leads.id })
-      .all()
     if (lead === undefined) throw new Error('lead insert returned no row')
 
     // Same transaction as the row it records — DESIGN.md (Data model). `via`
     // names the shape of the caller, not the surface: `actor` already carries
     // which key did it, and REST would write the same thing if it grew a create.
-    tx.insert(leadEvents)
+    await tx.insert(leadEvents)
       .values({
         leadId: lead.id,
         type: 'created',
         payload: JSON.stringify({ via: CREATED_VIA_API }),
         actor,
       })
-      .run()
     return lead.id
   })
 
@@ -968,12 +963,13 @@ export function createLead(
  * A `details` change is recorded by key only. The values may be sensitive, and
  * the timeline must not become a second copy of them that outlives an edit.
  */
-export function updateLead(
-  db: Db,
+export async function updateLead(
+  ctx: PhiloTenantContext,
   id: number,
   patch: LeadPatch,
   actor: string,
-): Result<LeadDetail, LeadError> {
+): Promise<Result<LeadDetail, LeadError>> {
+  const { db } = ctx
   const name = contactField(patch.name, MAX_CONTACT_FIELD_LENGTH)
   const email = contactField(patch.email, MAX_EMAIL_LENGTH)
   const phone = contactField(patch.phone, MAX_CONTACT_FIELD_LENGTH)
@@ -989,8 +985,8 @@ export function updateLead(
   const nextStep = parseNextStep(patch.nextStep, localClock(readTimezone(db), now))
   if (nextStep === 'invalid') return err('invalid_next_step')
 
-  const outcome = db.transaction((tx) => {
-    const [current] = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const [current] = await tx
       .select({
         email: leads.email,
         phone: leads.phone,
@@ -1006,7 +1002,6 @@ export function updateLead(
       .innerJoin(stages, eq(stages.id, leads.currentStageId))
       .where(eq(leads.id, id))
       .limit(1)
-      .all()
     if (current === undefined) return 'not_found' as const
 
     // Lowercased to match intake and auth, whose unique lookups are case-sensitive.
@@ -1087,7 +1082,7 @@ export function updateLead(
       return 'updated' as const
     }
 
-    tx.update(leads)
+    await tx.update(leads)
       .set({
         ...(name === undefined ? {} : { name }),
         ...(email === undefined ? {} : { email: nextEmail }),
@@ -1099,25 +1094,21 @@ export function updateLead(
         ...(nextStepChange === undefined ? {} : nextStepChange.set),
       })
       .where(eq(leads.id, id))
-      .run()
     if (merged !== undefined && storedDetails !== undefined) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({ leadId: id, type: 'details_changed', payload: JSON.stringify({ keys: merged.changed }), actor })
-        .run()
     }
     // Keys only, never values — the ADR-0008 rule that the timeline is not a
     // second copy of the data.
     if (storedValues !== undefined) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({ leadId: id, type: 'fields_changed', payload: JSON.stringify({ keys: changedValues }), actor })
-        .run()
     }
     // One per item: its key and the result before and after. The answer stays
     // off the timeline, as field values do.
     for (const change of checklistChanges) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({ leadId: id, type: 'checklist_updated', payload: JSON.stringify(change), actor, createdAt: now })
-        .run()
     }
     if (nextStepChange !== undefined) recordNextStep(tx, id, nextStepChange.event, actor)
     return 'updated' as const
@@ -1158,7 +1149,7 @@ function nextStepUpdate(
  * after, never the note, which is free text held only on the lead (ADR-0008).
  * A change to the note alone is recorded with equal dates.
  */
-function recordNextStep(tx: Tx, id: number, event: NextStepChange['event'], actor: string): void {
+function recordNextStep(tx: Tx | Db, id: number, event: NextStepChange['event'], actor: string): void {
   tx.insert(leadEvents).values({ leadId: id, type: 'next_step_changed', payload: JSON.stringify(event), actor }).run()
 }
 
@@ -1170,7 +1161,7 @@ export type MoveOutcome = 'moved' | 'unchanged' | 'not_found' | 'invalid_stage'
  * `extra` is merged into the `stage_changed` payload — a rule's id, say.
  */
 export function moveLeadInTx(
-  tx: Tx,
+  tx: Tx | Db,
   id: number,
   targetId: number,
   actor: string,
@@ -1242,16 +1233,17 @@ export function moveLeadInTx(
  * timeline records changes, and a row saying nothing changed is noise a reader
  * has to filter out forever.
  */
-export function moveLeadStage(
-  db: Db,
+export async function moveLeadStage(
+  ctx: PhiloTenantContext,
   id: number,
   stageId: unknown,
   actor: string,
-): Result<LeadDetail, LeadError> {
+): Promise<Result<LeadDetail, LeadError>> {
+  const { db } = ctx
   // Validated here rather than in the handler, so the MCP surface (#15) does not
   // have to re-implement it to get the same answer.
   if (!Number.isSafeInteger(stageId) || (stageId as number) <= 0) return err('invalid_stage')
-  const outcome = db.transaction((tx) => moveLeadInTx(tx, id, stageId as number, actor))
+  const outcome = await transaction(ctx, async (tx) => moveLeadInTx(tx, id, stageId as number, actor))
   if (outcome === 'not_found' || outcome === 'invalid_stage') return err(outcome)
   return requireLead(db, id)
 }
@@ -1320,12 +1312,13 @@ function contactInstant(requested: ContactedAt | undefined, createdAt: Date, now
  * `lastContactAt` only moves forward: a late entry for an older call is on the
  * timeline but leaves the clock at the newer contact it already had.
  */
-export function addLeadNote(
-  db: Db,
+export async function addLeadNote(
+  ctx: PhiloTenantContext,
   id: number,
   input: NoteInput,
   actor: string,
-): Result<LeadDetail, LeadError> {
+): Promise<Result<LeadDetail, LeadError>> {
+  const { db } = ctx
   if (typeof input.note !== 'string') return err('invalid_note')
   const note = input.note.trim()
   if (note.length === 0 || note.length > MAX_NOTE_LENGTH) return err('invalid_note')
@@ -1341,8 +1334,8 @@ export function addLeadNote(
   const nextStep = parseNextStep(input.nextStep, localClock(readTimezone(db)))
   if (nextStep === 'invalid') return err('invalid_next_step')
 
-  const outcome = db.transaction((tx) => {
-    const [lead] = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const [lead] = await tx
       .select({
         createdAt: leads.createdAt,
         lastContactAt: leads.lastContactAt,
@@ -1352,12 +1345,11 @@ export function addLeadNote(
       .from(leads)
       .where(eq(leads.id, id))
       .limit(1)
-      .all()
     if (lead === undefined) return 'not_found' as const
     const contactedAt = contact === undefined ? undefined : contactInstant(requestedAt, lead.createdAt, new Date())
     if (contactedAt === INVALID) return 'invalid_contacted_at' as const
 
-    tx.insert(leadEvents)
+    await tx.insert(leadEvents)
       .values({
         leadId: id,
         type: 'note_added',
@@ -1366,15 +1358,14 @@ export function addLeadNote(
         ),
         actor,
       })
-      .run()
     if (contactedAt !== undefined && (lead.lastContactAt === null || contactedAt > lead.lastContactAt)) {
-      tx.update(leads).set({ lastContactAt: contactedAt }).where(eq(leads.id, id)).run()
+      await tx.update(leads).set({ lastContactAt: contactedAt }).where(eq(leads.id, id))
     }
     // "Called, call back Thursday" as one write — ADR-0017. Only ever what the
     // caller asked for: a contact note never clears a next step by itself.
     const nextStepChange = nextStep === undefined ? undefined : nextStepUpdate(lead, nextStep)
     if (nextStepChange !== undefined) {
-      tx.update(leads).set(nextStepChange.set).where(eq(leads.id, id)).run()
+      await tx.update(leads).set(nextStepChange.set).where(eq(leads.id, id))
       recordNextStep(tx, id, nextStepChange.event, actor)
     }
     return 'added' as const
@@ -1395,19 +1386,20 @@ export function addLeadNote(
  * SQLite's own checkpoints never empty it. A reader holding the WAL open (an
  * online backup) can keep that from completing, so it is retried until it does.
  */
-export function deleteLead(db: Db, blobs: BlobStore, id: number, actor: string): boolean {
-  const deleted = db.transaction((tx) => {
-    const [row] = tx.select({ email: leads.email }).from(leads).where(eq(leads.id, id)).limit(1).all()
+export async function deleteLead(ctx: PhiloTenantContext, id: number, actor: string): Promise<boolean> {
+  const { db } = ctx
+  const deleted = await transaction(ctx, async (tx) => {
+    const [row] = await tx.select({ email: leads.email }).from(leads).where(eq(leads.id, id)).limit(1)
     if (row === undefined) return false
     // Erasure reaches the review queue too — ADR-0019: mail from this address that named no lead.
     deleteUnmatchedFrom(tx, row.email)
-    return tx.delete(leads).where(eq(leads.id, id)).run().changes > 0
+    return (await tx.delete(leads).where(eq(leads.id, id))).changes > 0
   })
   if (!deleted) return false
 
   console.log(`lead ${id} deleted by ${actor}`)
   // Its files, and those held on its queued mail, went with the rows — ADR-0027.
-  kickBlobDeletions(db, blobs)
+  kickBlobDeletions(db, ctx.blobs)
   scrubWal(db, id)
   return true
 }
@@ -1450,29 +1442,28 @@ export interface SpamPromotion {
  * event types in DESIGN.md (Data model) are the contract, and a system-authored
  * note puts the same fact on the timeline without changing it.
  */
-export function clearLeadSpam(db: Db, id: number, actor: string): Result<SpamPromotion, LeadError> {
-  const outcome = db.transaction((tx) => {
-    const [lead] = tx
+export async function clearLeadSpam(ctx: PhiloTenantContext, id: number, actor: string): Promise<Result<SpamPromotion, LeadError>> {
+  const { db } = ctx
+  const outcome = await transaction(ctx, async (tx) => {
+    const [lead] = await tx
       .select({ isSpam: leads.isSpam, formId: leads.formId })
       .from(leads)
       .where(eq(leads.id, id))
       .limit(1)
-      .all()
     if (lead === undefined) return undefined
     if (!lead.isSpam) return { promoted: false, formId: lead.formId }
 
     // The lead reaches the funnel now, as its delayed notifications do, so its
     // stage clock starts now: a rule must not move it at the next sweep for
     // days it spent in the quarantine — ADR-0014.
-    tx.update(leads).set({ isSpam: false, stageEnteredAt: new Date() }).where(eq(leads.id, id)).run()
-    tx.insert(leadEvents)
+    await tx.update(leads).set({ isSpam: false, stageEnteredAt: new Date() }).where(eq(leads.id, id))
+    await tx.insert(leadEvents)
       .values({
         leadId: id,
         type: 'note_added',
         payload: JSON.stringify({ note: NOT_SPAM_NOTE, system: true }),
         actor,
       })
-      .run()
     return { promoted: true, formId: lead.formId }
   })
 
