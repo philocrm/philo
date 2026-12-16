@@ -6,7 +6,8 @@
 This is the order the team builds in. Each phase starts with its design step:
 an ADR, an ADR amendment, or a DESIGN.md change. No code lands for a phase
 until that step is merged. The design rules in [AGENTS.md](../AGENTS.md) still
-govern every item: design first, single-tenant, and the scope guardrail.
+govern every item: design first, a single-tenant build with tenancy as a
+provider (ADR-0027), and the scope guardrail.
 
 The order comes from a comparison of Philo with general-purpose CRMs and with
 hiring platforms. Philo is already strong on intake, agent access and erasure.
@@ -287,7 +288,8 @@ it.
 These are left out on purpose. Revisit one only with a new ADR.
 
 - Background checks, verification services, and rule conditions that read
-  them. The guardrail rules these out permanently.
+  them. The guardrail rules these out of this repository permanently; a
+  deployer may build one as a separate module (ADR-0027).
 - Built-in applicant scoring on driving history or similar records. An
   operator's agent can score through MCP into the operator's own fields.
 - Lead owners and assignment routing, until a team needs them (ADR-0012).

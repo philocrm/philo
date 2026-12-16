@@ -22,13 +22,13 @@ named `NNNN-short-kebab-title.md`.
 ## Index
 
 - [0001 — TypeScript on Node over Rust](0001-typescript-node-over-rust.md)
-- [0002 — SQLite over Postgres (and over LanceDB)](0002-sqlite-over-postgres.md)
+- [0002 — SQLite over Postgres (and over LanceDB)](0002-sqlite-over-postgres.md) (SQLite as the only database amended by 0027)
 - [0003 — Hardcoded Lead entity with a JSON fields column](0003-lead-entity-with-json-fields.md) (reliance on the PII guardrail superseded by 0008; rejection of a custom-field engine amended by 0014)
 - [0004 — Notifications: best-effort declarative web push, email guaranteed](0004-push-best-effort-email-guaranteed.md) (new-lead-only trigger amended by 0017)
 - [0005 — OAuth 2.1 server built on the MCP SDK's primitives, served by Hono](0005-oauth-server-on-hono.md) (scope and token-reach decisions superseded by 0006; one-operator premise superseded by 0012)
 - [0006 — Headless server, an SDK that tracks it, and the PWA and MCP as clients](0006-headless-server-sdk-clients.md) (authority levels superseded by 0007; single-account parts superseded by 0012; the no-third-party-script bound amended by 0013)
 - [0007 — An agent acts with its user's authority, no more and no less](0007-agents-act-as-their-user.md) (one level of access superseded by 0012)
-- [0008 — Operator-entered lead details and attachments, PII included](0008-lead-details-and-attachments.md)
+- [0008 — Operator-entered lead details and attachments, PII included](0008-lead-details-and-attachments.md) (attachment storage and guardrail wording amended by 0027)
 - [0009 — Multiple funnels per instance, with funnel-scoped settings](0009-multiple-funnels.md)
 - [0010 — One change feed for the live app and for webhooks](0010-change-feed-and-webhooks.md) (actor vocabulary amended by 0014)
 - [0011 — An optional auth header on webhook deliveries, beside the signature](0011-webhook-auth-header.md)
@@ -47,3 +47,4 @@ named `NNNN-short-kebab-title.md`.
 - [0024 — Saved views on the lead list, and asking for a field on entering a stage](0024-saved-views-and-close-reason.md)
 - [0025 — Skills served by the MCP server, and the MCP SDK's v2 line](0025-mcp-skills.md)
 - [0026 — An AGPL section 7 exception for modules built on listed interfaces](0026-agpl-module-exception.md) (Proposed)
+- [0027 — A tenancy provider, and pluggable database and file backends](0027-tenancy-provider-and-backends.md) (amends 0002, 0008 and the single-tenant rule)

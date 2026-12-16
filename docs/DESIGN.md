@@ -12,7 +12,9 @@ rationale in [docs/adr/](adr/). The scope guardrail and naming table live in
 ## Product definition
 
 Philo is a self-hosted, open-source CRM deployed as **one instance per
-business** — single-tenant by design, permanently. The MVP serves driver
+business**. The open-source build is single-tenant; tenancy is a provider
+that it fills with one fixed business, and database and file storage are
+backends ([ADR-0027](adr/0027-tenancy-provider-and-backends.md)). The MVP serves driver
 recruiting pre-screening at a small trucking company; a later sales-CRM use
 case (a consulting practice) constrains generality but is not built for.
 

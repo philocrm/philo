@@ -32,8 +32,15 @@ This applies to every agent and session unless explicitly told otherwise.
 ## Project Overview
 
 Philo is a self-hosted, open-source **CRM**, deployed as **one instance per
-business** — single-tenant by design, permanently. Every simplification that
-falls out of single-tenancy should be taken.
+business**. The open-source build is single-tenant, and stays so: it serves the
+operator's one business. Tenancy is a provider, not an assumption
+([ADR-0027](docs/adr/0027-tenancy-provider-and-backends.md)): the core asks a
+`TenancyProvider` for each request's tenant context, and the built-in
+`SingleTenantProvider` always answers the same one. Multi-tenant hosting is
+built outside this repository against that interface, never in it. So new code
+reads tenant state (settings, keys, the database and file store) from the
+tenant context, never from a module-level singleton; every other
+simplification that one business per instance allows should still be taken.
 
 **Status: the MVP is built.** Intake, leads and funnel, the PWA, push, email,
 API keys, MCP, and the OAuth server are all on `main`; nothing has been tagged
@@ -78,9 +85,11 @@ conversation, not the repo.
 ## Scope Guardrail — a CRM, not a regulated workflow
 
 Philo stores what an operator chooses to keep about a lead — details added
-as the lead moves through the funnel, sensitive ones included, and file
-attachments ([ADR-0008](docs/adr/0008-lead-details-and-attachments.md)).
-What it does not do, permanently:
+as the lead moves through the funnel, and file attachments
+([ADR-0008](docs/adr/0008-lead-details-and-attachments.md)). What to keep is
+the deployer's decision; Philo takes no position on it
+([ADR-0027](docs/adr/0027-tenancy-provider-and-backends.md)). What this
+repository does not build, permanently:
 
 - Implement compliance-mandated forms or record-keeping workflows
 - Run or integrate background checks, consumer reports, or similar

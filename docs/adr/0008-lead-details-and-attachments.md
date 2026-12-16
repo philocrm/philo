@@ -1,6 +1,6 @@
 # 0008 — Operator-entered lead details and attachments, PII included
 
-- **Status:** Accepted
+- **Status:** Accepted (bytes as SQLite BLOBs and the guardrail's wording amended by [0027](0027-tenancy-provider-and-backends.md))
 - **Date:** 2026-10-25
 
 ## Context

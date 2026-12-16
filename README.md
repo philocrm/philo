@@ -7,8 +7,11 @@ and notifies you the moment a new one arrives — push to your phone, email to
 your inbox, and an acknowledgment to the person who applied or inquired.
 
 **Deployment model: one instance per business.** Philo is deliberately
-single-tenant. There is no organizations table, no tenant isolation, no plan
-tiers — and there never will be. That simplicity is the product.
+single-tenant: no organizations table, no sign-up flow, no plan tiers. One
+container and one data directory hold everything. Inside, tenancy and storage
+sit behind interfaces ([ADR-0027](docs/adr/0027-tenancy-provider-and-backends.md)),
+so the same core can later run on Postgres and keep files in S3 as well as on
+SQLite and local disk. That work is planned, not shipped.
 
 ![The lead list](docs/images/leads.png)
 

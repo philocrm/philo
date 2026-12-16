@@ -1,6 +1,6 @@
 # 0002 — SQLite over Postgres (and over LanceDB)
 
-- **Status:** Accepted
+- **Status:** Accepted (SQLite as the only database amended by [0027](0027-tenancy-provider-and-backends.md): it stays the default, with Postgres beside it)
 - **Date:** 2026-07-28
 
 ## Context

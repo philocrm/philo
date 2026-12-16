@@ -40,8 +40,10 @@ This applies to every agent and session unless explicitly told otherwise.
   forms, no background-check integrations, no hardcoded PII columns (sensitive
   data lives where the operator puts it: `details` or the fields a funnel
   defines, ADR-0008, ADR-0014). Flag, don't build.
-- **Single-tenant, permanently.** One business per instance. Take every
-  simplification that follows.
+- **Single-tenant build, tenancy as a provider.** The open-source build serves
+  one business per instance; multi-tenancy never lands in this repo. Tenant
+  state comes from the tenant context, never a module-level singleton
+  (ADR-0027). Take every other simplification that follows.
 - **No real-world names in repo content.** Public repo: no real businesses,
   individuals, or deployment domains in docs, code, issues, or fixtures —
   generic descriptions and `example.com` placeholders only (see AGENTS.md).
