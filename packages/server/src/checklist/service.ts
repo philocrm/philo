@@ -1,5 +1,7 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { funnelChecklistItems, leads, pipelines, stages } from '../db/schema.ts'
 import { FIELD_KEY_PATTERN, MAX_FIELD_TEXT_LENGTH } from '../fields/service.ts'
 import { err, errRules, ok, type Result } from '../result.ts'
@@ -80,12 +82,16 @@ export function checklistOf(db: Pick<Db, 'select'>, funnelId: number): Checklist
     .map(toItem)
 }
 
-function funnelExists(db: Db, funnelId: number): boolean {
-  return db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1).all().length > 0
+async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
+  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
-export function listChecklistItems(db: Db, funnelId: number): Result<ChecklistItem[], ChecklistError> {
-  return funnelExists(db, funnelId) ? ok(checklistOf(db, funnelId)) : err('funnel_not_found')
+/** Still synchronous inside: checklistOf is shared with leads and rules, which convert later. */
+export async function listChecklistItems(
+  ctx: PhiloTenantContext,
+  funnelId: number,
+): Promise<Result<ChecklistItem[], ChecklistError>> {
+  return (await funnelExists(ctx.db, funnelId)) ? ok(checklistOf(ctx.db, funnelId)) : err('funnel_not_found')
 }
 
 function question(raw: unknown): string | undefined {
@@ -94,13 +100,12 @@ function question(raw: unknown): string | undefined {
   return trimmed.length === 0 || trimmed.length > MAX_CHECKLIST_TEXT_LENGTH ? undefined : trimmed
 }
 
-function findItem(db: Db, funnelId: number, itemId: number): ChecklistItem | undefined {
-  const [row] = db
+async function findItem(db: Executor, funnelId: number, itemId: number): Promise<ChecklistItem | undefined> {
+  const [row] = await db
     .select()
     .from(funnelChecklistItems)
     .where(and(eq(funnelChecklistItems.id, itemId), eq(funnelChecklistItems.pipelineId, funnelId)))
     .limit(1)
-    .all()
   return row === undefined ? undefined : toItem(row)
 }
 
@@ -109,53 +114,53 @@ function findItem(db: Db, funnelId: number, itemId: number): ChecklistItem | und
  * question is the operator's. Adding one turns the funnel's passed leads to
  * pending, which is true — they have not been checked against it.
  */
-export function createChecklistItem(
-  db: Db,
+export async function createChecklistItem(
+  ctx: PhiloTenantContext,
   funnelId: number,
   input: { key?: unknown; question?: unknown },
-): Result<ChecklistItem, ChecklistError> {
+): Promise<Result<ChecklistItem, ChecklistError>> {
+  const { db } = ctx
   if (typeof input.key !== 'string' || !FIELD_KEY_PATTERN.test(input.key)) return err('invalid_key')
   const key = input.key
   const text = question(input.question)
   if (text === undefined) return err('invalid_question')
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
 
-  const outcome = db.transaction((tx) => {
-    const existing = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const existing = await tx
       .select({ key: funnelChecklistItems.key, position: funnelChecklistItems.position })
       .from(funnelChecklistItems)
       .where(eq(funnelChecklistItems.pipelineId, funnelId))
-      .all()
     if (existing.length >= MAX_CHECKLIST_ITEMS) return 'too_many_items' as const
     if (existing.some((item) => item.key === key)) return 'key_taken' as const
     const position = existing.reduce((next, item) => Math.max(next, item.position + 1), 0)
-    const [row] = tx
+    const [row] = await tx
       .insert(funnelChecklistItems)
       .values({ pipelineId: funnelId, key, question: text, position })
       .returning({ id: funnelChecklistItems.id })
-      .all()
     return row!.id
   })
   if (typeof outcome === 'string') return err(outcome)
-  return ok(findItem(db, funnelId, outcome)!)
+  return ok((await findItem(db, funnelId, outcome))!)
 }
 
 /** The question only. `key` is fixed; naming it unchanged is allowed, so a client may send the whole record. */
-export function updateChecklistItem(
-  db: Db,
+export async function updateChecklistItem(
+  ctx: PhiloTenantContext,
   funnelId: number,
   itemId: number,
   patch: { key?: unknown; question?: unknown },
-): Result<ChecklistItem, ChecklistError> {
-  const current = findItem(db, funnelId, itemId)
+): Promise<Result<ChecklistItem, ChecklistError>> {
+  const { db } = ctx
+  const current = await findItem(db, funnelId, itemId)
   if (current === undefined) return err('item_not_found')
   if (patch.key !== undefined && patch.key !== current.key) return err('item_fixed')
   if (patch.question !== undefined) {
     const text = question(patch.question)
     if (text === undefined) return err('invalid_question')
-    db.update(funnelChecklistItems).set({ question: text }).where(eq(funnelChecklistItems.id, itemId)).run()
+    await db.update(funnelChecklistItems).set({ question: text }).where(eq(funnelChecklistItems.id, itemId))
   }
-  return ok(findItem(db, funnelId, itemId)!)
+  return ok((await findItem(db, funnelId, itemId))!)
 }
 
 /**
@@ -164,36 +169,45 @@ export function updateChecklistItem(
  * later under the same key picks them up again, as a field re-added under its
  * old key finds its values: the key is the identity, not the question.
  */
-export function deleteChecklistItem(db: Db, funnelId: number, itemId: number): Result<ChecklistItem[], ChecklistError> {
-  const item = findItem(db, funnelId, itemId)
+export async function deleteChecklistItem(
+  ctx: PhiloTenantContext,
+  funnelId: number,
+  itemId: number,
+): Promise<Result<ChecklistItem[], ChecklistError>> {
+  const { db } = ctx
+  const item = await findItem(db, funnelId, itemId)
   if (item === undefined) return err('item_not_found')
   // A rule is never left testing an item that is gone — ADR-0016.
   const naming = rulesNamingItem(db, funnelId, item.key)
   if (naming.length > 0) return errRules('checklist_item_in_use', naming)
-  db.delete(funnelChecklistItems).where(eq(funnelChecklistItems.id, itemId)).run()
+  await db.delete(funnelChecklistItems).where(eq(funnelChecklistItems.id, itemId))
   return ok(checklistOf(db, funnelId))
 }
 
 /** The whole funnel's items in their new order. */
-export function reorderChecklistItems(db: Db, funnelId: number, itemIds: unknown): Result<ChecklistItem[], ChecklistError> {
+export async function reorderChecklistItems(
+  ctx: PhiloTenantContext,
+  funnelId: number,
+  itemIds: unknown,
+): Promise<Result<ChecklistItem[], ChecklistError>> {
+  const { db } = ctx
   if (!Array.isArray(itemIds)) return err('invalid_order')
   const order: unknown[] = itemIds
   if (!order.every((id) => Number.isSafeInteger(id) && (id as number) > 0)) return err('invalid_order')
   if (new Set(order).size !== order.length) return err('invalid_order')
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
 
-  const applied = db.transaction((tx) => {
-    const existing = tx
+  const applied = await transaction(ctx, async (tx) => {
+    const existing = await tx
       .select({ id: funnelChecklistItems.id })
       .from(funnelChecklistItems)
       .where(eq(funnelChecklistItems.pipelineId, funnelId))
-      .all()
     if (existing.length !== order.length) return false
     const known = new Set(existing.map((item) => item.id))
     if (!order.every((id) => known.has(id as number))) return false
-    order.forEach((id, position) => {
-      tx.update(funnelChecklistItems).set({ position }).where(eq(funnelChecklistItems.id, id as number)).run()
-    })
+    for (const [position, id] of order.entries()) {
+      await tx.update(funnelChecklistItems).set({ position }).where(eq(funnelChecklistItems.id, id as number))
+    }
     return true
   })
   return applied ? ok(checklistOf(db, funnelId)) : err('invalid_order')

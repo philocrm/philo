@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { registerChecklistRoutes } from '../checklist/routes.ts'
 import { registerRuleRoutes } from '../rules/routes.ts'
@@ -22,6 +23,9 @@ import {
 } from './service.ts'
 
 export interface FunnelRoutesDeps {
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
+  /** For the sub-routes not yet on the tenant context — ADR-0028. */
   db: Db
   /** Where intake is served, so each form can be listed with the URL a website posts to. */
   publicBaseUrl: string
@@ -73,20 +77,20 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
   const all = (c: Context, funnels: FunnelRecord[]) =>
     c.json({ funnels: funnels.map((funnel) => present(funnel, base)) })
 
-  routes.get('/', (c) => all(c, listFunnels(deps.db)))
+  routes.get('/', async (c) => all(c, await listFunnels(deps.tenant)))
 
   routes.post('/', async (c) => {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = createFunnel(deps.db, body)
+    const result = await createFunnel(deps.tenant, body)
     if (result.ok) deps.changes.publish('funnel.changed', result.value.id, actorOf(c))
     return one(c, result, 201)
   })
 
-  routes.get('/:id', (c) => {
+  routes.get('/:id', async (c) => {
     const id = parseFunnelParam(c.req.param('id'))
     if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const funnel = getFunnel(deps.db, id)
+    const funnel = await getFunnel(deps.tenant, id)
     return funnel === undefined ? fail(c, 'not_found') : one(c, { ok: true, value: funnel })
   })
 
@@ -101,16 +105,16 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
     if ('approval' in body && !actorOf(c).startsWith('user:')) {
       return c.json({ error: 'approval_needs_person' }, 403)
     }
-    const result = updateFunnel(deps.db, id, body)
+    const result = await updateFunnel(deps.tenant, id, body)
     if (result.ok) deps.changes.publish('funnel.changed', id, actorOf(c))
     return one(c, result)
   })
 
   /** Answers with the remaining funnels — the default may have changed with it. */
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const id = parseFunnelParam(c.req.param('id'))
     if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = deleteFunnel(deps.db, id)
+    const result = await deleteFunnel(deps.tenant, id)
     if (result.ok) deps.changes.publish('funnel.changed', id, actorOf(c))
     return result.ok ? all(c, result.value) : fail(c, result.error)
   })

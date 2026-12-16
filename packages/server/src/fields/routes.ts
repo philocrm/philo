@@ -1,7 +1,7 @@
 import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -43,7 +43,7 @@ function parseId(raw: string | undefined): number | undefined {
  * USER_API_ROUTES and they need an admin (ADR-0012). Every write tells the
  * feed the funnel changed.
  */
-export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { db: Db; changes: ChangeFeed }): void {
+export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext; changes: ChangeFeed }): void {
   function respond<T>(c: Context<AuthEnv>, funnelId: number, result: Result<T, FieldError>, wrap: (value: T) => object, status: ContentfulStatusCode = 200) {
     if (!result.ok) {
       const body = result.rules === undefined ? { error: result.error } : { error: result.error, rules: result.rules }
@@ -53,10 +53,10 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { db: Db; chang
     return c.json(wrap(result.value), status)
   }
 
-  routes.get('/:id/fields', (c) => {
+  routes.get('/:id/fields', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     if (funnelId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = listFields(deps.db, funnelId)
+    const result = await listFields(deps.tenant, funnelId)
     return result.ok ? c.json({ fields: result.value }) : c.json({ error: result.error }, FIELD_STATUS[result.error])
   })
 
@@ -64,7 +64,7 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { db: Db; chang
     const funnelId = parseId(c.req.param('id'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respond(c, funnelId, createField(deps.db, funnelId, body), (field) => ({ field }), 201)
+    return respond(c, funnelId, await createField(deps.tenant, funnelId, body), (field) => ({ field }), 201)
   })
 
   /** The whole funnel's fields in their new order. Registered before `/:fieldId` routes so it is never read as an id. */
@@ -72,7 +72,7 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { db: Db; chang
     const funnelId = parseId(c.req.param('id'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respond(c, funnelId, reorderFields(deps.db, funnelId, body['fieldIds']), (fields) => ({ fields }))
+    return respond(c, funnelId, await reorderFields(deps.tenant, funnelId, body['fieldIds']), (fields) => ({ fields }))
   })
 
   routes.patch('/:id/fields/:fieldId', async (c) => {
@@ -80,29 +80,29 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { db: Db; chang
     const fieldId = parseId(c.req.param('fieldId'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || fieldId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respond(c, funnelId, updateField(deps.db, funnelId, fieldId, body), (field) => ({ field }))
+    return respond(c, funnelId, await updateField(deps.tenant, funnelId, fieldId, body), (field) => ({ field }))
   })
 
   /** Answers with the remaining fields. The values on leads stay — see deleteField. */
-  routes.delete('/:id/fields/:fieldId', (c) => {
+  routes.delete('/:id/fields/:fieldId', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     const fieldId = parseId(c.req.param('fieldId'))
     if (funnelId === undefined || fieldId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respond(c, funnelId, deleteField(deps.db, funnelId, fieldId), (fields) => ({ fields }))
+    return respond(c, funnelId, await deleteField(deps.tenant, funnelId, fieldId), (fields) => ({ fields }))
   })
 
   /**
    * "Fill from intake answers": fills the field on the funnel's leads that have
    * no value for it. Each lead it changes is published like any other edit.
    */
-  routes.post('/:id/fields/:fieldId/fill', (c) => {
+  routes.post('/:id/fields/:fieldId/fill', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     const fieldId = parseId(c.req.param('fieldId'))
     if (funnelId === undefined || fieldId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = fillFieldFromIntake(deps.db, funnelId, fieldId, actorOf(c))
+    const result = await fillFieldFromIntake(deps.tenant, funnelId, fieldId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, FIELD_STATUS[result.error])
     for (const leadId of result.value.changedLeadIds) {
-      deps.changes.publishLead(deps.db, 'lead.updated', leadId, actorOf(c))
+      deps.changes.publishLead(deps.tenant.db, 'lead.updated', leadId, actorOf(c))
     }
     return c.json({ filled: result.value.filled, issues: result.value.issues })
   })

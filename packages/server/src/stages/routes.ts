@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam, resolveFunnelId } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -19,7 +19,8 @@ import {
 } from './service.ts'
 
 export interface StageRoutesDeps {
-  db: Db
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /** Told when a funnel's stages change, so an open board redraws — ADR-0010. */
   changes: ChangeFeed
 }
@@ -75,10 +76,10 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
 
   // `?funnel=<id>` scopes the collection routes — ADR-0009. Absent means the
   // default funnel, which is every route's behavior from before funnels.
-  routes.get('/', (c) => {
+  routes.get('/', async (c) => {
     const funnel = parseFunnelParam(c.req.query('funnel'))
     if (funnel === null) return c.json({ error: 'invalid_request' }, 400)
-    const result = listStages(deps.db, funnel)
+    const result = await listStages(deps.tenant, funnel)
     return result.ok ? c.json({ stages: result.value }) : fail(c, result.error)
   })
 
@@ -87,9 +88,9 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     if (funnel === null) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = createStage(deps.db, body, funnel)
+    const result = await createStage(deps.tenant, body, funnel)
     if (!result.ok) return fail(c, result.error)
-    changed(c, resolveFunnelId(deps.db, funnel))
+    changed(c, resolveFunnelId(deps.tenant.db, funnel))
     return c.json({ stage: result.value }, 201)
   })
 
@@ -106,7 +107,8 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     if (funnel === null) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respondList(c, reorderStages(deps.db, body['stageIds'], funnel), resolveFunnelId(deps.db, funnel))
+    const result = await reorderStages(deps.tenant, body['stageIds'], funnel)
+    return respondList(c, result, resolveFunnelId(deps.tenant.db, funnel))
   })
 
   routes.patch('/:id', async (c) => {
@@ -114,7 +116,8 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return respondStage(c, updateStage(deps.db, id, body), funnelOfStage(deps.db, id))
+    const result = await updateStage(deps.tenant, id, body)
+    return respondStage(c, result, await funnelOfStage(deps.tenant, id))
   })
 
   /**
@@ -122,15 +125,15 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
    * but does change what the board may show next, and one round trip is cheaper
    * than the refetch every caller would otherwise make.
    */
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     // Read first: once it is gone, nothing says which funnel it was in.
-    const funnelId = funnelOfStage(deps.db, id)
-    const result = deleteStage(deps.db, id)
+    const funnelId = await funnelOfStage(deps.tenant, id)
+    const result = await deleteStage(deps.tenant, id)
     // ADR-0014: the refusal names the rules, so the operator knows what to fix.
     if (!result.ok && result.error === 'stage_in_use') {
-      return c.json({ error: 'stage_in_use', rules: rulesNamingStage(deps.db, id) }, 409)
+      return c.json({ error: 'stage_in_use', rules: rulesNamingStage(deps.tenant.db, id) }, 409)
     }
     return respondList(c, result, funnelId)
   })

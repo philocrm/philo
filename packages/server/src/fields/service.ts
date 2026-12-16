@@ -1,5 +1,8 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { jsonArrayHas, jsonArrayWithout } from '../db/dialect.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { funnelFields, leadEvents, leads, pipelines, stages } from '../db/schema.ts'
 import { err, errRules, ok, type Result } from '../result.ts'
 import { rulesNamingField } from '../rules/naming.ts'
@@ -101,12 +104,13 @@ export function fieldsOf(db: Pick<Db, 'select'>, funnelId: number): FieldDefinit
     .map(toDefinition)
 }
 
-function funnelExists(db: Db, funnelId: number): boolean {
-  return db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1).all().length > 0
+async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
+  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
-export function listFields(db: Db, funnelId: number): Result<FieldDefinition[], FieldError> {
-  return funnelExists(db, funnelId) ? ok(fieldsOf(db, funnelId)) : err('funnel_not_found')
+/** Still synchronous inside: fieldsOf is shared with intake and leads, which convert later. */
+export async function listFields(ctx: PhiloTenantContext, funnelId: number): Promise<Result<FieldDefinition[], FieldError>> {
+  return (await funnelExists(ctx.db, funnelId)) ? ok(fieldsOf(ctx.db, funnelId)) : err('funnel_not_found')
 }
 
 function label(raw: unknown): string | undefined {
@@ -163,22 +167,21 @@ function isFieldType(raw: unknown): raw is FieldType {
   return typeof raw === 'string' && (FIELD_TYPES as readonly string[]).includes(raw)
 }
 
-function findField(db: Db, funnelId: number, fieldId: number): FieldDefinition | undefined {
-  const [row] = db
+async function findField(db: Executor, funnelId: number, fieldId: number): Promise<FieldDefinition | undefined> {
+  const [row] = await db
     .select()
     .from(funnelFields)
     .where(and(eq(funnelFields.id, fieldId), eq(funnelFields.pipelineId, funnelId)))
     .limit(1)
-    .all()
   return row === undefined ? undefined : toDefinition(row)
 }
 
 /** Appended at the end. Philo ships and seeds no definitions; every one is the operator's. */
-export function createField(
-  db: Db,
+export async function createField(
+  ctx: PhiloTenantContext,
   funnelId: number,
   input: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown },
-): Result<FieldDefinition, FieldError> {
+): Promise<Result<FieldDefinition, FieldError>> {
   if (typeof input.key !== 'string' || !FIELD_KEY_PATTERN.test(input.key)) return err('invalid_key')
   const key = input.key
   const fieldLabel = label(input.label)
@@ -189,18 +192,17 @@ export function createField(
   if (fieldOptions === undefined) return err('invalid_options')
   const keys = intakeKeys(input.intakeKeys)
   if (keys === undefined) return err('invalid_intake_keys')
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
+  if (!(await funnelExists(ctx.db, funnelId))) return err('funnel_not_found')
 
-  const outcome = db.transaction((tx) => {
-    const existing = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const existing = await tx
       .select({ key: funnelFields.key, position: funnelFields.position })
       .from(funnelFields)
       .where(eq(funnelFields.pipelineId, funnelId))
-      .all()
     if (existing.length >= MAX_FIELDS) return 'too_many_fields' as const
     if (existing.some((field) => field.key === key)) return 'key_taken' as const
     const position = existing.reduce((next, field) => Math.max(next, field.position + 1), 0)
-    const [row] = tx
+    const [row] = await tx
       .insert(funnelFields)
       .values({
         pipelineId: funnelId,
@@ -212,11 +214,10 @@ export function createField(
         position,
       })
       .returning({ id: funnelFields.id })
-      .all()
     return row!.id
   })
   if (typeof outcome === 'string') return err(outcome)
-  return ok(findField(db, funnelId, outcome)!)
+  return ok((await findField(ctx.db, funnelId, outcome))!)
 }
 
 /**
@@ -225,13 +226,14 @@ export function createField(
  * with its current value is allowed, so a client may send the whole record.
  * Removing an option keeps the values that used it; they read as not matching.
  */
-export function updateField(
-  db: Db,
+export async function updateField(
+  ctx: PhiloTenantContext,
   funnelId: number,
   fieldId: number,
   patch: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown },
-): Result<FieldDefinition, FieldError> {
-  const current = findField(db, funnelId, fieldId)
+): Promise<Result<FieldDefinition, FieldError>> {
+  const { db } = ctx
+  const current = await findField(db, funnelId, fieldId)
   if (current === undefined) return err('field_not_found')
   if (patch.key !== undefined && patch.key !== current.key) return err('field_fixed')
   if (patch.type !== undefined && patch.type !== current.type) return err('field_fixed')
@@ -245,16 +247,16 @@ export function updateField(
   if (patch.intakeKeys !== undefined && nextKeys === undefined) return err('invalid_intake_keys')
 
   if (nextLabel !== undefined || nextOptions !== undefined || nextKeys !== undefined) {
-    db.update(funnelFields)
+    await db
+      .update(funnelFields)
       .set({
         ...(nextLabel === undefined ? {} : { label: nextLabel }),
         ...(nextOptions === undefined ? {} : { options: JSON.stringify(nextOptions) }),
         ...(nextKeys === undefined ? {} : { intakeKeys: JSON.stringify(nextKeys) }),
       })
       .where(eq(funnelFields.id, fieldId))
-      .run()
   }
-  return ok(findField(db, funnelId, fieldId)!)
+  return ok((await findField(db, funnelId, fieldId))!)
 }
 
 /**
@@ -277,40 +279,48 @@ function inFunnel(funnelId: number) {
  * those leads' `field_issues`, in the same transaction, since there is no
  * longer a field for an issue to be about.
  */
-export function deleteField(db: Db, funnelId: number, fieldId: number): Result<FieldDefinition[], FieldError> {
-  const current = findField(db, funnelId, fieldId)
+export async function deleteField(
+  ctx: PhiloTenantContext,
+  funnelId: number,
+  fieldId: number,
+): Promise<Result<FieldDefinition[], FieldError>> {
+  const { db } = ctx
+  const current = await findField(db, funnelId, fieldId)
   if (current === undefined) return err('field_not_found')
   // A rule is never left testing a field that is gone — ADR-0016.
   const naming = rulesNamingField(db, funnelId, current.key)
   if (naming.length > 0) return errRules('field_in_use', naming)
-  db.transaction((tx) => {
-    tx.delete(funnelFields).where(eq(funnelFields.id, fieldId)).run()
-    tx.update(leads)
-      .set({
-        fieldIssues: sql`(SELECT json_group_array(value) FROM json_each(${leads.fieldIssues}) WHERE value <> ${current.key})`,
-      })
-      .where(and(inFunnel(funnelId), sql`EXISTS (SELECT 1 FROM json_each(${leads.fieldIssues}) WHERE value = ${current.key})`))
-      .run()
+  await transaction(ctx, async (tx) => {
+    await tx.delete(funnelFields).where(eq(funnelFields.id, fieldId))
+    await tx
+      .update(leads)
+      .set({ fieldIssues: jsonArrayWithout(leads.fieldIssues, current.key) })
+      .where(and(inFunnel(funnelId), jsonArrayHas(leads.fieldIssues, current.key)))
   })
   return ok(fieldsOf(db, funnelId))
 }
 
 /** The whole funnel's fields in their new order, as reorderStages takes stages. */
-export function reorderFields(db: Db, funnelId: number, fieldIds: unknown): Result<FieldDefinition[], FieldError> {
+export async function reorderFields(
+  ctx: PhiloTenantContext,
+  funnelId: number,
+  fieldIds: unknown,
+): Promise<Result<FieldDefinition[], FieldError>> {
+  const { db } = ctx
   if (!Array.isArray(fieldIds)) return err('invalid_order')
   const order: unknown[] = fieldIds
   if (!order.every((id) => Number.isSafeInteger(id) && (id as number) > 0)) return err('invalid_order')
   if (new Set(order).size !== order.length) return err('invalid_order')
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
 
-  const applied = db.transaction((tx) => {
-    const existing = tx.select({ id: funnelFields.id }).from(funnelFields).where(eq(funnelFields.pipelineId, funnelId)).all()
+  const applied = await transaction(ctx, async (tx) => {
+    const existing = await tx.select({ id: funnelFields.id }).from(funnelFields).where(eq(funnelFields.pipelineId, funnelId))
     if (existing.length !== order.length) return false
     const known = new Set(existing.map((field) => field.id))
     if (!order.every((id) => known.has(id as number))) return false
-    order.forEach((id, position) => {
-      tx.update(funnelFields).set({ position }).where(eq(funnelFields.id, id as number)).run()
-    })
+    for (const [position, id] of order.entries()) {
+      await tx.update(funnelFields).set({ position }).where(eq(funnelFields.id, id as number))
+    }
     return true
   })
   return applied ? ok(fieldsOf(db, funnelId)) : err('invalid_order')
@@ -512,22 +522,21 @@ export interface FillResult {
  * filling only leads with no value for it. Each lead it fills gets one
  * `fields_changed` event; one whose answer does not fit is flagged instead.
  */
-export function fillFieldFromIntake(
-  db: Db,
+export async function fillFieldFromIntake(
+  ctx: PhiloTenantContext,
   funnelId: number,
   fieldId: number,
   actor: string,
-): Result<FillResult, FieldError> {
-  const field = findField(db, funnelId, fieldId)
+): Promise<Result<FillResult, FieldError>> {
+  const field = await findField(ctx.db, funnelId, fieldId)
   if (field === undefined) return err('field_not_found')
 
   return ok(
-    db.transaction((tx) => {
-      const rows = tx
+    await transaction(ctx, async (tx) => {
+      const rows = await tx
         .select({ id: leads.id, fields: leads.fields, fieldValues: leads.fieldValues, fieldIssues: leads.fieldIssues })
         .from(leads)
         .where(inFunnel(funnelId))
-        .all()
       const result: FillResult = { filled: 0, issues: 0, changedLeadIds: [] }
       for (const row of rows) {
         const values = parseObject(row.fieldValues)
@@ -537,26 +546,26 @@ export function fillFieldFromIntake(
         const issues = parseFieldIssues(row.fieldIssues)
         if (fill.kind === 'issue') {
           if (issues.includes(field.key)) continue
-          tx.update(leads)
+          await tx
+            .update(leads)
             .set({ fieldIssues: JSON.stringify([...issues, field.key]) })
             .where(eq(leads.id, row.id))
-            .run()
           result.issues += 1
           result.changedLeadIds.push(row.id)
           continue
         }
         const merged = new Map(Object.entries(values))
         merged.set(field.key, fill.value)
-        tx.update(leads)
+        await tx
+          .update(leads)
           .set({
             fieldValues: JSON.stringify(Object.fromEntries(merged)),
             fieldIssues: JSON.stringify(issues.filter((key) => key !== field.key)),
           })
           .where(eq(leads.id, row.id))
-          .run()
-        tx.insert(leadEvents)
+        await tx
+          .insert(leadEvents)
           .values({ leadId: row.id, type: 'fields_changed', payload: JSON.stringify({ keys: [field.key] }), actor })
-          .run()
         result.filled += 1
         result.changedLeadIds.push(row.id)
       }

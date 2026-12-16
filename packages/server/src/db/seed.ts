@@ -47,7 +47,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  * Shared by the first-boot seed and by creating a funnel later (ADR-0009), so
  * a second funnel is born exactly as usable as the first.
  */
-export function insertFunnelDefaults(tx: Tx, pipelineId: number): void {
+/** Synchronous, for first boot's transaction; the async transaction helper's executor is the database itself. */
+export function insertFunnelDefaults(tx: Tx | Db, pipelineId: number): void {
   tx.insert(stages)
     .values(
       DEFAULT_STAGES.map((stage, position) => ({

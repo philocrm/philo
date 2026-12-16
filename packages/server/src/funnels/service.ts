@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { asc, eq, sql } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { transaction } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { intakeForms, leads, pipelines, stages } from '../db/schema.ts'
 import { insertFunnelDefaults } from '../db/seed.ts'
 import { MAX_NAME_LENGTH, normalizeEmailAddress } from '../email/settings.ts'
@@ -144,11 +146,12 @@ export function funnelOfLead(db: Db, leadId: number): number | undefined {
   return row?.id
 }
 
-export function listFunnels(db: Db): FunnelRecord[] {
-  const rows = db.select(FUNNEL_COLUMNS).from(pipelines).orderBy(asc(pipelines.id)).all()
+export async function listFunnels(ctx: PhiloTenantContext): Promise<FunnelRecord[]> {
+  const { db } = ctx
+  const rows = await db.select(FUNNEL_COLUMNS).from(pipelines).orderBy(asc(pipelines.id))
   const counts = new Map(
-    db
-      .select({
+    (
+      await db.select({
         pipelineId: stages.pipelineId,
         count: sql<number>`count(${leads.id})`,
         spam: sql<number>`coalesce(sum(${leads.isSpam}), 0)`,
@@ -156,10 +159,9 @@ export function listFunnels(db: Db): FunnelRecord[] {
       .from(leads)
       .innerJoin(stages, eq(stages.id, leads.currentStageId))
       .groupBy(stages.pipelineId)
-      .all()
-      .map((row) => [row.pipelineId, row]),
+    ).map((row) => [row.pipelineId, row]),
   )
-  const forms = db
+  const forms = await db
     .select({
       id: intakeForms.id,
       name: intakeForms.name,
@@ -168,7 +170,6 @@ export function listFunnels(db: Db): FunnelRecord[] {
     })
     .from(intakeForms)
     .orderBy(asc(intakeForms.id))
-    .all()
   const defaultId = rows[0]?.id
 
   return rows.map((row) => ({
@@ -189,8 +190,8 @@ export function listFunnels(db: Db): FunnelRecord[] {
   }))
 }
 
-export function getFunnel(db: Db, id: number): FunnelRecord | undefined {
-  return listFunnels(db).find((funnel) => funnel.id === id)
+export async function getFunnel(ctx: PhiloTenantContext, id: number): Promise<FunnelRecord | undefined> {
+  return (await listFunnels(ctx)).find((funnel) => funnel.id === id)
 }
 
 function funnelName(raw: unknown): string | undefined {
@@ -209,24 +210,26 @@ function newFormKey(): string {
  * Born usable: the default stages, both templates, and an intake form to post
  * to — in one transaction, so no funnel ever exists without a first stage.
  */
-export function createFunnel(db: Db, input: { name?: unknown }): Result<FunnelRecord, FunnelError> {
+export async function createFunnel(
+  ctx: PhiloTenantContext,
+  input: { name?: unknown },
+): Promise<Result<FunnelRecord, FunnelError>> {
   const name = funnelName(input.name)
   if (name === undefined) return err('invalid_name')
 
-  const created = db.transaction((tx) => {
-    const count = tx.select({ id: pipelines.id }).from(pipelines).all().length
+  const created = await transaction(ctx, async (tx) => {
+    const count = (await tx.select({ id: pipelines.id }).from(pipelines)).length
     if (count >= MAX_FUNNELS) return undefined
-    const [pipeline] = tx.insert(pipelines).values({ name }).returning({ id: pipelines.id }).all()
+    const [pipeline] = await tx.insert(pipelines).values({ name }).returning({ id: pipelines.id })
     if (pipeline === undefined) throw new Error('funnel insert returned no row')
+    // Still synchronous: the seed shares it with first boot.
     insertFunnelDefaults(tx, pipeline.id)
-    tx.insert(intakeForms)
-      .values({ name, formKey: newFormKey(), allowedOrigins: '["*"]', pipelineId: pipeline.id })
-      .run()
+    await tx.insert(intakeForms).values({ name, formKey: newFormKey(), allowedOrigins: '["*"]', pipelineId: pipeline.id })
     return pipeline.id
   })
   if (created === undefined) return err('too_many_funnels')
 
-  const record = getFunnel(db, created)
+  const record = await getFunnel(ctx, created)
   return record === undefined ? err('not_found') : ok(record)
 }
 
@@ -255,11 +258,11 @@ function recipients(raw: unknown): string[] | undefined {
 }
 
 /** Patch semantics: a key left out keeps its stored value; `""` or `[]` clears an override. */
-export function updateFunnel(
-  db: Db,
+export async function updateFunnel(
+  ctx: PhiloTenantContext,
   id: number,
   patch: Record<string, unknown>,
-): Result<FunnelRecord, FunnelError> {
+): Promise<Result<FunnelRecord, FunnelError>> {
   const set: Partial<typeof pipelines.$inferInsert> = {}
 
   if ('name' in patch) {
@@ -295,10 +298,10 @@ export function updateFunnel(
     set.approval = approval as FunnelApproval
   }
 
-  if (resolveFunnelId(db, id) === undefined) return err('not_found')
-  if (Object.keys(set).length > 0) db.update(pipelines).set(set).where(eq(pipelines.id, id)).run()
+  if (resolveFunnelId(ctx.db, id) === undefined) return err('not_found')
+  if (Object.keys(set).length > 0) await ctx.db.update(pipelines).set(set).where(eq(pipelines.id, id))
 
-  const record = getFunnel(db, id)
+  const record = await getFunnel(ctx, id)
   return record === undefined ? err('not_found') : ok(record)
 }
 
@@ -307,30 +310,29 @@ export function updateFunnel(
  * a default funnel to land in. Its stages, templates and forms cascade with it,
  * so its form keys stop answering.
  */
-export function deleteFunnel(db: Db, id: number): Result<FunnelRecord[], FunnelError> {
-  const outcome = db.transaction((tx) => {
-    const all = tx.select({ id: pipelines.id }).from(pipelines).all()
+export async function deleteFunnel(ctx: PhiloTenantContext, id: number): Promise<Result<FunnelRecord[], FunnelError>> {
+  const outcome = await transaction(ctx, async (tx) => {
+    const all = await tx.select({ id: pipelines.id }).from(pipelines)
     if (!all.some((row) => row.id === id)) return 'not_found' as const
     if (all.length <= 1) return 'last_funnel' as const
 
-    const [occupant] = tx
+    const [occupant] = await tx
       .select({ id: leads.id })
       .from(leads)
       .innerJoin(stages, eq(stages.id, leads.currentStageId))
       .where(eq(stages.pipelineId, id))
       .limit(1)
-      .all()
     if (occupant !== undefined) return 'funnel_not_empty' as const
 
     // Forms written before ADR-0009 carry no funnel and mean the default; if
     // this is the default, they are this funnel's, and cascade with it too.
-    if (defaultFunnelId(db) === id) {
-      tx.delete(intakeForms).where(sql`${intakeForms.pipelineId} IS NULL`).run()
+    if (defaultFunnelId(tx) === id) {
+      await tx.delete(intakeForms).where(sql`${intakeForms.pipelineId} IS NULL`)
     }
-    tx.delete(pipelines).where(eq(pipelines.id, id)).run()
+    await tx.delete(pipelines).where(eq(pipelines.id, id))
     return 'deleted' as const
   })
 
   if (outcome !== 'deleted') return err(outcome)
-  return ok(listFunnels(db))
+  return ok(await listFunnels(ctx))
 }

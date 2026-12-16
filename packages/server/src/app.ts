@@ -351,10 +351,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       messages: { db: options.tenant.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
     }),
   )
-  app.route(`${API_PREFIX}/stages`, createStageRoutes({ db: options.tenant.db, changes }))
+  app.route(`${API_PREFIX}/stages`, createStageRoutes({ tenant: options.tenant, changes }))
   app.route(
     `${API_PREFIX}/funnels`,
     createFunnelRoutes({
+      tenant: options.tenant,
       db: options.tenant.db,
       publicBaseUrl: options.publicBaseUrl,
       changes,

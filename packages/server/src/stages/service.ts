@@ -1,5 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { emailTemplates, funnelFields, leads, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { err, ok, type Result } from '../result.ts'
@@ -51,13 +53,17 @@ function scope(db: Db, funnelId: number | undefined): Result<number, StageError>
 }
 
 /** The funnel a stage belongs to — what an id-addressed edit is scoped by. */
-export function funnelOfStage(db: Db, id: number): number | undefined {
-  const [stage] = db.select({ pipelineId: stages.pipelineId }).from(stages).where(eq(stages.id, id)).limit(1).all()
+export async function funnelOfStage(ctx: Pick<PhiloTenantContext, 'db'>, id: number): Promise<number | undefined> {
+  const [stage] = await ctx.db
+    .select({ pipelineId: stages.pipelineId })
+    .from(stages)
+    .where(eq(stages.id, id))
+    .limit(1)
   return stage?.pipelineId
 }
 
-function stagesOf(db: Db, pipelineId: number): StageRecord[] {
-  return db
+async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]> {
+  return await db
     .select({
       id: stages.id,
       name: stages.name,
@@ -71,13 +77,15 @@ function stagesOf(db: Db, pipelineId: number): StageRecord[] {
     .where(eq(stages.pipelineId, pipelineId))
     .groupBy(stages.id)
     .orderBy(asc(stages.position), asc(stages.id))
-    .all()
 }
 
-export function listStages(db: Db, funnelId?: number): Result<StageRecord[], StageError> {
-  const scoped = scope(db, funnelId)
+export async function listStages(
+  ctx: PhiloTenantContext,
+  funnelId?: number,
+): Promise<Result<StageRecord[], StageError>> {
+  const scoped = scope(ctx.db, funnelId)
   if (!scoped.ok) return funnelId === undefined ? ok([]) : scoped
-  return ok(stagesOf(db, scoped.value))
+  return ok(await stagesOf(ctx.db, scoped.value))
 }
 
 function stageName(raw: unknown): string | undefined {
@@ -92,15 +100,18 @@ function stageName(raw: unknown): string | undefined {
  * `pipelineId`'s funnel, or 'invalid' — ADR-0024: a stage asks for one of its
  * own funnel's fields, never another's.
  */
-function askField(db: Pick<Db, 'select'>, raw: unknown, pipelineId: number): number | null | undefined | 'invalid' {
+async function askField(
+  db: Executor,
+  raw: unknown,
+  pipelineId: number,
+): Promise<number | null | undefined | 'invalid'> {
   if (raw === undefined || raw === null) return raw
   if (!Number.isSafeInteger(raw) || (raw as number) <= 0) return 'invalid'
-  const [field] = db
+  const [field] = await db
     .select({ id: funnelFields.id })
     .from(funnelFields)
     .where(and(eq(funnelFields.id, raw as number), eq(funnelFields.pipelineId, pipelineId)))
     .limit(1)
-    .all()
   return field === undefined ? 'invalid' : field.id
 }
 
@@ -109,11 +120,12 @@ function askField(db: Pick<Db, 'select'>, raw: unknown, pipelineId: number): num
  * stages called "Follow up" is the operator's business, and a uniqueness rule
  * would only turn a rename into a fight.
  */
-export function createStage(
-  db: Db,
+export async function createStage(
+  ctx: PhiloTenantContext,
   input: { name?: unknown; isTerminal?: unknown; askFieldId?: unknown },
   funnelId?: number,
-): Result<StageRecord, StageError> {
+): Promise<Result<StageRecord, StageError>> {
+  const { db } = ctx
   const name = stageName(input.name)
   if (name === undefined) return err('invalid_name')
   if (input.isTerminal !== undefined && typeof input.isTerminal !== 'boolean') {
@@ -124,35 +136,33 @@ export function createStage(
   const scoped = scope(db, funnelId)
   if (!scoped.ok) return scoped
   const pipelineId = scoped.value
-  const askFieldId = askField(db, input.askFieldId, pipelineId)
+  const askFieldId = await askField(db, input.askFieldId, pipelineId)
   if (askFieldId === 'invalid') return err('invalid_ask_field')
 
-  const created = db.transaction((tx) => {
-    const existing = tx
+  const created = await transaction(ctx, async (tx) => {
+    const existing = await tx
       .select({ position: stages.position })
       .from(stages)
       .where(eq(stages.pipelineId, pipelineId))
-      .all()
     if (existing.length >= MAX_STAGES) return undefined
     const position = existing.reduce((next, stage) => Math.max(next, stage.position + 1), 0)
-    const [stage] = tx
+    const [stage] = await tx
       .insert(stages)
       .values({ pipelineId, name, position, isTerminal, askFieldId: askFieldId ?? null })
       .returning({ id: stages.id })
-      .all()
     return stage
   })
   if (created === undefined) return err('too_many_stages')
 
-  const record = stagesOf(db, pipelineId).find((stage) => stage.id === created.id)
+  const record = (await stagesOf(db, pipelineId)).find((stage) => stage.id === created.id)
   return record === undefined ? err('not_found') : ok(record)
 }
 
-export function updateStage(
-  db: Db,
+export async function updateStage(
+  ctx: PhiloTenantContext,
   id: number,
   patch: { name?: unknown; isTerminal?: unknown; askFieldId?: unknown },
-): Result<StageRecord, StageError> {
+): Promise<Result<StageRecord, StageError>> {
   if (patch.name !== undefined && stageName(patch.name) === undefined) return err('invalid_name')
   if (patch.isTerminal !== undefined && typeof patch.isTerminal !== 'boolean') {
     return err('invalid_terminal')
@@ -160,34 +170,33 @@ export function updateStage(
   const name = patch.name === undefined ? undefined : stageName(patch.name)
   const isTerminal = patch.isTerminal as boolean | undefined
 
-  const pipelineId = funnelOfStage(db, id)
+  const pipelineId = await funnelOfStage(ctx, id)
   if (pipelineId === undefined) return err('not_found')
 
-  const updated = db.transaction((tx) => {
-    const askFieldId = askField(tx, patch.askFieldId, pipelineId)
+  const updated = await transaction(ctx, async (tx) => {
+    const askFieldId = await askField(tx, patch.askFieldId, pipelineId)
     if (askFieldId === 'invalid') return 'invalid_ask_field' as const
-    const [stage] = tx
+    const [stage] = await tx
       .select({ id: stages.id })
       .from(stages)
       .where(and(eq(stages.id, id), eq(stages.pipelineId, pipelineId)))
       .limit(1)
-      .all()
     if (stage === undefined) return false
     if (name === undefined && isTerminal === undefined && askFieldId === undefined) return true
-    tx.update(stages)
+    await tx
+      .update(stages)
       .set({
         ...(name === undefined ? {} : { name }),
         ...(isTerminal === undefined ? {} : { isTerminal }),
         ...(askFieldId === undefined ? {} : { askFieldId }),
       })
       .where(eq(stages.id, id))
-      .run()
     return true
   })
   if (updated === 'invalid_ask_field') return err(updated)
   if (!updated) return err('not_found')
 
-  const record = stagesOf(db, pipelineId).find((stage) => stage.id === id)
+  const record = (await stagesOf(ctx.db, pipelineId)).find((stage) => stage.id === id)
   return record === undefined ? err('not_found') : ok(record)
 }
 
@@ -197,39 +206,35 @@ export function updateStage(
  * would leave two stages claiming the same slot and the board's ordering would
  * come down to which id sorted first.
  */
-export function reorderStages(
-  db: Db,
+export async function reorderStages(
+  ctx: PhiloTenantContext,
   stageIds: unknown,
   funnelId?: number,
-): Result<StageRecord[], StageError> {
+): Promise<Result<StageRecord[], StageError>> {
   if (!Array.isArray(stageIds)) return err('invalid_order')
   const requested: unknown[] = stageIds
   if (!requested.every((id) => Number.isInteger(id) && (id as number) > 0)) return err('invalid_order')
   const order = requested as number[]
   if (new Set(order).size !== order.length) return err('invalid_order')
 
-  const scoped = scope(db, funnelId)
+  const scoped = scope(ctx.db, funnelId)
   if (!scoped.ok) return scoped
   const pipelineId = scoped.value
 
-  const applied = db.transaction((tx) => {
-    const existing = tx
-      .select({ id: stages.id })
-      .from(stages)
-      .where(eq(stages.pipelineId, pipelineId))
-      .all()
+  const applied = await transaction(ctx, async (tx) => {
+    const existing = await tx.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, pipelineId))
     if (existing.length !== order.length) return false
     const known = new Set(existing.map((stage) => stage.id))
     if (!order.every((id) => known.has(id))) return false
 
-    order.forEach((id, position) => {
-      tx.update(stages).set({ position }).where(eq(stages.id, id)).run()
-    })
+    for (const [position, id] of order.entries()) {
+      await tx.update(stages).set({ position }).where(eq(stages.id, id))
+    }
     return true
   })
   if (!applied) return err('invalid_order')
 
-  return ok(stagesOf(db, pipelineId))
+  return ok(await stagesOf(ctx.db, pipelineId))
 }
 
 /**
@@ -237,45 +242,37 @@ export function reorderStages(
  * it with `ON DELETE RESTRICT` and intake files every submission under the first
  * stage, so an instance with none would answer its own form with a 503.
  */
-export function deleteStage(db: Db, id: number): Result<StageRecord[], StageError> {
-  const pipelineId = funnelOfStage(db, id)
+export async function deleteStage(ctx: PhiloTenantContext, id: number): Promise<Result<StageRecord[], StageError>> {
+  const pipelineId = await funnelOfStage(ctx, id)
   if (pipelineId === undefined) return err('not_found')
 
-  const outcome = db.transaction((tx) => {
-    const [stage] = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const [stage] = await tx
       .select({ id: stages.id })
       .from(stages)
       .where(and(eq(stages.id, id), eq(stages.pipelineId, pipelineId)))
       .limit(1)
-      .all()
     if (stage === undefined) return 'not_found' as const
 
-    const remaining = tx
-      .select({ id: stages.id })
-      .from(stages)
-      .where(eq(stages.pipelineId, pipelineId))
-      .all().length
+    const remaining = (await tx.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, pipelineId)))
+      .length
     if (remaining <= 1) return 'last_stage' as const
 
-    const [occupant] = tx
-      .select({ id: leads.id })
-      .from(leads)
-      .where(eq(leads.currentStageId, id))
-      .limit(1)
-      .all()
+    const [occupant] = await tx.select({ id: leads.id }).from(leads).where(eq(leads.currentStageId, id)).limit(1)
     if (occupant !== undefined) return 'stage_not_empty' as const
     // A rule is never removed silently — ADR-0014: delete or repoint it first.
+    // Still synchronous: rules convert in their own pass.
     if (rulesNamingStage(tx, id).length > 0) return 'stage_in_use' as const
 
-    tx.delete(stages).where(eq(stages.id, id)).run()
+    await tx.delete(stages).where(eq(stages.id, id))
     // Its stage email goes with it — ADR-0019: the trigger names the stage by
     // id, so a template left behind would wait for a stage that cannot return.
-    tx.delete(emailTemplates)
+    await tx
+      .delete(emailTemplates)
       .where(and(eq(emailTemplates.pipelineId, pipelineId), eq(emailTemplates.trigger, `stage_changed:${id}`)))
-      .run()
     return 'deleted' as const
   })
 
   if (outcome !== 'deleted') return err(outcome)
-  return ok(stagesOf(db, pipelineId))
+  return ok(await stagesOf(ctx.db, pipelineId))
 }
