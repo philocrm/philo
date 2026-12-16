@@ -1,4 +1,5 @@
 import { BLOB_DIRNAME, FsBlobStore } from '../../src/blobs/fs-store.ts'
+import { SingleTenantProvider, type PhiloTenantContext } from '../../src/tenancy/single-tenant.ts'
 import type { ConversionTuning } from '../../src/conversions/dispatch.ts'
 import { serve, type ServerType } from '@hono/node-server'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -34,6 +35,8 @@ export interface TestApp {
   db: Db
   /** The filesystem store under `dataDir`, as boot makes it. */
   blobs: FsBlobStore
+  /** The one tenant, as converted services take it — ADR-0028. */
+  tenant: PhiloTenantContext
   dataDir: string
   vapidPublicKey: string
   signingKey: SigningKey
@@ -89,9 +92,9 @@ export function createTestApp(
   const signingKey = loadOrCreateSigningKey(dataDir)
   const publicBaseUrl = options.publicBaseUrl ?? TEST_PUBLIC_BASE_URL
   const blobs = new FsBlobStore(join(dataDir, BLOB_DIRNAME))
+  const tenant = new SingleTenantProvider(db, blobs).resolve()
   const app = createApp({
-    db,
-    blobs,
+    tenant,
     publicBaseUrl,
     appUrl: options.appUrl ?? TEST_APP_URL,
     mcpUrl: options.mcpUrl ?? `${publicBaseUrl}/mcp`,
@@ -111,7 +114,7 @@ export function createTestApp(
     webHost: options.webHost,
     emailRetry: options.emailRetry,
   })
-  return { app, db, blobs, dataDir, vapidPublicKey, signingKey }
+  return { app, db, blobs, tenant, dataDir, vapidPublicKey, signingKey }
 }
 
 /** Enough stored settings for `isEmailConfigured` to be true. */

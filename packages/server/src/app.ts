@@ -9,8 +9,7 @@ import { bearerMiddleware, createRequireAdmin, createRequireAuth, type AuthDeps,
 import { ConcurrencyGate } from './auth/rate-limit.ts'
 import { createAuthGuards, createAuthRoutes, type AuthTuning } from './auth/routes.ts'
 import type { WebHostConfig } from './config.ts'
-import type { BlobStore } from '@philo/contracts'
-import type { Db } from './db/index.ts'
+import type { PhiloTenantContext } from './tenancy/single-tenant.ts'
 import type { RetryTuning } from './email/retry.ts'
 import type { EmailSenderFactory } from './email/transport.ts'
 import { ChangeFeed } from './events/feed.ts'
@@ -162,9 +161,12 @@ function routeMatcher(routes: readonly RouteKey[]): (method: string, path: strin
 const isUserRoute = routeMatcher(USER_API_ROUTES)
 
 export interface AppOptions {
-  db: Db
-  /** Where file bytes live — ADR-0027. The filesystem under the data dir unless configured otherwise. */
-  blobs: BlobStore
+  /**
+   * The tenant every request belongs to — ADR-0027: its database and blob
+   * store. Converted services take it whole (ADR-0028); the rest still take
+   * its `db`.
+   */
+  tenant: PhiloTenantContext
   trustProxy: boolean
   /** Externally reachable origin of this server. The built-in IdP's issuer. */
   publicBaseUrl: string
@@ -252,7 +254,7 @@ function signInConfig(options: AppOptions) {
  */
 export function createApp(options: AppOptions): Hono<AuthEnv> {
   const deps: AuthDeps = {
-    db: options.db,
+    db: options.tenant.db,
     trustProxy: options.trustProxy,
     externalIdp: options.externalIdp,
     access: options.access ?? accessPolicyOf(options.externalIdp),
@@ -261,7 +263,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // invite and reset links, and a person changing their own password.
   const authGuards = options.externalIdp === undefined ? createAuthGuards(options.authTuning ?? {}) : undefined
   const people = {
-    db: options.db,
+    db: options.tenant.db,
     mode: { policy: deps.access ?? accessPolicyOf(options.externalIdp), builtIn: options.externalIdp === undefined },
     publicBaseUrl: options.publicBaseUrl,
     guards: authGuards,
@@ -335,44 +337,44 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     hostTokenResources: options.webHost?.tokenResources ?? [],
   }
   app.get(WEB_CONFIG_PATH, (c) => c.json(webConfig))
-  app.route(`${API_PREFIX}/api-keys`, createApiKeyRoutes({ db: options.db, externalIdp: options.externalIdp }))
+  app.route(`${API_PREFIX}/api-keys`, createApiKeyRoutes({ db: options.tenant.db, externalIdp: options.externalIdp }))
   app.route(
     `${API_PREFIX}/leads`,
     createLeadRoutes({
-      db: options.db,
-      blobs: options.blobs,
+      db: options.tenant.db,
+      blobs: options.tenant.blobs,
       onLeadCreated: options.onLeadCreated,
       changes,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       attachmentUploads,
       appUrl: options.appUrl,
-      messages: { db: options.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
+      messages: { db: options.tenant.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
     }),
   )
-  app.route(`${API_PREFIX}/stages`, createStageRoutes({ db: options.db, changes }))
+  app.route(`${API_PREFIX}/stages`, createStageRoutes({ db: options.tenant.db, changes }))
   app.route(
     `${API_PREFIX}/funnels`,
     createFunnelRoutes({
-      db: options.db,
+      db: options.tenant.db,
       publicBaseUrl: options.publicBaseUrl,
       changes,
       conversionTuning: options.conversionTuning,
     }),
   )
-  app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ db: options.db }))
-  app.route(`${API_PREFIX}/views`, createViewRoutes({ db: options.db }))
+  app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ db: options.tenant.db }))
+  app.route(`${API_PREFIX}/views`, createViewRoutes({ db: options.tenant.db }))
   app.route(`${API_PREFIX}/events`, createEventRoutes({ changes, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
-    createWebhookRoutes({ db: options.db, deliveryTuning: options.webhookTuning }),
+    createWebhookRoutes({ db: options.tenant.db, deliveryTuning: options.webhookTuning }),
   )
   app.route(
     `${API_PREFIX}/messages`,
     createMessageQueueRoutes({
-      db: options.db,
-      blobs: options.blobs,
+      db: options.tenant.db,
+      blobs: options.tenant.blobs,
       changes,
-      messages: { db: options.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
+      messages: { db: options.tenant.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
     }),
   )
@@ -381,7 +383,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     `${API_PREFIX}/push`,
     createPushRoutes({
-      db: options.db,
+      db: options.tenant.db,
       vapidPublicKey: options.vapidPublicKey,
       liveFeed: options.liveFeed ?? new LiveFeed(),
       streams,
@@ -391,7 +393,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     `${API_PREFIX}/settings`,
     createSettingsRoutes({
-      db: options.db,
+      db: options.tenant.db,
       appUrl: options.appUrl,
       createEmailSender: options.createEmailSender,
     }),
@@ -400,11 +402,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // The built-in IdP, switched off entirely when an external one issues the
   // tokens: two sources of identity would be one too many.
   if (authGuards !== undefined) {
-    ensureFirstPartyClient(options.db, options.appUrl)
+    ensureFirstPartyClient(options.tenant.db, options.appUrl)
     app.route(
       LINK_PATH,
       createAccountLinkRoutes({
-        db: options.db,
+        db: options.tenant.db,
         publicBaseUrl: options.publicBaseUrl,
         appUrl: options.appUrl,
         trustProxy: options.trustProxy,
@@ -414,7 +416,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     app.route(
       '/oauth',
       createOAuthRoutes({
-        db: options.db,
+        db: options.tenant.db,
         publicBaseUrl: options.publicBaseUrl,
         mcpUrl: options.mcpUrl,
         trustProxy: options.trustProxy,
@@ -431,7 +433,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     INTAKE_PREFIX,
     createIntakeRoutes(
       {
-        db: options.db,
+        db: options.tenant.db,
         onLeadCreated: options.onLeadCreated,
         changes,
         trustProxy: options.trustProxy,
@@ -445,7 +447,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     '/conversions/google',
     createGoogleCallbackRoutes({
-      db: options.db,
+      db: options.tenant.db,
       publicBaseUrl: options.publicBaseUrl,
       appUrl: options.appUrl,
       conversionTuning: options.conversionTuning,

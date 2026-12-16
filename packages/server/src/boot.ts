@@ -89,8 +89,7 @@ export function bootServer(config: Config): BootedServer {
   startMessageSender({ db, createSender, changes: changeFeed })
 
   const app = createApp({
-    db,
-    blobs,
+    tenant: tenancy.resolve(),
     access,
     publicBaseUrl: config.publicBaseUrl,
     appUrl: config.appUrl,
