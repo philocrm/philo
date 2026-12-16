@@ -108,6 +108,14 @@ one domain per PR. Every converted service follows these rules.
 3. Last, `db` is removed from route deps and `AppOptions`, and the context is
    the only way in.
 
+Async is viral upwards: a synchronous function cannot await an async one. So
+within that order a conversion runs top-down. Routes, jobs and the services
+they call convert first and may still call synchronous helpers with
+`ctx.db`; a helper converts only once every caller is async. Shared leaf
+readers (settings such as the time zone, account links, OAuth grant helpers)
+are therefore among the last to go, whichever domain they live in. (Added
+2026-12-16 with the first domain, users and account.)
+
 ## Consequences
 
 - Each service file changes once, in a PR about one area.
