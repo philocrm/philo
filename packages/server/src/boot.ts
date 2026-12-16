@@ -1,4 +1,9 @@
+import type { BlobStore } from '@philo/contracts'
+import { join } from 'node:path'
 import { createApp } from './app.ts'
+import { BLOB_DIRNAME, FsBlobStore } from './blobs/fs-store.ts'
+import { startBlobUpkeep } from './blobs/upkeep.ts'
+import { SingleTenantProvider } from './tenancy/single-tenant.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, type Config } from './config.ts'
 import { openDatabase, type Db } from './db/index.ts'
@@ -50,6 +55,10 @@ export function bootServer(config: Config): BootedServer {
   // Creates the data dir, migrates, and seeds. Done before the server listens so
   // an unusable data dir or a failed migration fails the boot, not a later write.
   const db = openDatabase(config.dataDir)
+  // File bytes beside the database — ADR-0027. One tenant: the operator's.
+  const blobs = new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))
+  const tenancy = new SingleTenantProvider(db, blobs)
+  for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant.db, tenant.blobs)
 
   // After openDatabase, which is what creates the data dir.
   const signingKey = loadOrCreateSigningKey(config.dataDir)
@@ -81,6 +90,7 @@ export function bootServer(config: Config): BootedServer {
 
   const app = createApp({
     db,
+    blobs,
     access,
     publicBaseUrl: config.publicBaseUrl,
     appUrl: config.appUrl,
@@ -107,11 +117,11 @@ export function bootServer(config: Config): BootedServer {
   return {
     app,
     changes: { listen: (listener) => changeFeed.listen(listener) },
-    onListening: () => onListening(config, db, emailDeps, changeFeed),
+    onListening: () => onListening(config, db, blobs, emailDeps, changeFeed),
   }
 }
 
-function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: ChangeFeed): void {
+function onListening(config: Config, db: Db, blobs: BlobStore, emailDeps: EmailDeps, changes: ChangeFeed): void {
   console.log(`  public base url: ${config.publicBaseUrl}`)
   console.log(`  app url:         ${config.appUrl}`)
   console.log(
@@ -124,6 +134,7 @@ function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: Chan
   )
   console.log(`  data dir:        ${config.dataDir}`)
   console.log(`  database:        ${db.$client.name}`)
+  console.log(`  files:           ${join(config.dataDir, BLOB_DIRNAME)}`)
   // The only place a form key is surfaced until there is a forms UI. Printed
   // every boot rather than once, so it survives a lost log — and it is an
   // identifier, not a credential: DESIGN.md (Intake endpoint) makes it public by
@@ -156,7 +167,7 @@ function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: Chan
   // in memory, so this is what carries the guarantee across a restart — but a
   // mail server that is down must not hold up serving.
   void sweepUnsentEmails(emailDeps)
-  startSmtpReceiver(config, db, emailSettings.replyDomain, changes)
+  startSmtpReceiver(config, db, blobs, emailSettings.replyDomain, changes)
   for (const warning of configWarnings(config)) console.warn(`  note: ${warning}`)
   if (config.trustProxy) {
     // Worth stating positively: this is the setting that decides whether a header
@@ -182,13 +193,13 @@ function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: Chan
  * is reported and the rest keeps serving: replies then go to the funnel's
  * reply-to, as on an instance with no receiver.
  */
-function startSmtpReceiver(config: Config, db: Db, replyDomain: string, changes: ChangeFeed): void {
+function startSmtpReceiver(config: Config, db: Db, blobs: BlobStore, replyDomain: string, changes: ChangeFeed): void {
   const receiver = config.smtpReceiver
   if (receiver === undefined) {
     console.log('  replies:         not received (set PHILO_SMTP_LISTEN to run the receiver, ADR-0020)')
     return
   }
-  startReceiver({ db, quota: config.attachmentQuota, changes, ...receiver }).then(
+  startReceiver({ db, blobs, quota: config.attachmentQuota, changes, ...receiver }).then(
     (running) => {
       console.log(`  replies:         receiving on ${receiver.host}:${running.port}`)
       if (replyDomain === '') {

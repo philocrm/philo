@@ -395,15 +395,22 @@ export const heldAttachments = sqliteTable(
     filename: text('filename').notNull(),
     contentType: text('content_type').notNull(),
     size: integer('size').notNull(),
-    data: blob('data', { mode: 'buffer' }).notNull(),
+    /** Bytes from before ADR-0027, until the boot move empties it. New rows use `blobKey`. */
+    data: blob('data', { mode: 'buffer' }),
+    /** Where the bytes live in the blob store — ADR-0027. Null only on a row not yet moved. */
+    blobKey: text('blob_key'),
     createdAt: createdAt(),
   },
-  (table) => [index('held_attachments_message_idx').on(table.messageId)],
+  (table) => [
+    index('held_attachments_message_idx').on(table.messageId),
+    uniqueIndex('held_attachments_blob_key_idx').on(table.blobKey),
+  ],
 )
 
 /**
- * Files on a lead — ADR-0008. The bytes live in `lead_attachment_blobs` so that
- * reading a lead's attachment list never pulls file content off disk.
+ * Files on a lead — ADR-0008. The bytes live in the blob store under `blob_key`
+ * (ADR-0027); rows from before it keep them in `lead_attachment_blobs` until
+ * the boot move carries them over.
  */
 export const leadAttachments = sqliteTable(
   'lead_attachments',
@@ -416,13 +423,30 @@ export const leadAttachments = sqliteTable(
     contentType: text('content_type').notNull(),
     size: integer('size').notNull(),
     sha256: text('sha256').notNull(),
+    /** Where the bytes live in the blob store — ADR-0027. Null only on a row not yet moved. */
+    blobKey: text('blob_key'),
     /** Same vocabulary as `lead_events.actor`. */
     actor: text('actor').notNull(),
     createdAt: createdAt(),
   },
-  (table) => [index('lead_attachments_lead_idx').on(table.leadId)],
+  (table) => [
+    index('lead_attachments_lead_idx').on(table.leadId),
+    uniqueIndex('lead_attachments_blob_key_idx').on(table.blobKey),
+  ],
 )
 
+/**
+ * Blob keys whose row is gone, waiting for their bytes to be deleted — ADR-0027.
+ * Filled by triggers on `lead_attachments` and `held_attachments`, so every way
+ * a row goes (its own delete, a lead's or a message's cascade) is caught in the
+ * same transaction. A key still named by a row is skipped, not deleted.
+ */
+export const blobDeletions = sqliteTable('blob_deletions', {
+  blobKey: text('blob_key').primaryKey(),
+  createdAt: createdAt(),
+})
+
+/** Pre-ADR-0027 attachment bytes. Emptied by the boot move; dropped in a later release. */
 export const leadAttachmentBlobs = sqliteTable('lead_attachment_blobs', {
   attachmentId: integer('attachment_id')
     .primaryKey()

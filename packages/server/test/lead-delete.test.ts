@@ -1,8 +1,10 @@
 import Database from 'better-sqlite3'
 import { desc, eq } from 'drizzle-orm'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BLOB_DIRNAME } from '../src/blobs/fs-store.ts'
+import { drainBlobDeletions } from '../src/blobs/upkeep.ts'
 import { DB_FILENAME } from '../src/db/index.ts'
 import { leadAttachmentBlobs, leadAttachments, leadEvents, leads, pushSubscriptions } from '../src/db/schema.ts'
 import { sendNewLeadEmails, type EmailDeps } from '../src/email/service.ts'
@@ -82,10 +84,16 @@ async function fullLead(testApp: TestApp, authorization: string): Promise<number
 
 const MARKERS = ['marrowby', 'quillon', 'zephyrcanticle', 'velvetquasar', 'ochrelantern', 'blobmarker']
 
-/** Which markers can still be read out of the database file and its WAL, in any case. */
+/** Which markers can still be read out of the database file, its WAL, or the blob store, in any case. */
 function readableMarkers(testApp: TestApp): string[] {
   const file = join(testApp.dataDir, DB_FILENAME)
-  const bytes = [file, `${file}-wal`]
+  const blobRoot = join(testApp.dataDir, BLOB_DIRNAME)
+  const blobs = existsSync(blobRoot)
+    ? readdirSync(blobRoot, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+    : []
+  const bytes = [file, `${file}-wal`, ...blobs]
     .filter((path) => existsSync(path))
     .map((path) => readFileSync(path).toString('latin1').toLowerCase())
     .join('')
@@ -145,6 +153,7 @@ describe('DELETE /api/v1/leads/:id', () => {
     expect(readableMarkers(testApp)).toEqual(MARKERS)
 
     expect((await remove(testApp, authorization, id)).status).toBe(204)
+    await drainBlobDeletions(testApp.db, testApp.blobs)
 
     expect(readableMarkers(testApp)).toEqual([])
   })
@@ -167,6 +176,7 @@ describe('DELETE /api/v1/leads/:id', () => {
 
       reader.prepare('COMMIT').run()
       vi.advanceTimersByTime(WAL_RETRY_MS)
+      await drainBlobDeletions(testApp.db, testApp.blobs)
 
       expect(readableMarkers(testApp)).toEqual([])
     } finally {

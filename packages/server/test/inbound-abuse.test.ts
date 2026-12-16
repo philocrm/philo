@@ -88,6 +88,7 @@ async function setup(
 
   receiver = await startReceiver({
     db: testApp.db,
+    blobs: testApp.blobs,
     host: '127.0.0.1',
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },

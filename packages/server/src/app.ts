@@ -9,6 +9,7 @@ import { bearerMiddleware, createRequireAdmin, createRequireAuth, type AuthDeps,
 import { ConcurrencyGate } from './auth/rate-limit.ts'
 import { createAuthGuards, createAuthRoutes, type AuthTuning } from './auth/routes.ts'
 import type { WebHostConfig } from './config.ts'
+import type { BlobStore } from '@philo/contracts'
 import type { Db } from './db/index.ts'
 import type { RetryTuning } from './email/retry.ts'
 import type { EmailSenderFactory } from './email/transport.ts'
@@ -162,6 +163,8 @@ const isUserRoute = routeMatcher(USER_API_ROUTES)
 
 export interface AppOptions {
   db: Db
+  /** Where file bytes live — ADR-0027. The filesystem under the data dir unless configured otherwise. */
+  blobs: BlobStore
   trustProxy: boolean
   /** Externally reachable origin of this server. The built-in IdP's issuer. */
   publicBaseUrl: string
@@ -337,6 +340,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/leads`,
     createLeadRoutes({
       db: options.db,
+      blobs: options.blobs,
       onLeadCreated: options.onLeadCreated,
       changes,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
@@ -366,6 +370,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/messages`,
     createMessageQueueRoutes({
       db: options.db,
+      blobs: options.blobs,
       changes,
       messages: { db: options.db, createSender: options.createEmailSender, retry: options.emailRetry, changes },
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,

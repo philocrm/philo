@@ -119,6 +119,7 @@ SDK that tracks it, and two clients of the SDK.
 | Workspace | Package | What it is |
 |---|---|---|
 | `packages/server` | `@philo/server` | Headless: `/api/v1`, form intake, the OIDC IdP and its dialogs |
+| `packages/contracts` | `@philo/contracts` | Types only: the tenancy and storage interfaces the core depends on (ADR-0027). No runtime code, no server dependency |
 | `packages/sdk` | `@philo/sdk` | Typed API client and OIDC helpers. Every client reaches the API through it |
 | `apps/web` | `@philo/web` | The PWA — the human UI |
 | `apps/mcp` | `@philo/mcp` | The MCP server — the agent UI |

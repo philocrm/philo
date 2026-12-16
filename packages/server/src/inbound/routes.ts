@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import type { BlobStore } from '@philo/contracts'
+import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import type { Db } from '../db/index.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -24,6 +26,7 @@ import { assignUnmatched, discardUnmatched, getHeldAttachment, listUnmatched, ty
  */
 export interface MessageQueueRoutesDeps {
   db: Db
+  blobs: BlobStore
   changes: ChangeFeed
   messages: MessageDeps
   attachmentQuota: AttachmentQuota
@@ -67,20 +70,22 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (id === undefined) return c.json({ error: 'message_not_found' }, 404)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = assignUnmatched(deps.db, id, body['leadId'], actorOf(c), deps.attachmentQuota)
+    const result = await assignUnmatched(deps.db, deps.blobs, id, body['leadId'], actorOf(c), deps.attachmentQuota)
     if (!result.ok) return c.json({ error: result.error }, STATUS[result.error])
     if (result.value.leadId !== null) deps.changes.publishMessages(deps.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
   })
 
   /** A file held with a queued message. Always a download, as lead attachments are. */
-  routes.get('/:id/attachments/:attachmentId', (c) => {
+  routes.get('/:id/attachments/:attachmentId', async (c) => {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
-    const file = id === undefined || attachmentId === undefined ? undefined : getHeldAttachment(deps.db, id, attachmentId)
+    const file =
+      id === undefined || attachmentId === undefined ? undefined : await getHeldAttachment(deps.db, deps.blobs, id, attachmentId)
     if (file === undefined) return c.json({ error: 'attachment_not_found' }, 404)
-    return c.body(new Uint8Array(file.data), 200, {
+    return c.body(file.body, 200, {
       'Content-Type': file.contentType,
+      'Content-Length': String(file.size),
       'Content-Disposition': contentDisposition(file.filename),
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'",
@@ -125,6 +130,8 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (id === undefined || !(discardDraft(deps.db, id) || discardUnmatched(deps.db, id))) {
       return c.json({ error: 'message_not_found' }, 404)
     }
+    // A queued message's held files go with it — ADR-0027.
+    kickBlobDeletions(deps.db, deps.blobs)
     return c.body(null, 204)
   })
 

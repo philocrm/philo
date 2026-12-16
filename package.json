@@ -13,7 +13,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "npm run build --workspace packages/sdk && npm run build --workspace packages/server && npm run build --workspace apps/mcp && npm run build --workspace apps/web && npm run build --workspace apps/standalone",
+    "build": "npm run build --workspace packages/contracts && npm run build --workspace packages/sdk && npm run build --workspace packages/server && npm run build --workspace apps/mcp && npm run build --workspace apps/web && npm run build --workspace apps/standalone",
     "db:generate": "npm run db:generate --workspace packages/server --",
     "dev": "npm run dev --workspace apps/standalone",
     "lint": "oxlint --deny-warnings",

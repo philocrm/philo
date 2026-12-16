@@ -1,4 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm'
+import type { BlobStore } from '@philo/contracts'
+import { newBlobKey } from '../blobs/fs-store.ts'
 import type { Db } from '../db/index.ts'
 import { heldAttachments, leadEvents, leadMessages, leads } from '../db/schema.ts'
 import { addAttachment, cleanContentType, cleanFilename, MAX_ATTACHMENT_BYTES, storedBytes, type AttachmentQuota } from '../leads/attachments.ts'
@@ -79,7 +81,17 @@ function cleanMessageId(raw: string | undefined): string | undefined {
  * the usual limits; one that does not fit is named in the message instead.
  * Throws on a database failure, which the receiver answers with a 451.
  */
-export function fileInbound(db: Db, mail: InboundMail, quota: AttachmentQuota, now = new Date()): FileOutcome {
+/**
+ * Files a received message. Async only for its attachments, whose bytes are
+ * stored before their rows commit — ADR-0027; the message itself commits first.
+ */
+export async function fileInbound(
+  db: Db,
+  blobs: BlobStore,
+  mail: InboundMail,
+  quota: AttachmentQuota,
+  now = new Date(),
+): Promise<FileOutcome> {
   const byToken = leadByToken(db, mail)
   const insiders = insiderAddresses(db)
   if (insiders.has(mail.from) && !mail.authenticated) {
@@ -89,7 +101,7 @@ export function fileInbound(db: Db, mail: InboundMail, quota: AttachmentQuota, n
   }
   if (byToken !== undefined && mail.authenticated) {
     if (insiders.has(mail.from)) {
-      const imported = importToLead(db, byToken.leadId, planImport(mail, 'forward', insiders), quota, {
+      const imported = await importToLead(db, blobs, byToken.leadId, planImport(mail, 'forward', insiders), quota, {
         insiders,
         now,
         forwarder: mail.from,
@@ -179,11 +191,12 @@ export function fileInbound(db: Db, mail: InboundMail, quota: AttachmentQuota, n
   if (outcome.status !== 'filed') return outcome
 
   if (outcome.leadId === null) {
-    dropped.push(...holdAttachments(db, outcome.id, files, quota))
+    dropped.push(...(await holdAttachments(db, blobs, outcome.id, files, quota)))
   } else {
     for (const file of files) {
-      const added = addAttachment(
+      const added = await addAttachment(
         db,
+        blobs,
         outcome.leadId,
         { filename: file.filename ?? 'attachment', contentType: file.contentType, data: file.content },
         'system',
@@ -209,24 +222,40 @@ export function fileInbound(db: Db, mail: InboundMail, quota: AttachmentQuota, n
  * the queue as a whole may hold no more than one lead's worth. Returns the
  * names of those that did not fit.
  */
-function holdAttachments(db: Db, messageId: number, files: InboundMail['attachments'], quota: AttachmentQuota): string[] {
+async function holdAttachments(
+  db: Db,
+  blobs: BlobStore,
+  messageId: number,
+  files: InboundMail['attachments'],
+  quota: AttachmentQuota,
+): Promise<string[]> {
   const dropped: string[] = []
-  db.transaction((tx) => {
-    let { held, total } = storedBytes(tx, 0)
-    for (const file of files) {
-      const size = file.content.byteLength
-      const name = cleanFilename(file.filename) ?? 'attachment'
-      if (size > MAX_ATTACHMENT_BYTES || held + size > quota.leadBytes || total + size > quota.totalBytes) {
-        dropped.push(file.filename ?? 'unnamed')
-        continue
-      }
-      tx.insert(heldAttachments)
-        .values({ messageId, filename: name, contentType: cleanContentType(file.contentType), size, data: file.content })
-        .run()
-      held += size
-      total += size
+  const fits = (stored: { held: number; total: number }, size: number) =>
+    size <= MAX_ATTACHMENT_BYTES && stored.held + size <= quota.leadBytes && stored.total + size <= quota.totalBytes
+  for (const file of files) {
+    const size = file.content.byteLength
+    const name = cleanFilename(file.filename) ?? 'attachment'
+    // Checked before the bytes are written, and again where the row commits.
+    if (!fits(storedBytes(db, 0), size)) {
+      dropped.push(file.filename ?? 'unnamed')
+      continue
     }
-  })
+    const blobKey = newBlobKey()
+    await blobs.put(blobKey, file.content)
+    let kept = false
+    try {
+      kept = db.transaction((tx) => {
+        if (!fits(storedBytes(tx, 0), size)) return false
+        tx.insert(heldAttachments)
+          .values({ messageId, filename: name, contentType: cleanContentType(file.contentType), size, blobKey })
+          .run()
+        return true
+      }, { behavior: 'immediate' })
+    } finally {
+      if (!kept) await blobs.delete(blobKey).catch(() => undefined)
+    }
+    if (!kept) dropped.push(file.filename ?? 'unnamed')
+  }
   return dropped
 }
 

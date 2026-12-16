@@ -1,9 +1,11 @@
-import { statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import http from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApiKey } from '../src/auth/api-keys.ts'
+import { BLOB_DIRNAME } from '../src/blobs/fs-store.ts'
+import { drainBlobDeletions } from '../src/blobs/upkeep.ts'
 import { DB_FILENAME } from '../src/db/index.ts'
 import { MAX_ATTACHMENT_BYTES } from '../src/leads/attachments.ts'
 import {
@@ -23,16 +25,21 @@ interface CountRow {
   n: number
 }
 
+/** The files in the blob store — ADR-0027 — as the filesystem holds them. */
+function blobFiles(testApp: TestApp): string[] {
+  const root = join(testApp.dataDir, BLOB_DIRNAME)
+  if (!existsSync(root)) return []
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+}
+
 function storedBytes(testApp: TestApp): number {
-  const row = testApp.db.$client
-    .prepare('SELECT coalesce(sum(length(data)), 0) AS n FROM lead_attachment_blobs')
-    .get() as CountRow
-  return row.n
+  return blobFiles(testApp).reduce((sum, path) => sum + statSync(path).size, 0)
 }
 
 function blobCount(testApp: TestApp): number {
-  const row = testApp.db.$client.prepare('SELECT count(*) AS n FROM lead_attachment_blobs').get() as CountRow
-  return row.n
+  return blobFiles(testApp).length
 }
 
 function addedEvents(testApp: TestApp): number {
@@ -42,7 +49,7 @@ function addedEvents(testApp: TestApp): number {
   return row.n
 }
 
-/** Bytes in the SQLite database the CRM actually stores, WAL included. */
+/** Bytes the CRM actually stores: the SQLite database, WAL included, and the blob store. */
 function diskBytes(testApp: TestApp): number {
   return ['', '-wal', '-shm'].reduce((sum, suffix) => {
     try {
@@ -50,7 +57,7 @@ function diskBytes(testApp: TestApp): number {
     } catch {
       return sum
     }
-  }, 0)
+  }, storedBytes(testApp))
 }
 
 async function setup() {
@@ -320,6 +327,8 @@ describe('lead attachment quotas', () => {
       headers: { authorization: other },
     })
     expect(removed.status).toBe(200)
+    // The row goes in the request; its bytes right after — ADR-0027.
+    await drainBlobDeletions(testApp.db, testApp.blobs)
     expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES - file.size)
 
     const again = await upload(testApp, other, leadB, new Uint8Array(file.size).fill(5), 'restored.bin')
@@ -613,6 +622,7 @@ describe('lead attachment upload slots and refusals', () => {
 
     const deleted = await testApp.app.request(`/api/v1/leads/${leadA}`, { method: 'DELETE', headers: { authorization } })
     expect(deleted.status).toBe(204)
+    await drainBlobDeletions(testApp.db, testApp.blobs)
     expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES - MAX_LEAD_ATTACHMENT_BYTES)
 
     const accepted = await upload(testApp, authorization, leadC, new Uint8Array(MAX_ATTACHMENT_BYTES).fill(1), 'c.bin')

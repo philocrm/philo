@@ -8,6 +8,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
+import type { BlobStore } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { MAX_UTM_LENGTH } from '../intake/attribution.ts'
@@ -61,6 +62,7 @@ import { localDayBounds, readTimezone } from '../settings/zone.ts'
 
 export interface LeadRoutesDeps {
   db: Db
+  blobs: BlobStore
   /** Re-fired when a quarantined lead is promoted — see clearLeadSpam. */
   onLeadCreated?: LeadCreatedHook | undefined
   /** Told about every committed change — ADR-0010. */
@@ -522,7 +524,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     // Read first: afterwards there is nothing left to say which funnel it was in.
     const lead = findLead(deps.db, id)
-    if (lead === undefined || !deleteLead(deps.db, id, actorOf(c))) return fail(c, 'not_found')
+    if (lead === undefined || !deleteLead(deps.db, deps.blobs, id, actorOf(c))) return fail(c, 'not_found')
     // The id alone — ADR-0010: an event naming the person would outlive the erasure.
     if (!lead.isSpam) deps.changes.publish('lead.deleted', lead.funnelId, actorOf(c), { leadId: id })
     return c.body(null, 204)
@@ -637,7 +639,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         return c.json({ error: 'invalid_email' }, 400)
       }
       const insiders = insiderAddresses(deps.db)
-      const outcome = importToLead(deps.db, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
+      const outcome = await importToLead(deps.db, deps.blobs, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
         actor: actorOf(c),
         insiders,
       })
@@ -732,8 +734,9 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         const error = cap === MAX_ATTACHMENT_BYTES ? 'attachment_too_large' : 'attachment_quota_exceeded'
         return c.json({ error }, 413)
       }
-      const result = addAttachment(
+      const result = await addAttachment(
         deps.db,
+        deps.blobs,
         id,
         { filename: c.req.query('filename'), contentType: c.req.header('content-type'), data },
         actorOf(c),
@@ -751,15 +754,16 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
    * Always a download, never a page: an uploaded HTML or SVG file served inline
    * from this origin would run with the API's authority.
    */
-  routes.get('/:id/attachments/:attachmentId', (c) => {
+  routes.get('/:id/attachments/:attachmentId', async (c) => {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = getAttachmentFile(deps.db, id, attachmentId)
+    const result = await getAttachmentFile(deps.db, deps.blobs, id, attachmentId)
     if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
     const file = result.value
-    return c.body(new Uint8Array(file.data), 200, {
+    return c.body(file.body, 200, {
       'Content-Type': file.contentType,
+      'Content-Length': String(file.size),
       'Content-Disposition': contentDisposition(file.filename),
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'",
@@ -770,7 +774,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = removeAttachment(deps.db, id, attachmentId, actorOf(c))
+    const result = removeAttachment(deps.db, deps.blobs, id, attachmentId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
     deps.changes.publishLead(deps.db, 'lead.updated', id, actorOf(c))
     return c.json({ lead: result.value })

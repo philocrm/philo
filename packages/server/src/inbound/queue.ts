@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
+import type { BlobStore } from '@philo/contracts'
+import { buffer } from 'node:stream/consumers'
 import type { Db } from '../db/index.ts'
 import { heldAttachments, leadEvents, leadMessages, leads } from '../db/schema.ts'
-import { addAttachment, type AttachmentQuota } from '../leads/attachments.ts'
+import { addAttachment, streamOf, type AttachmentQuota } from '../leads/attachments.ts'
 import { MAX_MESSAGE_PAGE, toRecord, type MessageRecord } from '../messages/service.ts'
 import { err, ok, type Result } from '../result.ts'
 
@@ -27,7 +29,8 @@ export interface UnmatchedMessage extends MessageRecord {
 export interface HeldFile {
   filename: string
   contentType: string
-  data: Buffer
+  size: number
+  body: ReadableStream<Uint8Array>
 }
 
 function heldOf(db: Db, messageIds: number[]): Map<number, HeldAttachment[]> {
@@ -51,15 +54,37 @@ function heldOf(db: Db, messageIds: number[]): Map<number, HeldAttachment[]> {
   return byMessage
 }
 
+/** A held file's bytes, from the blob store or, before the boot move reaches it, from SQLite. */
+async function heldBody(
+  blobs: BlobStore,
+  row: { data: Buffer | null; blobKey: string | null },
+): Promise<ReadableStream<Uint8Array> | undefined> {
+  if (row.blobKey !== null) return blobs.get(row.blobKey)
+  return row.data === null ? undefined : streamOf(row.data)
+}
+
 /** A held file's bytes, for a person deciding where the message belongs. */
-export function getHeldAttachment(db: Db, messageId: number, attachmentId: number): HeldFile | undefined {
+export async function getHeldAttachment(
+  db: Db,
+  blobs: BlobStore,
+  messageId: number,
+  attachmentId: number,
+): Promise<HeldFile | undefined> {
   const [row] = db
-    .select({ filename: heldAttachments.filename, contentType: heldAttachments.contentType, data: heldAttachments.data })
+    .select({
+      filename: heldAttachments.filename,
+      contentType: heldAttachments.contentType,
+      size: heldAttachments.size,
+      data: heldAttachments.data,
+      blobKey: heldAttachments.blobKey,
+    })
     .from(heldAttachments)
     .where(and(eq(heldAttachments.id, attachmentId), eq(heldAttachments.messageId, messageId)))
     .limit(1)
     .all()
-  return row
+  if (row === undefined) return undefined
+  const body = await heldBody(blobs, row)
+  return body === undefined ? undefined : { filename: row.filename, contentType: row.contentType, size: row.size, body }
 }
 
 export interface UnmatchedPage {
@@ -117,15 +142,33 @@ export function listUnmatched(db: Db, query: { limit?: unknown; before?: unknown
  * assigner's hand. Held attachments then become lead attachments under the
  * usual limits; one that no longer fits is named in the message.
  */
-export function assignUnmatched(
+export async function assignUnmatched(
   db: Db,
+  blobs: BlobStore,
   messageId: number,
   rawLeadId: unknown,
   actor: string,
   quota: AttachmentQuota,
-): Result<MessageRecord, QueueError> {
+): Promise<Result<MessageRecord, QueueError>> {
   const leadId = typeof rawLeadId === 'number' ? rawLeadId : Number.NaN
   if (!Number.isSafeInteger(leadId) || leadId < 1) return err('invalid_lead')
+  // Read before the held rows go: once they do, their bytes are queued for deletion.
+  const heldRows = db
+    .select({
+      filename: heldAttachments.filename,
+      contentType: heldAttachments.contentType,
+      data: heldAttachments.data,
+      blobKey: heldAttachments.blobKey,
+    })
+    .from(heldAttachments)
+    .where(eq(heldAttachments.messageId, messageId))
+    .orderBy(asc(heldAttachments.id))
+    .all()
+  const files: { filename: string; contentType: string; data: Buffer }[] = []
+  for (const row of heldRows) {
+    const body = await heldBody(blobs, row)
+    if (body !== undefined) files.push({ filename: row.filename, contentType: row.contentType, data: await buffer(body) })
+  }
   const assigned = db.transaction((tx) => {
     const [row] = tx
       .select()
@@ -164,20 +207,16 @@ export function assignUnmatched(
     }
     // Out of the held table in the same write, so they stop counting there
     // before they are counted on the lead.
-    const files = tx
-      .select({ filename: heldAttachments.filename, contentType: heldAttachments.contentType, data: heldAttachments.data })
-      .from(heldAttachments)
-      .where(eq(heldAttachments.messageId, messageId))
-      .orderBy(asc(heldAttachments.id))
-      .all()
     tx.delete(heldAttachments).where(eq(heldAttachments.messageId, messageId)).run()
-    return ok({ row: updated!, files })
+    return ok({ row: updated! })
   })
   if (!assigned.ok) return assigned
-  const { row, files } = assigned.value
-  const dropped = files
-    .filter((file) => !addAttachment(db, leadId, { filename: file.filename, contentType: file.contentType, data: file.data }, actor, quota).ok)
-    .map((file) => file.filename)
+  const { row } = assigned.value
+  const dropped: string[] = []
+  for (const file of files) {
+    const added = await addAttachment(db, blobs, leadId, file, actor, quota)
+    if (!added.ok) dropped.push(file.filename)
+  }
   if (dropped.length === 0) return ok(toRecord(row))
   const bodyText = `${row.bodyText}\n\n[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (over the size or storage limit): ${dropped.join(', ')}]`
   db.update(leadMessages).set({ bodyText }).where(eq(leadMessages.id, messageId)).run()

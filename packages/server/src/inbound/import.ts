@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
+import type { BlobStore } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
 import { leadEvents, leadMessages, leads, pipelines, users } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
@@ -155,13 +156,14 @@ function syntheticMessageId(leadId: number, message: ImportMessage, date: Date):
  * Attachments follow under the usual limits. Undefined when there is no such
  * lead.
  */
-export function importToLead(
+export async function importToLead(
   db: Db,
+  blobs: BlobStore,
   leadId: number,
   plan: ImportPlan,
   quota: AttachmentQuota,
   options: { actor?: string; insiders?: Set<string>; now?: Date; forwarder?: string } = {},
-): ImportOutcome | undefined {
+): Promise<ImportOutcome | undefined> {
   const now = options.now ?? new Date()
   const insiders = options.insiders ?? insiderAddresses(db)
   const actor = options.actor ?? actorFor(db, options.forwarder ?? '')
@@ -265,8 +267,9 @@ export function importToLead(
   if (stored.ids.length > 0) {
     for (const file of plan.attachments) {
       if (file.content.byteLength === 0) continue
-      const added = addAttachment(
+      const added = await addAttachment(
         db,
+        blobs,
         leadId,
         { filename: file.filename ?? 'attachment', contentType: file.contentType, data: file.content },
         actor,

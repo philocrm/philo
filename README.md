@@ -118,8 +118,8 @@ A headless API server that also hosts the identity provider; a TypeScript SDK
 that tracks it; and two clients of that SDK — the Vite/React PWA for people and
 the MCP server for agents. The container runs all of them in one Node process on
 one origin, over one SQLite file. TypeScript and Hono throughout, Drizzle for the
-schema, SQLite FTS5 for search. All state — the database and the secrets Philo generates
-for itself — lives in one directory, so **backup is copying that directory**.
+schema, SQLite FTS5 for search. All state — the database, attached files, and the secrets Philo
+generates for itself — lives in one directory, so **backup is copying that directory**.
 That includes attached files and anything sensitive you record about a lead, so
 protect the directory and its backups the way you would the records themselves.
 

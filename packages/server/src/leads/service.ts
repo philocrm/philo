@@ -1,3 +1,5 @@
+import type { BlobStore } from '@philo/contracts'
+import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import { truncateWal, type Db } from '../db/index.ts'
@@ -1393,7 +1395,7 @@ export function addLeadNote(
  * SQLite's own checkpoints never empty it. A reader holding the WAL open (an
  * online backup) can keep that from completing, so it is retried until it does.
  */
-export function deleteLead(db: Db, id: number, actor: string): boolean {
+export function deleteLead(db: Db, blobs: BlobStore, id: number, actor: string): boolean {
   const deleted = db.transaction((tx) => {
     const [row] = tx.select({ email: leads.email }).from(leads).where(eq(leads.id, id)).limit(1).all()
     if (row === undefined) return false
@@ -1404,6 +1406,8 @@ export function deleteLead(db: Db, id: number, actor: string): boolean {
   if (!deleted) return false
 
   console.log(`lead ${id} deleted by ${actor}`)
+  // Its files, and those held on its queued mail, went with the rows — ADR-0027.
+  kickBlobDeletions(db, blobs)
   scrubWal(db, id)
   return true
 }

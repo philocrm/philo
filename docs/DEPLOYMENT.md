@@ -632,8 +632,10 @@ credential on every connection, so there is no hashed form that could work.
 
 ## Backup
 
-Backup is copying the data directory. The only wrinkle is that SQLite runs in
-WAL mode, so a plain `cp` of a live database can capture a torn state.
+Backup is copying the data directory: the database, the two key files, and
+`files/`, where attachment bytes live (ADR-0027). The only wrinkle is that
+SQLite runs in WAL mode, so a plain `cp` of a live database can capture a torn
+state.
 
 **Stop, copy, start** — simplest and always correct:
 
@@ -652,11 +654,15 @@ connection, so the running instance is undisturbed:
 docker run --rm -v philo-data:/data -v "$PWD":/backup alpine sh -c \
   'apk add --no-cache sqlite >/dev/null && \
    sqlite3 /data/philo.db ".backup /backup/philo-$(date +%F).db" && \
-   cp /data/oidc-signing-key.json /data/vapid-keys.json /backup/'
+   cp /data/oidc-signing-key.json /data/vapid-keys.json /backup/ && \
+   cp -a /data/files /backup/'
 ```
 
 Take the two key files alongside the database, as above, or you will restore a
-working CRM that signs everyone out and has lost every push subscription.
+working CRM that signs everyone out and has lost every push subscription. Copy
+`files/` **after** the database, as above: a file added in between is then only
+an extra file the hourly cleanup removes, while the other order can miss a
+file the database still names.
 
 Whatever you choose, keep the copies off the host and **test a restore**. An
 untested backup is a hypothesis.

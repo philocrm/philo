@@ -1,3 +1,4 @@
+import { BLOB_DIRNAME, FsBlobStore } from '../../src/blobs/fs-store.ts'
 import type { ConversionTuning } from '../../src/conversions/dispatch.ts'
 import { serve, type ServerType } from '@hono/node-server'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -31,6 +32,8 @@ import type { LiveFeed, LiveTuning } from '../../src/push/live.ts'
 export interface TestApp {
   app: ReturnType<typeof createApp>
   db: Db
+  /** The filesystem store under `dataDir`, as boot makes it. */
+  blobs: FsBlobStore
   dataDir: string
   vapidPublicKey: string
   signingKey: SigningKey
@@ -85,8 +88,10 @@ export function createTestApp(
   const vapidPublicKey = loadOrCreateVapidKeys(dataDir).keys.publicKey
   const signingKey = loadOrCreateSigningKey(dataDir)
   const publicBaseUrl = options.publicBaseUrl ?? TEST_PUBLIC_BASE_URL
+  const blobs = new FsBlobStore(join(dataDir, BLOB_DIRNAME))
   const app = createApp({
     db,
+    blobs,
     publicBaseUrl,
     appUrl: options.appUrl ?? TEST_APP_URL,
     mcpUrl: options.mcpUrl ?? `${publicBaseUrl}/mcp`,
@@ -106,7 +111,7 @@ export function createTestApp(
     webHost: options.webHost,
     emailRetry: options.emailRetry,
   })
-  return { app, db, dataDir, vapidPublicKey, signingKey }
+  return { app, db, blobs, dataDir, vapidPublicKey, signingKey }
 }
 
 /** Enough stored settings for `isEmailConfigured` to be true. */

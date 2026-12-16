@@ -1,5 +1,8 @@
+import type { BlobStore } from '@philo/contracts'
 import { createHash } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
+import { newBlobKey } from '../blobs/fs-store.ts'
+import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import type { Db } from '../db/index.ts'
 import { heldAttachments, leadAttachmentBlobs, leadAttachments, leadEvents, leads } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
@@ -10,9 +13,9 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 export const MAX_ATTACHMENT_FILENAME_LENGTH = 255
 
 /**
- * Totals of stored file bytes, on one lead and on the whole instance. Every
- * file lives in the one SQLite database the rest of the CRM writes to, so
- * without them any signed-in caller could fill the disk under intake.
+ * Totals of stored file bytes, on one lead and on the whole instance. Files
+ * share a disk (or a bill) with the rest of the CRM, so without them any
+ * signed-in caller could fill it under intake.
  */
 export interface AttachmentQuota {
   leadBytes: number
@@ -81,7 +84,18 @@ export interface NewAttachment {
 export interface AttachmentFile {
   filename: string
   contentType: string
-  data: Buffer
+  size: number
+  body: ReadableStream<Uint8Array>
+}
+
+/** Bytes still in SQLite from before ADR-0027, as a stream like the store's. */
+export function streamOf(data: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(data)
+      controller.close()
+    },
+  })
 }
 
 /**
@@ -113,72 +127,122 @@ function answer(db: Db, leadId: number): Result<LeadDetail, AttachmentError> {
   return detail === undefined ? err('not_found') : ok(detail)
 }
 
-export function addAttachment(
+/**
+ * Stores the bytes, then commits the row that names them — ADR-0027. When the
+ * row does not commit (no such lead, over quota, an error), the bytes are
+ * deleted again; a crash in between leaves them for the orphan sweep.
+ */
+export async function addAttachment(
   db: Db,
+  blobs: BlobStore,
   leadId: number,
   file: NewAttachment,
   actor: string,
   quota: AttachmentQuota,
-): Result<LeadDetail, AttachmentError> {
+): Promise<Result<LeadDetail, AttachmentError>> {
   const filename = cleanFilename(file.filename)
   if (filename === undefined || file.data.byteLength === 0) return err('invalid_attachment')
   if (file.data.byteLength > MAX_ATTACHMENT_BYTES) return err('attachment_too_large')
+  // Refused before the bytes are written, when it can be told already.
+  const room = attachmentRoom(db, leadId, quota)
+  if (room === undefined) return err('not_found')
+  if (file.data.byteLength > room) return err('attachment_quota_exceeded')
   const contentType = cleanContentType(file.contentType)
   const data = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength)
   const sha256 = createHash('sha256').update(data).digest('hex')
+  const blobKey = newBlobKey()
+  await blobs.put(blobKey, data)
 
+  let outcome: 'not_found' | 'attachment_quota_exceeded' | 'added'
+  try {
+    outcome = commitAttachment(db, { leadId, filename, contentType, size: data.byteLength, sha256, blobKey, actor }, quota)
+  } catch (error: unknown) {
+    await blobs.delete(blobKey).catch(() => undefined)
+    throw error
+  }
+  if (outcome !== 'added') {
+    await blobs.delete(blobKey).catch(() => undefined)
+    return err(outcome)
+  }
+  return answer(db, leadId)
+}
+
+interface AttachmentRow {
+  leadId: number
+  filename: string
+  contentType: string
+  size: number
+  sha256: string
+  blobKey: string
+  actor: string
+}
+
+function commitAttachment(db: Db, row: AttachmentRow, quota: AttachmentQuota): 'not_found' | 'attachment_quota_exceeded' | 'added' {
+  const { leadId, filename, size, actor } = row
   // Immediate, so the totals read here cannot change before the insert: two
   // uploads that each fit alone must not both commit.
-  const outcome = db.transaction((tx) => {
+  return db.transaction((tx) => {
     const [lead] = tx.select({ id: leads.id }).from(leads).where(eq(leads.id, leadId)).limit(1).all()
     if (lead === undefined) return 'not_found' as const
     const stored = storedBytes(tx, leadId)
-    if (stored.lead + data.byteLength > quota.leadBytes || stored.total + data.byteLength > quota.totalBytes) {
+    if (stored.lead + size > quota.leadBytes || stored.total + size > quota.totalBytes) {
       return 'attachment_quota_exceeded' as const
     }
-    const [row] = tx
-      .insert(leadAttachments)
-      .values({ leadId, filename, contentType, size: data.byteLength, sha256, actor })
-      .returning({ id: leadAttachments.id })
-      .all()
-    if (row === undefined) throw new Error('attachment insert returned no row')
-    tx.insert(leadAttachmentBlobs).values({ attachmentId: row.id, data }).run()
+    const [inserted] = tx.insert(leadAttachments).values(row).returning({ id: leadAttachments.id }).all()
+    if (inserted === undefined) throw new Error('attachment insert returned no row')
     tx.insert(leadEvents)
       .values({
         leadId,
         type: 'attachment_added',
-        payload: JSON.stringify({ attachmentId: row.id, filename, size: data.byteLength }),
+        payload: JSON.stringify({ attachmentId: inserted.id, filename, size }),
         actor,
       })
       .run()
     return 'added' as const
   }, { behavior: 'immediate' })
-
-  return outcome === 'added' ? answer(db, leadId) : err(outcome)
 }
 
-export function getAttachmentFile(
+export async function getAttachmentFile(
   db: Db,
+  blobs: BlobStore,
   leadId: number,
   attachmentId: number,
-): Result<AttachmentFile, AttachmentError> {
+): Promise<Result<AttachmentFile, AttachmentError>> {
   const [row] = db
     .select({
+      id: leadAttachments.id,
       filename: leadAttachments.filename,
       contentType: leadAttachments.contentType,
-      data: leadAttachmentBlobs.data,
+      size: leadAttachments.size,
+      blobKey: leadAttachments.blobKey,
     })
     .from(leadAttachments)
-    .innerJoin(leadAttachmentBlobs, eq(leadAttachmentBlobs.attachmentId, leadAttachments.id))
     .where(and(eq(leadAttachments.id, attachmentId), eq(leadAttachments.leadId, leadId)))
     .limit(1)
     .all()
-  return row === undefined ? err('attachment_not_found') : ok(row)
+  if (row === undefined) return err('attachment_not_found')
+  const { filename, contentType, size } = row
+  if (row.blobKey === null) {
+    // Not moved out of SQLite yet — the boot move is still running, or skipped it.
+    const [legacy] = db
+      .select({ data: leadAttachmentBlobs.data })
+      .from(leadAttachmentBlobs)
+      .where(eq(leadAttachmentBlobs.attachmentId, row.id))
+      .all()
+    return legacy === undefined ? err('attachment_not_found') : ok({ filename, contentType, size, body: streamOf(legacy.data) })
+  }
+  const body = await blobs.get(row.blobKey)
+  if (body === undefined) {
+    console.error(`blob store: attachment ${row.id} names bytes the store does not have`)
+    return err('attachment_not_found')
+  }
+  return ok({ filename, contentType, size, body })
 }
 
-/** Deletes the bytes with the row — the blob cascades from it. */
+/** The row goes now; its bytes go right after, through the deletion queue — ADR-0027. */
 export function removeAttachment(
   db: Db,
+  blobs: BlobStore,
   leadId: number,
   attachmentId: number,
   actor: string,
@@ -201,5 +265,7 @@ export function removeAttachment(
     return 'removed' as const
   })
 
-  return outcome === 'removed' ? answer(db, leadId) : err(outcome)
+  if (outcome !== 'removed') return err(outcome)
+  kickBlobDeletions(db, blobs)
+  return answer(db, leadId)
 }

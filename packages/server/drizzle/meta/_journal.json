@@ -232,6 +232,13 @@
       "when": 1797264189092,
       "tag": "0032_template_text_body",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797429298186,
+      "tag": "0033_blob_store",
+      "breakpoints": true
     }
   ]
 }

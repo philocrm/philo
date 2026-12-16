@@ -71,8 +71,9 @@ A headless server, an SDK that tracks it, and two clients of the SDK —
   also be deployed apart — `PHILO_APP_URL` and `PHILO_MCP_URL` say where.
 
 - All state lives under `PHILO_DATA_DIR` (default `/data` in the container):
-  the SQLite database plus auto-generated secrets (VAPID keys, the IdP's
-  id_token signing key). **Backup = copy that directory.**
+  the SQLite database, attachment bytes under `files/` (ADR-0027), and
+  auto-generated secrets (VAPID keys, the IdP's id_token signing key).
+  **Backup = copy that directory**, database before `files/`.
 - Install story: `docker run -d -p 3000:3000 -v philo-data:/data
   -e PHILO_PUBLIC_BASE_URL=https://philo.example.com ghcr.io/philo-crm/philo`
 - Configuration philosophy: env vars for what the process needs before it can
@@ -143,9 +144,15 @@ Full rationale for the generality decision:
   sets or clears it, also from a contact note in the same write; Philo never
   clears it by itself. Whether it is due or overdue is computed on read
   against the `schedule.timezone` setting (default UTC), never stored.
-- **`lead_attachments`** / **`lead_attachment_blobs`** — files on a lead:
-  metadata (`id`, `lead_id`, `filename`, `content_type`, `size`, `sha256`,
-  `created_at`, `actor`) apart from the bytes, both in SQLite. 10 MB per
+- **`lead_attachments`** — files on a lead: metadata (`id`, `lead_id`,
+  `filename`, `content_type`, `size`, `sha256`, `blob_key`, `created_at`,
+  `actor`) in SQLite; the bytes in the blob store under `blob_key` (ADR-0027),
+  the filesystem under `PHILO_DATA_DIR/files/` by default. Bytes stored before
+  ADR-0027 sit in `lead_attachment_blobs` (and `held_attachments.data`) until a
+  boot-time move carries them over, checked against `sha256`. A row's bytes are
+  stored before it commits; when it goes, by any delete or cascade, a trigger
+  queues its key in `blob_deletions`, and the bytes are deleted right after,
+  with a minute sweep behind it and an hourly sweep for bytes no row names. 10 MB per
   file, with operator-set totals per lead and per instance, and two upload
   bodies buffered at a time; downloads always served as attachments. Not
   accepted at intake.
@@ -274,7 +281,8 @@ Full rationale for the generality decision:
 
 `DELETE /api/v1/leads/{id}` is a hard delete, open to any user's credential
 (ADR-0007, ADR-0012) — an erasure request does not wait for an admin. `lead_events`, `lead_messages`, `lead_attachments` and `lead_attachment_blobs`
-cascade from `leads`, review-queue mail from the lead's address is deleted
+cascade from `leads`, the attachments' bytes are deleted from the blob store
+as soon as the delete commits (ADR-0027), review-queue mail from the lead's address is deleted
 with it, and `leads_fts_delete` drops the search row. Nothing is
 written in its place — a timeline entry or tombstone that named the person
 would keep the thing that was asked to go; the server log gets the id and the

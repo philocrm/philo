@@ -4,6 +4,7 @@ import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { SMTPServer, type SMTPServerAddress, type SMTPServerDataStream, type SMTPServerSession } from 'smtp-server'
 import { count, eq } from 'drizzle-orm'
 import { addressBlock, resolveClientAddress } from '../client-key.ts'
+import type { BlobStore } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
 import { leadMessages } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
@@ -52,6 +53,8 @@ export type DmarcCheck = (
 
 export interface ReceiverOptions {
   db: Db
+  /** Where attachment bytes go — ADR-0027. */
+  blobs: BlobStore
   host: string
   port: number
   quota: AttachmentQuota
@@ -340,7 +343,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
         mail.authenticated = dmarc === 'pass'
         let outcome: FileOutcome
         try {
-          outcome = fileInbound(db, mail, options.quota)
+          outcome = await fileInbound(db, options.blobs, mail, options.quota)
         } catch (error: unknown) {
           console.error('smtp receiver: could not store a message', error)
           throw smtpError(451, '4.3.0 Could not store the message, try again later')
