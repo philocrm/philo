@@ -45,8 +45,7 @@ async function setup(options: { dmarcFails?: boolean } = {}) {
   const user = operatorAuth(testApp, userId)
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
-    db: testApp.db,
-    blobs: testApp.blobs,
+    tenant: testApp.tenant,
     host: '127.0.0.1',
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },

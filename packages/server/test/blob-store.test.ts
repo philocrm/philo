@@ -193,8 +193,7 @@ describe('attachment bytes in the blob store', () => {
     const authorization = await setupAdmin(testApp)
     const leadId = await createLead(testApp, authorization, 'a@example.com')
     const outcome = await fileInbound(
-      testApp.db,
-      testApp.blobs,
+      testApp.tenant,
       queuedMail([{ filename: 'cv.txt', contentType: 'text/plain', content: Buffer.from('held bytes') }]),
       DEFAULT_ATTACHMENT_QUOTA,
     )
@@ -203,10 +202,10 @@ describe('attachment bytes in the blob store', () => {
     const [held] = testApp.db.select().from(heldAttachments).all()
     expect(held?.data).toBeNull()
     expect(await read(testApp.blobs, held!.blobKey!)).toBe('held bytes')
-    const file = await getHeldAttachment(testApp.db, testApp.blobs, message!.id, held!.id)
+    const file = await getHeldAttachment(testApp.tenant, message!.id, held!.id)
     expect(file === undefined ? undefined : (await buffer(file.body)).toString()).toBe('held bytes')
 
-    const assigned = await assignUnmatched(testApp.db, testApp.blobs, message!.id, leadId, 'system', DEFAULT_ATTACHMENT_QUOTA)
+    const assigned = await assignUnmatched(testApp.tenant, message!.id, leadId, 'system', DEFAULT_ATTACHMENT_QUOTA)
     expect(assigned.ok).toBe(true)
     await drainBlobDeletions(testApp.db, testApp.blobs)
     expect(testApp.db.select().from(heldAttachments).all()).toEqual([])
@@ -235,7 +234,7 @@ describe('the move out of SQLite', () => {
     const leadId = await createLead(testApp, authorization, 'a@example.com')
     const data = Buffer.from('from an older release')
     const attachmentId = legacyAttachment(testApp, leadId, data, createHash('sha256').update(data).digest('hex'))
-    const outcome = await fileInbound(testApp.db, testApp.blobs, queuedMail([]), DEFAULT_ATTACHMENT_QUOTA)
+    const outcome = await fileInbound(testApp.tenant, queuedMail([]), DEFAULT_ATTACHMENT_QUOTA)
     expect(outcome.status).toBe('filed')
     const [message] = testApp.db.select().from(leadMessages).all()
     testApp.db

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
-import type { BlobStore } from '@philo/contracts'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadEvents, leadMessages, leads, pipelines, users } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
 import { addAttachment, type AttachmentQuota } from '../leads/attachments.ts'
@@ -56,27 +56,25 @@ export interface ImportOutcome {
 }
 
 /** The business's own addresses, lowercased. */
-export function insiderAddresses(db: Db): Set<string> {
+export async function insiderAddresses(db: Executor): Promise<Set<string>> {
   const settings = readEmailSettings(db)
   const addresses = [
     settings.fromAddress,
     settings.replyTo,
-    ...db.select({ email: users.email }).from(users).all().map((row) => row.email),
+    ...(await db.select({ email: users.email }).from(users)).map((row) => row.email),
     // A funnel's own From and Reply-to are the business's as much as the
     // instance's are: staff forward from them too (#157).
-    ...db
-      .select({ fromAddress: pipelines.fromAddress, replyTo: pipelines.replyTo })
-      .from(pipelines)
-      .all()
-      .flatMap((row) => [row.fromAddress, row.replyTo]),
+    ...(await db.select({ fromAddress: pipelines.fromAddress, replyTo: pipelines.replyTo }).from(pipelines)).flatMap(
+      (row) => [row.fromAddress, row.replyTo],
+    ),
   ]
   return new Set(addresses.map((address) => address.trim().toLowerCase()).filter((address) => address !== ''))
 }
 
 /** `user:<id>` for a user's own address, else `system`. */
-function actorFor(db: Db, address: string): string {
+async function actorFor(db: Executor, address: string): Promise<string> {
   if (address === '') return 'system'
-  const [user] = db.select({ id: users.id }).from(users).where(eq(users.email, address)).limit(1).all()
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, address)).limit(1)
   return user === undefined ? 'system' : `user:${user.id}`
 }
 
@@ -157,24 +155,23 @@ function syntheticMessageId(leadId: number, message: ImportMessage, date: Date):
  * lead.
  */
 export async function importToLead(
-  db: Db,
-  blobs: BlobStore,
+  ctx: PhiloTenantContext,
   leadId: number,
   plan: ImportPlan,
   quota: AttachmentQuota,
   options: { actor?: string; insiders?: Set<string>; now?: Date; forwarder?: string } = {},
 ): Promise<ImportOutcome | undefined> {
+  const { db, blobs } = ctx
   const now = options.now ?? new Date()
-  const insiders = options.insiders ?? insiderAddresses(db)
-  const actor = options.actor ?? actorFor(db, options.forwarder ?? '')
+  const insiders = options.insiders ?? (await insiderAddresses(db))
+  const actor = options.actor ?? (await actorFor(db, options.forwarder ?? ''))
 
-  const stored = db.transaction((tx) => {
-    const [lead] = tx
+  const stored = await transaction(ctx, async (tx) => {
+    const [lead] = await tx
       .select({ createdAt: leads.createdAt, lastReplyAt: leads.lastReplyAt, lastContactAt: leads.lastContactAt })
       .from(leads)
       .where(eq(leads.id, leadId))
       .limit(1)
-      .all()
     if (lead === undefined) return undefined
     let { lastContactAt, lastReplyAt } = lead
     const ids: number[] = []
@@ -188,11 +185,10 @@ export async function importToLead(
     const known = new Set(
       rows.length === 0
         ? []
-        : tx
+        : (await tx
             .select({ messageId: leadMessages.messageId })
             .from(leadMessages)
-            .where(inArray(leadMessages.messageId, rows.map((row) => row.messageId)))
-            .all()
+            .where(inArray(leadMessages.messageId, rows.map((row) => row.messageId))))
             .map((row) => row.messageId),
     )
     // D1: inbound text is scanned per message; a document among the files
@@ -211,7 +207,7 @@ export async function importToLead(
         reasons.push('document')
         documentPending = false
       }
-      const [row] = tx
+      const [row] = await tx
         .insert(leadMessages)
         .values({
           leadId,
@@ -231,10 +227,9 @@ export async function importToLead(
           sentAt: date,
         })
         .returning({ id: leadMessages.id })
-        .all()
       if (row === undefined) throw new Error('import insert returned no row')
       ids.push(row.id)
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({
           leadId,
           type: direction === 'out' ? 'message_sent' : 'message_received',
@@ -243,20 +238,18 @@ export async function importToLead(
           // Where it happened, not when it was imported.
           createdAt: date < lead.createdAt ? lead.createdAt : date,
         })
-        .run()
       // The clocks count from the lead's creation; older mail is history only.
       if (!message.counts || message.auto || date < lead.createdAt) continue
       if (direction === 'out' && (lastContactAt === null || lastContactAt < date)) lastContactAt = date
       if (direction === 'in' && (lastReplyAt === null || lastReplyAt < date)) lastReplyAt = date
     }
     if (lastContactAt !== lead.lastContactAt || lastReplyAt !== lead.lastReplyAt) {
-      tx.update(leads).set({ lastContactAt, lastReplyAt }).where(eq(leads.id, leadId)).run()
+      await tx.update(leads).set({ lastContactAt, lastReplyAt }).where(eq(leads.id, leadId))
     }
     const note = plan.note.trim()
     if (note !== '' && ids.length > 0) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({ leadId, type: 'note_added', payload: JSON.stringify({ note: clip(note, MAX_NOTE_LENGTH) }), actor, createdAt: now })
-        .run()
     }
     return { ids, duplicates }
   })
@@ -279,12 +272,11 @@ export async function importToLead(
     }
   }
   if (dropped.length > 0 && stored.ids[0] !== undefined) {
-    const [first] = db.select({ bodyText: leadMessages.bodyText }).from(leadMessages).where(eq(leadMessages.id, stored.ids[0])).all()
+    const [first] = await db.select({ bodyText: leadMessages.bodyText }).from(leadMessages).where(eq(leadMessages.id, stored.ids[0]))
     const line = `[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (over the size or storage limit): ${dropped.join(', ')}]`
-    db.update(leadMessages)
+    await db.update(leadMessages)
       .set({ bodyText: clip(`${first?.bodyText ?? ''}\n\n${line}`, MAX_INBOUND_BODY_LENGTH) })
       .where(eq(leadMessages.id, stored.ids[0]))
-      .run()
   }
   return { ...stored, dropped }
 }

@@ -49,8 +49,7 @@ async function setup(options: { dmarcFails?: boolean; senderHourly?: number; max
   const user = operatorAuth(testApp, createPerson(testApp))
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
-    db: testApp.db,
-    blobs: testApp.blobs,
+    tenant: testApp.tenant,
     host: '127.0.0.1',
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },
@@ -249,8 +248,8 @@ describe('the SMTP receiver (ADR-0020)', () => {
   it('drops queued mail after 30 days', async () => {
     const { testApp, port } = await setup()
     await mail(port, { to: `inbox@${REPLY_DOMAIN}` })
-    expect(purgeUnmatched(testApp.db)).toBe(0)
-    expect(purgeUnmatched(testApp.db, new Date(Date.now() + UNMATCHED_RETENTION_MS + 60_000))).toBe(1)
+    expect(await purgeUnmatched(testApp.tenant)).toBe(0)
+    expect(await purgeUnmatched(testApp.tenant, new Date(Date.now() + UNMATCHED_RETENTION_MS + 60_000))).toBe(1)
   })
 
   it('falls back to the funnel reply-to when no reply domain is set', async () => {

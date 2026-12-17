@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm'
-import type { BlobStore } from '@philo/contracts'
 import { newBlobKey } from '../blobs/fs-store.ts'
 import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { heldAttachments, leadEvents, leadMessages, leads } from '../db/schema.ts'
 import { addAttachment, cleanContentType, cleanFilename, MAX_ATTACHMENT_BYTES, storedBytes, type AttachmentQuota } from '../leads/attachments.ts'
 import { importToLead, insiderAddresses, planImport } from './import.ts'
@@ -51,15 +52,14 @@ function leadByToken(db: Db, mail: InboundMail): { leadId: number; to: string } 
 }
 
 /** A lead that holds a message the headers name — mail to `inbox@` that is a reply. */
-function leadByThread(db: Db, mail: InboundMail): number | undefined {
+async function leadByThread(db: Executor, mail: InboundMail): Promise<number | undefined> {
   const ids = [mail.inReplyTo, ...mail.references].filter((id): id is string => id !== undefined && id !== '')
   if (ids.length === 0) return undefined
-  const [row] = db
+  const [row] = await db
     .select({ leadId: leadMessages.leadId })
     .from(leadMessages)
     .where(and(inArray(leadMessages.messageId, ids.slice(0, 50)), isNotNull(leadMessages.leadId)))
     .limit(1)
-    .all()
   return row?.leadId ?? undefined
 }
 
@@ -86,14 +86,14 @@ function cleanMessageId(raw: string | undefined): string | undefined {
  * stored before their rows commit — ADR-0027; the message itself commits first.
  */
 export async function fileInbound(
-  db: Db,
-  blobs: BlobStore,
+  ctx: PhiloTenantContext,
   mail: InboundMail,
   quota: AttachmentQuota,
   now = new Date(),
 ): Promise<FileOutcome> {
+  const { db, blobs } = ctx
   const byToken = leadByToken(db, mail)
-  const insiders = insiderAddresses(db)
+  const insiders = await insiderAddresses(db)
   if (insiders.has(mail.from) && !mail.authenticated) {
     // Mail claiming to be the business that DMARC did not vouch for is filed
     // as a plain reply, and labelled so nobody takes it for the staff member.
@@ -101,7 +101,7 @@ export async function fileInbound(
   }
   if (byToken !== undefined && mail.authenticated) {
     if (insiders.has(mail.from)) {
-      const imported = await importToLead(db, blobs, byToken.leadId, planImport(mail, 'forward', insiders), quota, {
+      const imported = await importToLead(ctx, byToken.leadId, planImport(mail, 'forward', insiders), quota, {
         insiders,
         now,
         forwarder: mail.from,
@@ -113,7 +113,7 @@ export async function fileInbound(
       }
     }
   }
-  const leadId = byToken?.leadId ?? leadByThread(db, mail)
+  const leadId = byToken?.leadId ?? (await leadByThread(db, mail))
   const to = byToken?.to ?? mail.recipients.find((address) => address === `${INBOX_LOCAL_PART}@${mail.replyDomain}`) ?? mail.recipients[0] ?? ''
   const messageId = cleanMessageId(mail.messageId) ?? `<${crypto.randomUUID()}@${mail.replyDomain || 'philo.invalid'}>`
 
@@ -121,23 +121,21 @@ export async function fileInbound(
   const dropped: string[] = []
   const files = mail.attachments.filter((file) => file.content.byteLength > 0)
 
-  const outcome = db.transaction((tx) => {
-    const [existing] = tx
+  const outcome = await transaction(ctx, async (tx) => {
+    const [existing] = await tx
       .select({ id: leadMessages.id })
       .from(leadMessages)
       .where(eq(leadMessages.messageId, messageId))
       .limit(1)
-      .all()
     if (existing !== undefined) return { status: 'duplicate' } as const
 
     let lead: { createdAt: Date; lastReplyAt: Date | null } | undefined
     if (leadId !== undefined) {
-      ;[lead] = tx
+      ;[lead] = await tx
         .select({ createdAt: leads.createdAt, lastReplyAt: leads.lastReplyAt })
         .from(leads)
         .where(eq(leads.id, leadId))
         .limit(1)
-        .all()
     }
     const filedOn = lead === undefined ? null : (leadId ?? null)
     // The sender's clock, kept between the lead's creation and now.
@@ -147,7 +145,7 @@ export async function fileInbound(
 
     // D1: labelled, never hidden or redacted.
     const flags = withSensitiveFlags(mail.unverified ? ['unverified'] : [], sensitiveReasons(body, files))
-    const [row] = tx
+    const [row] = await tx
       .insert(leadMessages)
       .values({
         leadId: filedOn,
@@ -168,11 +166,10 @@ export async function fileInbound(
         sentAt,
       })
       .returning({ id: leadMessages.id })
-      .all()
     if (row === undefined) throw new Error('inbound insert returned no row')
 
     if (filedOn !== null && lead !== undefined) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({
           leadId: filedOn,
           type: 'message_received',
@@ -180,9 +177,8 @@ export async function fileInbound(
           actor: 'system',
           createdAt: now,
         })
-        .run()
       if (!mail.auto && (lead.lastReplyAt === null || lead.lastReplyAt < sentAt)) {
-        tx.update(leads).set({ lastReplyAt: sentAt }).where(eq(leads.id, filedOn)).run()
+        await tx.update(leads).set({ lastReplyAt: sentAt }).where(eq(leads.id, filedOn))
       }
     }
     return { status: 'filed', id: row.id, leadId: filedOn } as const
@@ -191,7 +187,7 @@ export async function fileInbound(
   if (outcome.status !== 'filed') return outcome
 
   if (outcome.leadId === null) {
-    dropped.push(...(await holdAttachments(db, blobs, outcome.id, files, quota)))
+    dropped.push(...(await holdAttachments(ctx, outcome.id, files, quota)))
   } else {
     for (const file of files) {
       const added = await addAttachment(
@@ -208,10 +204,9 @@ export async function fileInbound(
   if (dropped.length > 0) {
     const reason = 'over the size or storage limit'
     body = `${body}\n\n[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (${reason}): ${dropped.join(', ')}]`
-    db.update(leadMessages)
+    await db.update(leadMessages)
       .set({ bodyText: clip(body, MAX_INBOUND_BODY_LENGTH) })
       .where(eq(leadMessages.id, outcome.id))
-      .run()
   }
   return outcome
 }
@@ -223,12 +218,12 @@ export async function fileInbound(
  * names of those that did not fit.
  */
 async function holdAttachments(
-  db: Db,
-  blobs: BlobStore,
+  ctx: PhiloTenantContext,
   messageId: number,
   files: InboundMail['attachments'],
   quota: AttachmentQuota,
 ): Promise<string[]> {
+  const { db, blobs } = ctx
   const dropped: string[] = []
   const fits = (stored: { held: number; total: number }, size: number) =>
     size <= MAX_ATTACHMENT_BYTES && stored.held + size <= quota.leadBytes && stored.total + size <= quota.totalBytes
@@ -244,13 +239,12 @@ async function holdAttachments(
     await blobs.put(blobKey, file.content)
     let kept = false
     try {
-      kept = db.transaction((tx) => {
+      kept = await transaction(ctx, async (tx) => {
         if (!fits(storedBytes(tx, 0), size)) return false
-        tx.insert(heldAttachments)
+        await tx.insert(heldAttachments)
           .values({ messageId, filename: name, contentType: cleanContentType(file.contentType), size, blobKey })
-          .run()
         return true
-      }, { behavior: 'immediate' })
+      })
     } finally {
       if (!kept) await blobs.delete(blobKey).catch(() => undefined)
     }
@@ -260,8 +254,9 @@ async function holdAttachments(
 }
 
 /** Unassigned queue rows past their 30 days — ADR-0019. */
-export function purgeUnmatched(db: Db, now = new Date()): number {
-  return db
+export async function purgeUnmatched(ctx: PhiloTenantContext, now = new Date()): Promise<number> {
+  const { db } = ctx
+  return (await db
     .delete(leadMessages)
     .where(
       and(
@@ -269,6 +264,5 @@ export function purgeUnmatched(db: Db, now = new Date()): number {
         isNull(leadMessages.leadId),
         lt(leadMessages.createdAt, new Date(now.getTime() - UNMATCHED_RETENTION_MS)),
       ),
-    )
-    .run().changes
+    )).changes
 }

@@ -1392,7 +1392,7 @@ export async function deleteLead(ctx: PhiloTenantContext, id: number, actor: str
     const [row] = await tx.select({ email: leads.email }).from(leads).where(eq(leads.id, id)).limit(1)
     if (row === undefined) return false
     // Erasure reaches the review queue too — ADR-0019: mail from this address that named no lead.
-    deleteUnmatchedFrom(tx, row.email)
+    await deleteUnmatchedFrom(tx, row.email)
     return (await tx.delete(leads).where(eq(leads.id, id))).changes > 0
   })
   if (!deleted) return false

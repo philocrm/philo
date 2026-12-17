@@ -60,7 +60,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
   const routes = new Hono<AuthEnv>()
 
   routes.get('/unmatched', async (c) => {
-    const result = listUnmatched(deps.tenant.db, { limit: c.req.query('limit'), before: c.req.query('before') })
+    const result = await listUnmatched(deps.tenant, { limit: c.req.query('limit'), before: c.req.query('before') })
     return result.ok ? c.json(result.value) : c.json({ error: result.error }, STATUS[result.error])
   })
 
@@ -69,7 +69,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (id === undefined) return c.json({ error: 'message_not_found' }, 404)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = await assignUnmatched(deps.tenant.db, deps.tenant.blobs, id, body['leadId'], actorOf(c), deps.attachmentQuota)
+    const result = await assignUnmatched(deps.tenant, id, body['leadId'], actorOf(c), deps.attachmentQuota)
     if (!result.ok) return c.json({ error: result.error }, STATUS[result.error])
     if (result.value.leadId !== null) deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
@@ -80,7 +80,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     const file =
-      id === undefined || attachmentId === undefined ? undefined : await getHeldAttachment(deps.tenant.db, deps.tenant.blobs, id, attachmentId)
+      id === undefined || attachmentId === undefined ? undefined : await getHeldAttachment(deps.tenant, id, attachmentId)
     if (file === undefined) return c.json({ error: 'attachment_not_found' }, 404)
     return c.body(file.body, 200, {
       'Content-Type': file.contentType,
@@ -126,7 +126,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
   /** Discards a draft, or a message waiting in the review queue. */
   routes.delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
-    if (id === undefined || !(await discardDraft(deps.tenant, id) || discardUnmatched(deps.tenant.db, id))) {
+    if (id === undefined || !((await discardDraft(deps.tenant, id)) || (await discardUnmatched(deps.tenant, id)))) {
       return c.json({ error: 'message_not_found' }, 404)
     }
     // A queued message's held files go with it — ADR-0027.

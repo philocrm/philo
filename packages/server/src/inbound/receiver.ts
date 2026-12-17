@@ -4,8 +4,8 @@ import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { SMTPServer, type SMTPServerAddress, type SMTPServerDataStream, type SMTPServerSession } from 'smtp-server'
 import { count, eq } from 'drizzle-orm'
 import { addressBlock, resolveClientAddress } from '../client-key.ts'
-import type { BlobStore } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadMessages } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
 import type { ChangeFeed } from '../events/feed.ts'
@@ -52,9 +52,8 @@ export type DmarcCheck = (
 ) => Promise<DmarcResult>
 
 export interface ReceiverOptions {
-  db: Db
-  /** Where attachment bytes go — ADR-0027. */
-  blobs: BlobStore
+  /** The tenant mail is filed for, with its blob store — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   host: string
   port: number
   quota: AttachmentQuota
@@ -212,7 +211,7 @@ function senderKey(remoteAddress: string): string {
 }
 
 export async function startReceiver(options: ReceiverOptions): Promise<RunningReceiver> {
-  const { db } = options
+  const { db } = options.tenant
   const checkDmarc = options.checkDmarc ?? mailauthDmarc
   const senderHourly = options.senderHourly ?? DEFAULT_SENDER_HOURLY
   const maxClients = options.maxClients ?? DEFAULT_MAX_CLIENTS
@@ -343,7 +342,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
         mail.authenticated = dmarc === 'pass'
         let outcome: FileOutcome
         try {
-          outcome = await fileInbound(db, options.blobs, mail, options.quota)
+          outcome = await fileInbound(options.tenant, mail, options.quota)
         } catch (error: unknown) {
           console.error('smtp receiver: could not store a message', error)
           throw smtpError(451, '4.3.0 Could not store the message, try again later')
@@ -376,11 +375,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
 
   // The review queue's 30 days — ADR-0019. Daily is plenty.
   const purge = () => {
-    try {
-      purgeUnmatched(db)
-    } catch (error: unknown) {
-      console.error('smtp receiver: queue purge failed', error)
-    }
+    purgeUnmatched(options.tenant).catch((error: unknown) => console.error('smtp receiver: queue purge failed', error))
   }
   purge()
   const timer = setInterval(purge, 24 * HOUR_MS)

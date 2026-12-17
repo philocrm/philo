@@ -637,8 +637,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       if (mail.from === '' && mail.text.trim() === '' && mail.attachments.length === 0) {
         return c.json({ error: 'invalid_email' }, 400)
       }
-      const insiders = insiderAddresses(deps.tenant.db)
-      const outcome = await importToLead(deps.tenant.db, deps.tenant.blobs, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
+      const insiders = await insiderAddresses(deps.tenant.db)
+      const outcome = await importToLead(deps.tenant, id, planImport(mail, 'upload', insiders), deps.attachmentQuota, {
         actor: actorOf(c),
         insiders,
       })
