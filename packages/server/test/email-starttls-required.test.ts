@@ -435,7 +435,7 @@ describe('new-lead notification', () => {
       })
 
       await sendNewLeadEmails(
-        { db: testApp.db, appUrl: TEST_APP_URL, retry: { maxAttempts: 1, jitterRatio: 0 } },
+        { tenant: testApp.tenant, appUrl: TEST_APP_URL, retry: { maxAttempts: 1, jitterRatio: 0 } },
         leadId,
       )
 

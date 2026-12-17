@@ -63,7 +63,7 @@ async function arrivalEmails(testApp: TestApp, lead: Record<string, unknown>) {
   const sender = recordingSender()
   const leadId = await submitLead(testApp, lead)
   await sendNewLeadEmails(
-    { db: testApp.db, appUrl: APP_URL, createSender: sender.factory, retry: { maxAttempts: 1, jitterRatio: 0 } },
+    { tenant: testApp.tenant, appUrl: APP_URL, createSender: sender.factory, retry: { maxAttempts: 1, jitterRatio: 0 } },
     leadId,
   )
   const notify = sender.sent.find((email) => email.subject.startsWith('New lead'))

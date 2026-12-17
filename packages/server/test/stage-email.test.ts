@@ -292,7 +292,7 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
     const { testApp, sender, user, stage, leadId } = await setup({ failOn: () => true, retries: 3 })
     await testApp.app.request(`/api/v1/leads/${leadId}/stage`, request('POST', { stageId: stage, sendEmail: true }, user))
     await settle()
-    const deps = { db: testApp.db, createSender: sender.factory, retry: { maxAttempts: 3 } }
+    const deps = { tenant: testApp.tenant, createSender: sender.factory, retry: { maxAttempts: 3 } }
     // Each retry is booked after the attempt before it; sweep well past each.
     await sweepMessages(deps, new Date(Date.now() + 24 * 3_600_000))
     await sweepMessages(deps, new Date(Date.now() + 48 * 3_600_000))

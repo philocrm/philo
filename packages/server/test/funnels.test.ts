@@ -372,7 +372,7 @@ describe('funnel-scoped email', () => {
       body: JSON.stringify({ subject: 'Thanks from {{funnel.name}}' }),
     })
     const sender = capturingSender()
-    await sendNewLeadEmails({ db: testApp.db, appUrl: TEST_APP_URL, createSender: sender.factory }, leadId)
+    await sendNewLeadEmails({ tenant: testApp.tenant, appUrl: TEST_APP_URL, createSender: sender.factory }, leadId)
     expect(sender.sent.map((email) => email.subject)).toContain('Thanks from Owner-operators')
   })
 
@@ -393,7 +393,7 @@ describe('funnel-scoped email', () => {
   it('inherits the instance sender settings until the funnel overrides them', async () => {
     const { testApp, leadId, funnelId, authorization } = await funnelLead()
     const inherited = capturingSender()
-    await sendNewLeadEmails({ db: testApp.db, appUrl: TEST_APP_URL, createSender: inherited.factory }, leadId)
+    await sendNewLeadEmails({ tenant: testApp.tenant, appUrl: TEST_APP_URL, createSender: inherited.factory }, leadId)
     const notify = inherited.sent.find((email) => email.subject.startsWith('New lead'))
     const ack = inherited.sent.find((email) => email.subject.startsWith('Thanks'))
     expect(notify?.to).toEqual(['admin@example.com'])
@@ -413,7 +413,7 @@ describe('funnel-scoped email', () => {
     })
     const [next] = await leadsOf(testApp, authorization, `?funnel=${funnelId}`)
     const overridden = capturingSender()
-    await sendNewLeadEmails({ db: testApp.db, appUrl: TEST_APP_URL, createSender: overridden.factory }, next!.id)
+    await sendNewLeadEmails({ tenant: testApp.tenant, appUrl: TEST_APP_URL, createSender: overridden.factory }, next!.id)
     const notify2 = overridden.sent.find((email) => email.subject.startsWith('New lead'))
     const ack2 = overridden.sent.find((email) => email.subject.startsWith('Thanks'))
     expect(notify2?.to).toEqual(['recruiter@example.com'])
@@ -427,7 +427,7 @@ describe('funnel-scoped email', () => {
       body: JSON.stringify({ fromName: 'Example Recruiting', fromAddress: 'recruiting@example.test' }),
     })
     const sender = capturingSender()
-    await sendNewLeadEmails({ db: testApp.db, appUrl: TEST_APP_URL, createSender: sender.factory }, leadId)
+    await sendNewLeadEmails({ tenant: testApp.tenant, appUrl: TEST_APP_URL, createSender: sender.factory }, leadId)
     expect(sender.sent).toHaveLength(2)
     for (const email of sender.sent) {
       expect(email).toMatchObject({ fromName: 'Example Recruiting', fromAddress: 'recruiting@example.test' })
@@ -439,7 +439,7 @@ describe('funnel-scoped email', () => {
     })
     const [elsewhere] = await leadsOf(testApp, authorization, '')
     const other = capturingSender()
-    await sendNewLeadEmails({ db: testApp.db, appUrl: TEST_APP_URL, createSender: other.factory }, elsewhere!.id)
+    await sendNewLeadEmails({ tenant: testApp.tenant, appUrl: TEST_APP_URL, createSender: other.factory }, elsewhere!.id)
     expect(other.sent.map((email) => email.fromAddress)).toEqual(['no-reply@example.com', 'no-reply@example.com'])
   })
 

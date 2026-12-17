@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { emailTemplates, stages } from '../db/schema.ts'
 import { readFunnelEmailSettings } from '../funnels/service.ts'
 import { findLead } from '../leads/service.ts'
@@ -74,17 +74,18 @@ export interface StageEmailPlan extends StageEmailPreview {
  * none. The template is the lead's own funnel's, so a stage from another
  * funnel never matches.
  */
-export function planStageEmail(
-  db: Db,
+export async function planStageEmail(
+  ctx: PhiloTenantContext,
   appUrl: string,
   leadId: number,
   stageId: number,
-): { ok: true; plan: StageEmailPlan } | { ok: false; reason: Exclude<StageEmailSkip, 'not_requested' | 'unchanged'> } {
+): Promise<{ ok: true; plan: StageEmailPlan } | { ok: false; reason: Exclude<StageEmailSkip, 'not_requested' | 'unchanged'> }> {
+  const { db } = ctx
   const lead = findLead(db, leadId)
   if (lead === undefined) return { ok: false, reason: 'no_template' }
   if (lead.isSpam) return { ok: false, reason: 'spam' }
 
-  const [template] = db
+  const [template] = await db
     .select({
       subject: emailTemplates.subject,
       body: emailTemplates.body,
@@ -94,7 +95,6 @@ export function planStageEmail(
     .from(emailTemplates)
     .where(and(eq(emailTemplates.pipelineId, lead.funnelId), eq(emailTemplates.trigger, stageTrigger(stageId))))
     .limit(1)
-    .all()
   if (template === undefined || !template.enabled) return { ok: false, reason: 'no_template' }
 
   // The same boundary the acknowledgment uses: no whitespace, so a stored
@@ -117,7 +117,7 @@ export function planStageEmail(
   if (subject === undefined || body === undefined) return { ok: false, reason: 'no_template' }
   const text = templateText(template.textBody, body, context)
 
-  const [stage] = db.select({ name: stages.name }).from(stages).where(eq(stages.id, stageId)).limit(1).all()
+  const [stage] = await db.select({ name: stages.name }).from(stages).where(eq(stages.id, stageId)).limit(1)
   return {
     ok: true,
     plan: { to, subject, body, text, hash: hashOf(to, subject, body, text), config, stageName: stage?.name ?? 'stage' },
@@ -125,13 +125,13 @@ export function planStageEmail(
 }
 
 /** For the PWA's confirm step: what would be sent, or null and why not. */
-export function previewStageEmail(
-  db: Db,
+export async function previewStageEmail(
+  ctx: PhiloTenantContext,
   appUrl: string,
   leadId: number,
   stageId: number,
-): { email: StageEmailPreview; reason: null } | { email: null; reason: StageEmailSkip } {
-  const planned = planStageEmail(db, appUrl, leadId, stageId)
+): Promise<{ email: StageEmailPreview; reason: null } | { email: null; reason: StageEmailSkip }> {
+  const planned = await planStageEmail(ctx, appUrl, leadId, stageId)
   if (!planned.ok) return { email: null, reason: planned.reason }
   const { to, subject, body, text, hash } = planned.plan
   return { email: { to, subject, body, text, hash }, reason: null }
@@ -142,10 +142,15 @@ export function previewStageEmail(
  * the person is what is stored and sent, retried from the queue, and recorded
  * as `message_sent` by them when it goes.
  */
-export function queueStageEmail(db: Db, leadId: number, plan: StageEmailPlan, actor: string): MessageRecord {
-  return queueMessage(db, {
+export async function queueStageEmail(
+  ctx: PhiloTenantContext,
+  leadId: number,
+  plan: StageEmailPlan,
+  actor: string,
+): Promise<MessageRecord> {
+  return queueMessage(ctx, {
     // Where the funnel holds this actor's mail, the confirmed email waits for a person — ADR-0019.
-    draft: needsApproval(approvalForLead(db, leadId), actor),
+    draft: needsApproval(approvalForLead(ctx.db, leadId), actor),
     leadId,
     kind: 'stage_email',
     from: plan.config.fromAddress,

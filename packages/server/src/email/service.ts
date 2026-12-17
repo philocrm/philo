@@ -1,7 +1,8 @@
 import { and, asc, eq, gte } from 'drizzle-orm'
 import { activeAdmins, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
 import { readFunnelEmailSettings, type FunnelEmailSettings } from '../funnels/service.ts'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { replyToFor } from '../inbound/tokens.ts'
 import { emailTemplates, leadEvents, leads } from '../db/schema.ts'
 import { getLead, CREATED_VIA_API, type LeadDetail, type LeadEventRecord } from '../leads/service.ts'
@@ -36,7 +37,8 @@ export type EmailTrigger = 'new_lead_notify' | 'new_lead_ack' | StageEmailTrigge
 const MAX_FAILURE_DETAIL = 400
 
 export interface EmailDeps {
-  db: Db
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /** Builds `{{lead_url}}`, so the operator's notification links somewhere real. */
   appUrl: string
   /** Tests substitute one. Production leaves it unset and gets SMTP. */
@@ -57,8 +59,8 @@ interface TemplateRow {
 }
 
 /** The lead's own funnel's templates — ADR-0009. */
-function readTemplates(db: Db, funnelId: number): Map<string, TemplateRow> {
-  const rows = db
+async function readTemplates(db: Executor, funnelId: number): Promise<Map<string, TemplateRow>> {
+  const rows = await db
     .select({
       trigger: emailTemplates.trigger,
       subject: emailTemplates.subject,
@@ -68,7 +70,6 @@ function readTemplates(db: Db, funnelId: number): Map<string, TemplateRow> {
     })
     .from(emailTemplates)
     .where(eq(emailTemplates.pipelineId, funnelId))
-    .all()
   return new Map(rows.map((row) => [row.trigger, row]))
 }
 
@@ -80,7 +81,7 @@ function readTemplates(db: Db, funnelId: number): Map<string, TemplateRow> {
  */
 function operatorRecipients(deps: EmailDeps, funnel: FunnelEmailSettings | undefined): string[] {
   if (funnel !== undefined && funnel.notifyRecipients.length > 0) return funnel.notifyRecipients
-  return activeAdmins(deps.db, deps.access ?? ROLES_ON_ACCOUNTS).map((row) => row.email)
+  return activeAdmins(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS).map((row) => row.email)
 }
 
 /**
@@ -123,8 +124,8 @@ function wasEntered(events: LeadEventRecord[]): boolean {
   return events.some((event) => event.type === 'created' && event.payload['via'] === CREATED_VIA_API)
 }
 
-function recordSent(db: Db, leadId: number, trigger: EmailTrigger, subject: string, to: string[]): void {
-  db.insert(leadEvents)
+async function recordSent(db: Executor, leadId: number, trigger: EmailTrigger, subject: string, to: string[]): Promise<void> {
+  await db.insert(leadEvents)
     .values({
       leadId,
       type: 'email_sent',
@@ -133,7 +134,6 @@ function recordSent(db: Db, leadId: number, trigger: EmailTrigger, subject: stri
       payload: JSON.stringify({ template: trigger, subject, to: to.join(', ') }),
       actor: 'system',
     })
-    .run()
 }
 
 /**
@@ -150,9 +150,9 @@ function recordSent(db: Db, leadId: number, trigger: EmailTrigger, subject: stri
  * establishes that a system-authored note is how a fact reaches the timeline
  * without changing it.
  */
-function recordGaveUp(db: Db, leadId: number, failure: SendFailure, attempts: number): void {
+async function recordGaveUp(db: Executor, leadId: number, failure: SendFailure, attempts: number): Promise<void> {
   const reason = failureDetail(failure.error) ?? 'no reason given'
-  db.insert(leadEvents)
+  await db.insert(leadEvents)
     .values({
       leadId,
       type: 'note_added',
@@ -168,7 +168,6 @@ function recordGaveUp(db: Db, leadId: number, failure: SendFailure, attempts: nu
       }),
       actor: 'system',
     })
-    .run()
 }
 
 interface SendPlan {
@@ -214,7 +213,7 @@ function plansFor(
       // A lead reachable only by phone gets no acknowledgment, which is not a
       // failure — intake accepts either contact method.
       to: deliverable([lead.email]),
-      replyTo: replyToFor(deps.db, lead.id, config),
+      replyTo: replyToFor(deps.tenant.db, lead.id, config),
     },
   ]
 }
@@ -270,9 +269,9 @@ async function sendOne(
  * — by the time this runs, so a refused row (a locked database during a backup,
  * say) must not decide whether the other email is attempted.
  */
-function record(leadId: number, write: () => void): void {
+async function record(leadId: number, write: () => Promise<void>): Promise<void> {
   try {
-    write()
+    await write()
   } catch (error: unknown) {
     console.error(`lead ${leadId}: could not record the email on the timeline`, error)
   }
@@ -297,7 +296,7 @@ interface SendFailure {
 async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<SendFailure[]> {
   const failures: SendFailure[] = []
   try {
-    const lead = getLead(deps.db, leadId)
+    const lead = getLead(deps.tenant.db, leadId)
     if (lead === undefined) return failures
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.
@@ -307,8 +306,8 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
     // what keeps an agent-filed lead from being emailed at the next boot.
     if (wasEntered(lead.events)) return failures
 
-    const funnel = readFunnelEmailSettings(deps.db, lead.funnelId)
-    const config = withFunnelOverrides(readEmailSettings(deps.db), funnel)
+    const funnel = readFunnelEmailSettings(deps.tenant.db, lead.funnelId)
+    const config = withFunnelOverrides(readEmailSettings(deps.tenant.db), funnel)
     if (!isEmailConfigured(config)) {
       // Not a failure to retry: nothing about waiting a minute changes it, and
       // the next boot's sweep picks the lead up once SMTP is filled in.
@@ -316,7 +315,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
       return failures
     }
 
-    const templates = readTemplates(deps.db, lead.funnelId)
+    const templates = await readTemplates(deps.tenant.db, lead.funnelId)
     const context = buildContext(lead, {
       businessName: config.businessName,
       fromName: config.fromName,
@@ -335,7 +334,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
         continue
       }
       if (outcome.status === 'sent') {
-        record(leadId, () => recordSent(deps.db, leadId, plan.trigger, outcome.subject, outcome.accepted))
+        await record(leadId, () => recordSent(deps.tenant.db, leadId, plan.trigger, outcome.subject, outcome.accepted))
       }
     }
   } catch (error: unknown) {
@@ -379,7 +378,7 @@ export async function sendNewLeadEmails(deps: EmailDeps, leadId: number, attempt
   if (attempt >= limit) {
     for (const failure of failures) {
       console.error(`lead ${leadId}: giving up on the ${failure.trigger} email after ${limit} attempts`)
-      record(leadId, () => recordGaveUp(deps.db, leadId, failure, limit))
+      await record(leadId, () => recordGaveUp(deps.tenant.db, leadId, failure, limit))
     }
     return
   }
@@ -407,8 +406,8 @@ export function createLeadEmailHook(deps: EmailDeps): LeadCreatedHook {
  * rule in SQL is one that can drift out of agreement with the first. For a lead
  * that needs nothing this costs two indexed reads.
  */
-export function leadsAwaitingEmail(db: Db, since: Date, limit = SWEEP_LIMIT): number[] {
-  return db
+export async function leadsAwaitingEmail(db: Executor, since: Date, limit = SWEEP_LIMIT): Promise<number[]> {
+  return (await db
     .select({ id: leads.id })
     .from(leads)
     .where(and(eq(leads.isSpam, false), gte(leads.createdAt, since)))
@@ -416,8 +415,7 @@ export function leadsAwaitingEmail(db: Db, since: Date, limit = SWEEP_LIMIT): nu
     // oldest are the ones about to fall out of the window and never be looked
     // at again; the newest are still inside it at the next boot.
     .orderBy(asc(leads.createdAt))
-    .limit(limit)
-    .all()
+    .limit(limit))
     .map((row) => row.id)
 }
 
@@ -432,7 +430,7 @@ export function leadsAwaitingEmail(db: Db, since: Date, limit = SWEEP_LIMIT): nu
 export async function sweepUnsentEmails(deps: EmailDeps, now = new Date()): Promise<number> {
   try {
     const since = new Date(now.getTime() - SWEEP_WINDOW_MS)
-    const pending = leadsAwaitingEmail(deps.db, since)
+    const pending = await leadsAwaitingEmail(deps.tenant.db, since)
     if (pending.length === SWEEP_LIMIT) {
       // Never silently: a truncated sweep looks exactly like a complete one.
       console.warn(`email sweep hit its ${SWEEP_LIMIT}-lead ceiling; older leads in the window were skipped`)

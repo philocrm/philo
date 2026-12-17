@@ -67,7 +67,7 @@ export function bootServer(config: Config): BootedServer {
   const createSender = createSmtpSender(smtpGreetingName(config.publicBaseUrl))
   // Roles live on the account unless an external IdP grants them by scope — ADR-0012.
   const access = accessPolicyOf(config.externalIdp)
-  const emailDeps: EmailDeps = { db, appUrl: config.appUrl, createSender, access }
+  const emailDeps: EmailDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access }
 
   // Also after openDatabase, for the data dir.
   const vapid = loadOrCreateVapidKeys(config.dataDir)
@@ -86,7 +86,7 @@ export function bootServer(config: Config): BootedServer {
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
   startReplyNotifications({ db, appUrl: config.appUrl, changes: changeFeed, live: liveFeed, push: pushDeps })
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
-  startMessageSender({ db, createSender, changes: changeFeed })
+  startMessageSender({ tenant: tenancy.resolve(), createSender, changes: changeFeed })
 
   const app = createApp({
     tenant: tenancy.resolve(),

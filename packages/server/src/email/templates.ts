@@ -1,5 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { emailTemplates, stages } from '../db/schema.ts'
 import { getLead, type LeadRecord } from '../leads/service.ts'
 import { buildContext, renderBodyResult, renderSubjectResult, type TemplateContext } from './render.ts'
@@ -108,13 +110,12 @@ export function isEmailTrigger(value: string): value is EmailTrigger {
   return (TEMPLATE_TRIGGERS as readonly string[]).includes(value) || stageIdOf(value) !== undefined
 }
 
-function stageInFunnel(db: Db, funnelId: number, stageId: number): boolean {
-  const [row] = db
+async function stageInFunnel(db: Executor, funnelId: number, stageId: number): Promise<boolean> {
+  const [row] = await db
     .select({ id: stages.id })
     .from(stages)
     .where(and(eq(stages.id, stageId), eq(stages.pipelineId, funnelId)))
     .limit(1)
-    .all()
   return row !== undefined
 }
 
@@ -142,13 +143,13 @@ const TEMPLATE_COLUMNS = {
  * One funnel's templates — ADR-0009. Ordered by id, which is seed order — so
  * the editor's two panels never swap places.
  */
-export function listEmailTemplates(db: Db, funnelId: number): EmailTemplateRecord[] {
-  return db
+export async function listEmailTemplates(ctx: PhiloTenantContext, funnelId: number): Promise<EmailTemplateRecord[]> {
+  const { db } = ctx
+  return (await db
     .select(TEMPLATE_COLUMNS)
     .from(emailTemplates)
     .where(eq(emailTemplates.pipelineId, funnelId))
-    .orderBy(asc(emailTemplates.id))
-    .all()
+    .orderBy(asc(emailTemplates.id)))
     .map(toRecord)
 }
 
@@ -156,17 +157,17 @@ function scoped(funnelId: number, trigger: EmailTrigger) {
   return and(eq(emailTemplates.pipelineId, funnelId), eq(emailTemplates.trigger, trigger))
 }
 
-export function getEmailTemplate(
-  db: Db,
+export async function getEmailTemplate(
+  ctx: PhiloTenantContext,
   funnelId: number,
   trigger: EmailTrigger,
-): EmailTemplateRecord | undefined {
-  const [row] = db
+): Promise<EmailTemplateRecord | undefined> {
+  const { db } = ctx
+  const [row] = await db
     .select(TEMPLATE_COLUMNS)
     .from(emailTemplates)
     .where(scoped(funnelId, trigger))
     .limit(1)
-    .all()
   return row === undefined ? undefined : toRecord(row)
 }
 
@@ -183,15 +184,15 @@ interface TemplateFields {
  * funnel that has no email yet, an empty one the edit must fill — ADR-0019.
  * Stage emails are made by saving one; none are seeded.
  */
-function editBase(
-  db: Db,
+async function editBase(
+  ctx: PhiloTenantContext,
   funnelId: number,
   trigger: EmailTrigger,
-): { fields: TemplateFields; stored: boolean } | undefined {
-  const stored = getEmailTemplate(db, funnelId, trigger)
+): Promise<{ fields: TemplateFields; stored: boolean } | undefined> {
+  const stored = await getEmailTemplate(ctx, funnelId, trigger)
   if (stored !== undefined) return { fields: fieldsOf(stored), stored: true }
   const stageId = stageIdOf(trigger)
-  if (stageId === undefined || !stageInFunnel(db, funnelId, stageId)) return undefined
+  if (stageId === undefined || !(await stageInFunnel(ctx.db, funnelId, stageId))) return undefined
   return { fields: { subject: '', body: '', textBody: null, enabled: true }, stored: false }
 }
 
@@ -309,14 +310,15 @@ function previewContext(
  * edit → preview a loop that costs no saves, and it is the same code the save
  * path runs to decide whether a template is valid at all.
  */
-export function previewEmailTemplate(
-  db: Db,
+export async function previewEmailTemplate(
+  ctx: PhiloTenantContext,
   appUrl: string,
   funnelId: number,
   trigger: EmailTrigger,
   input: Record<string, unknown>,
-): TemplateResult<TemplatePreview> {
-  const base = editBase(db, funnelId, trigger)
+): Promise<TemplateResult<TemplatePreview>> {
+  const { db } = ctx
+  const base = await editBase(ctx, funnelId, trigger)
   if (base === undefined) return fail('not_found')
 
   const draft = applyPatch(base.fields, input)
@@ -355,14 +357,15 @@ export function previewEmailTemplate(
  * swallowed it as "no email" (see service.ts). Rendering it here against the
  * sample is what turns that into a message someone can act on.
  */
-export function updateEmailTemplate(
-  db: Db,
+export async function updateEmailTemplate(
+  ctx: PhiloTenantContext,
   appUrl: string,
   funnelId: number,
   trigger: EmailTrigger,
   patch: Record<string, unknown>,
-): TemplateResult<EmailTemplateRecord> {
-  const base = editBase(db, funnelId, trigger)
+): Promise<TemplateResult<EmailTemplateRecord>> {
+  const { db } = ctx
+  const base = await editBase(ctx, funnelId, trigger)
   if (base === undefined) return fail('not_found')
 
   const next = applyPatch(base.fields, patch)
@@ -378,7 +381,7 @@ export function updateEmailTemplate(
   // question here is whether the template is well-formed, and one lead's data
   // must not be what decides whether a save is allowed.
   if ('subject' in patch || 'body' in patch || 'textBody' in patch) {
-    const rendered = previewEmailTemplate(db, appUrl, funnelId, trigger, {
+    const rendered = await previewEmailTemplate(ctx, appUrl, funnelId, trigger, {
       subject: next.value.subject,
       body: next.value.body,
       textBody: next.value.textBody,
@@ -387,12 +390,11 @@ export function updateEmailTemplate(
   }
 
   const [row] = base.stored
-    ? db.update(emailTemplates).set(next.value).where(scoped(funnelId, trigger)).returning(TEMPLATE_COLUMNS).all()
-    : db
+    ? await db.update(emailTemplates).set(next.value).where(scoped(funnelId, trigger)).returning(TEMPLATE_COLUMNS)
+    : await db
         .insert(emailTemplates)
         .values({ pipelineId: funnelId, trigger, ...next.value })
         .returning(TEMPLATE_COLUMNS)
-        .all()
   if (row === undefined) return fail('not_found')
   return { ok: true, value: toRecord(row) }
 }
@@ -401,9 +403,10 @@ export function updateEmailTemplate(
  * Removes a stage's email — ADR-0019. The two arrival emails are part of every
  * funnel and are switched off rather than deleted.
  */
-export function deleteEmailTemplate(db: Db, funnelId: number, trigger: EmailTrigger): TemplateResult<null> {
+export async function deleteEmailTemplate(ctx: PhiloTenantContext, funnelId: number, trigger: EmailTrigger): Promise<TemplateResult<null>> {
+  const { db } = ctx
   if (stageIdOf(trigger) === undefined) return fail('not_deletable')
-  const removed = db.delete(emailTemplates).where(scoped(funnelId, trigger)).returning({ id: emailTemplates.id }).all()
+  const removed = await db.delete(emailTemplates).where(scoped(funnelId, trigger)).returning({ id: emailTemplates.id })
   if (removed.length === 0) return fail('not_found')
   return { ok: true, value: null }
 }

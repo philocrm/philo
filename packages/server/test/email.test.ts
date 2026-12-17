@@ -85,7 +85,7 @@ function byTemplate(sent: OutgoingEmail[], subjectFragment: string): OutgoingEma
  */
 function onceDeps(testApp: TestApp, factory: EmailSenderFactory): EmailDeps {
   return {
-    db: testApp.db,
+    tenant: testApp.tenant,
     appUrl: PUBLIC_BASE_URL,
     createSender: factory,
     retry: { maxAttempts: 1, jitterRatio: 0 },
@@ -398,7 +398,7 @@ describe('retrying a failed send', () => {
   /** Deps whose retries queue on the fake schedule instead of a real timer. */
   function retryDeps(testApp: TestApp, factory: EmailSenderFactory, schedule: ScheduleRetry, attempts = 5) {
     return {
-      db: testApp.db,
+      tenant: testApp.tenant,
       appUrl: PUBLIC_BASE_URL,
       createSender: factory,
       retry: { maxAttempts: attempts, jitterRatio: 0 },

@@ -488,7 +488,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     return c.json({ lead: result.value }, 201)
   })
 
-  routes.get('/:id', (c) => {
+  routes.get('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const lead = getLead(deps.tenant.db, id)
@@ -544,7 +544,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (emailHash !== undefined && typeof emailHash !== 'string') return c.json({ error: 'invalid_request' }, 400)
     if (sendEmail === true && emailHash !== undefined && Number.isSafeInteger(body['stageId'])) {
       if (findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
-      const planned = planStageEmail(deps.tenant.db, deps.appUrl, id, body['stageId'] as number)
+      const planned = await planStageEmail(deps.tenant, deps.appUrl, id, body['stageId'] as number)
       if (!planned.ok || planned.plan.hash !== emailHash) return c.json({ error: 'stage_email_changed' }, 409)
     }
     const before = findLead(deps.tenant.db, id)
@@ -562,9 +562,9 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (sendEmail !== true) stageEmail = { status: 'not_sent', reason: 'not_requested' }
     else if (!moved) stageEmail = { status: 'not_sent', reason: 'unchanged' }
     else {
-      const planned = planStageEmail(deps.tenant.db, deps.appUrl, id, result.value.stageId)
+      const planned = await planStageEmail(deps.tenant, deps.appUrl, id, result.value.stageId)
       if (planned.ok) {
-        const queued = queueStageEmail(deps.tenant.db, id, planned.plan, actorOf(c))
+        const queued = await queueStageEmail(deps.tenant, id, planned.plan, actorOf(c))
         if (queued.status === 'draft') stageEmail = { status: 'draft', to: planned.plan.to }
         else {
           stageEmail = { status: 'sending', to: planned.plan.to }
@@ -576,10 +576,10 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   })
 
   /** The lead's thread, newest first — ADR-0019. */
-  routes.get('/:id/messages', (c) => {
+  routes.get('/:id/messages', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = listMessages(deps.tenant.db, id, { limit: c.req.query('limit'), before: c.req.query('before') })
+    const result = await listMessages(deps.tenant, id, { limit: c.req.query('limit'), before: c.req.query('before') })
     if (!result.ok) return c.json({ error: result.error }, MESSAGE_STATUS[result.error])
     return c.json(result.value)
   })
@@ -590,8 +590,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = composeMessage(
-      deps.tenant.db,
+    const result = await composeMessage(deps.tenant,
       id,
       { subject: body['subject'], body: body['body'], draft: body['draft'] },
       actorOf(c),
@@ -659,12 +658,12 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   })
 
   /** What moving into a stage would offer to send this lead, for the mover to read first. */
-  routes.get('/:id/stage-email/:stageId', (c) => {
+  routes.get('/:id/stage-email/:stageId', async (c) => {
     const id = parseId(c.req.param('id'))
     const stageId = parseId(c.req.param('stageId'))
     if (id === undefined || stageId === undefined) return c.json({ error: 'invalid_request' }, 400)
     if (findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
-    return c.json(previewStageEmail(deps.tenant.db, deps.appUrl, id, stageId))
+    return c.json(await previewStageEmail(deps.tenant, deps.appUrl, id, stageId))
   })
 
   routes.post('/:id/notes', async (c) => {
@@ -770,7 +769,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     })
   })
 
-  routes.delete('/:id/attachments/:attachmentId', (c) => {
+  routes.delete('/:id/attachments/:attachmentId', async (c) => {
     const id = parseId(c.req.param('id'))
     const attachmentId = parseId(c.req.param('attachmentId'))
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)

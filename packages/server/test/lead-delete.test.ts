@@ -241,7 +241,7 @@ describe('after a lead is deleted', () => {
     let attempts = 0
     const queued: (() => void)[] = []
     const deps: EmailDeps = {
-      db: testApp.db,
+      tenant: testApp.tenant,
       appUrl: TEST_APP_URL,
       createSender: () => () => {
         attempts += 1
@@ -268,7 +268,7 @@ describe('after a lead is deleted', () => {
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const sent: OutgoingEmail[] = []
     const deps: EmailDeps = {
-      db: testApp.db,
+      tenant: testApp.tenant,
       appUrl: TEST_APP_URL,
       createSender: () => async (email) => {
         if (sent.length === 0) await remove(testApp, authorization, id)

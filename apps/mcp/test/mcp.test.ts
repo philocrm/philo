@@ -678,7 +678,7 @@ describe('mcp lead tools', () => {
     // on the timeline the next restart would send both emails after all.
     const sender = recordingSender()
     const swept = await sweepUnsentEmails({
-      db: testApp.db,
+      tenant: testApp.tenant,
       appUrl: TEST_PUBLIC_BASE_URL,
       createSender: sender.factory,
       retry: { maxAttempts: 1, jitterRatio: 0 },
@@ -963,7 +963,7 @@ describe('mcp funnel tools', () => {
       await call('update_email_template', { funnelId: funnel.id, trigger: 'new_lead_ack', subject: 'Hi from {{funnel.name}}' })
       const preview = await call('preview_email_template', { funnelId: funnel.id, trigger: 'new_lead_ack' })
       expect((preview.data['preview'] as { subject: string }).subject).toBe('Hi from Owner-operators')
-      expect(getEmailTemplate(testApp.db, 1, 'new_lead_ack')?.subject).toBe('Thanks for getting in touch')
+      expect((await getEmailTemplate(testApp.tenant, 1, 'new_lead_ack'))?.subject).toBe('Thanks for getting in touch')
 
       const lead = await call('create_lead', { email: 'pat@example.com', funnelId: funnel.id })
       expect((lead.data['lead'] as { funnelId: number }).funnelId).toBe(funnel.id)
@@ -1060,14 +1060,14 @@ describe('mcp email template tools', () => {
       const rendered = preview.data['preview'] as { subject: string; leadId: number | null }
       expect(rendered.subject).toBe('Hello Sample Applicant')
       expect(rendered.leadId).toBeNull()
-      expect(getEmailTemplate(testApp.db, 1, 'new_lead_ack')?.subject).toBe('Thanks, {{lead.name}}')
+      expect((await getEmailTemplate(testApp.tenant, 1, 'new_lead_ack'))?.subject).toBe('Thanks, {{lead.name}}')
     })
   })
 
   it('refuses source that does not compile, and says what is wrong with it', async () => {
     const testApp = createTestApp()
     const { key } = agentKey(testApp)
-    const before = getEmailTemplate(testApp.db, 1, 'new_lead_notify')?.body
+    const before = (await getEmailTemplate(testApp.tenant, 1, 'new_lead_notify'))?.body
 
     await withMcpClient(testApp, key, async (call) => {
       const answer = await call('update_email_template', {
@@ -1080,7 +1080,7 @@ describe('mcp email template tools', () => {
       expect(typeof answer.data['detail']).toBe('string')
     })
 
-    expect(getEmailTemplate(testApp.db, 1, 'new_lead_notify')?.body).toBe(before)
+    expect((await getEmailTemplate(testApp.tenant, 1, 'new_lead_notify'))?.body).toBe(before)
   })
 
   it('previews against a real lead when one is named', async () => {

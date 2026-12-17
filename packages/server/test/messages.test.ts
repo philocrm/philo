@@ -115,7 +115,7 @@ describe('POST /api/v1/leads/:id/messages', () => {
     let [row] = testApp.db.select().from(leadMessages).all()
     expect(row).toMatchObject({ status: 'queued', attempts: 1, lastError: 'smtp refused the message' })
 
-    await sweepMessages({ db: testApp.db, createSender: sender.factory, retry: { maxAttempts: 2 } }, new Date(Date.now() + 3_600_000))
+    await sweepMessages({ tenant: testApp.tenant, createSender: sender.factory, retry: { maxAttempts: 2 } }, new Date(Date.now() + 3_600_000))
     ;[row] = testApp.db.select().from(leadMessages).all()
     expect(row).toMatchObject({ status: 'failed', attempts: 2 })
     const types = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all().map((e) => e.type)
@@ -129,7 +129,7 @@ describe('POST /api/v1/leads/:id/messages', () => {
     await settle()
     // A new process, with a mail server that works this time.
     const working = recordingSender()
-    await sweepMessages({ db: testApp.db, createSender: working.factory }, new Date(Date.now() + 3_600_000))
+    await sweepMessages({ tenant: testApp.tenant, createSender: working.factory }, new Date(Date.now() + 3_600_000))
     expect(working.sent).toHaveLength(1)
     expect(testApp.db.select().from(leadMessages).all()[0]?.status).toBe('sent')
   })

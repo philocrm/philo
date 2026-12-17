@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, isNull, lt, lte, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadEvents, leadMessages, leads } from '../db/schema.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { replyToFor } from '../inbound/tokens.ts'
@@ -91,7 +93,8 @@ export type MessageError =
   | 'invalid_request'
 
 export interface MessageDeps {
-  db: Db
+  /** The tenant this instance serves — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   createSender?: EmailSenderFactory | undefined
   retry?: RetryTuning | undefined
   /** Where a sent message is announced as `lead.message` — ADR-0019, #144. */
@@ -144,23 +147,23 @@ export function toRecord(row: Row): MessageRecord {
 }
 
 /** Newest first, `limit` at a time, older than `before` when given. */
-export function listMessages(
-  db: Db,
+export async function listMessages(
+  ctx: PhiloTenantContext,
   leadId: number,
   query: { limit?: unknown; before?: unknown },
-): Result<MessagePage, MessageError> {
+): Promise<Result<MessagePage, MessageError>> {
+  const { db } = ctx
   if (findLead(db, leadId) === undefined) return err('not_found')
   const limit = query.limit === undefined ? 50 : Number(query.limit)
   const before = query.before === undefined ? undefined : Number(query.before)
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_MESSAGE_PAGE) return err('invalid_query')
   if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) return err('invalid_query')
-  const rows = db
+  const rows = await db
     .select()
     .from(leadMessages)
     .where(and(eq(leadMessages.leadId, leadId), before === undefined ? undefined : lt(leadMessages.id, before)))
     .orderBy(desc(leadMessages.id))
     .limit(limit + 1)
-    .all()
   const page = rows.slice(0, limit)
   return ok({ messages: page.map(toRecord), nextBefore: rows.length > limit ? page[page.length - 1]!.id : null })
 }
@@ -350,10 +353,10 @@ export function approvalForLead(db: Db, leadId: number): FunnelApproval {
  * `sendMessage` — or, for a draft, saved with `message_drafted` on the
  * timeline until a person approves it.
  */
-export function queueMessage(db: Db, input: QueueInput): MessageRecord {
+export async function queueMessage(ctx: PhiloTenantContext, input: QueueInput): Promise<MessageRecord> {
   const draft = input.draft === true
-  return db.transaction((tx) => {
-    const [row] = tx
+  return transaction(ctx, async (tx) => {
+    const [row] = await tx
       .insert(leadMessages)
       .values({
         leadId: input.leadId,
@@ -370,16 +373,14 @@ export function queueMessage(db: Db, input: QueueInput): MessageRecord {
         actor: input.actor,
       })
       .returning()
-      .all()
     if (draft) {
-      tx.insert(leadEvents)
+      await tx.insert(leadEvents)
         .values({
           leadId: input.leadId,
           type: 'message_drafted',
           payload: JSON.stringify({ messageId: row!.id, direction: 'out', kind: input.kind }),
           actor: input.actor,
         })
-        .run()
     }
     return toRecord(row!)
   })
@@ -405,12 +406,13 @@ function cleanContent(input: { subject?: unknown; body?: unknown }): Result<{ su
  * A person or agent writing to a lead. Saved as a draft when asked (`draft`)
  * or when the lead's funnel holds this actor's mail for approval.
  */
-export function composeMessage(
-  db: Db,
+export async function composeMessage(
+  ctx: PhiloTenantContext,
   leadId: number,
   input: { subject?: unknown; body?: unknown; draft?: unknown },
   actor: string,
-): Result<MessageRecord, MessageError> {
+): Promise<Result<MessageRecord, MessageError>> {
+  const { db } = ctx
   const lead = findLead(db, leadId)
   if (lead === undefined) return err('not_found')
   const content = cleanContent(input)
@@ -424,7 +426,7 @@ export function composeMessage(
 
   const approval = readFunnelEmailSettings(db, lead.funnelId)?.approval ?? 'off'
   return ok(
-    queueMessage(db, {
+    await queueMessage(ctx, {
       leadId,
       kind: 'composed',
       from: config.fromAddress,
@@ -438,22 +440,22 @@ export function composeMessage(
   )
 }
 
-function findDraft(db: Db, id: number): Row | undefined {
-  return db
+async function findDraft(db: Executor, id: number): Promise<Row | undefined> {
+  return (await db
     .select()
     .from(leadMessages)
     .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))
-    .limit(1)
-    .all()[0]
+    .limit(1))[0]
 }
 
 /** Any user edits a draft — ADR-0019. A new body is plain text, a stage email's included. */
-export function updateDraft(
-  db: Db,
+export async function updateDraft(
+  ctx: PhiloTenantContext,
   id: number,
   input: { subject?: unknown; body?: unknown },
-): Result<MessageRecord, MessageError> {
-  const row = findDraft(db, id)
+): Promise<Result<MessageRecord, MessageError>> {
+  const { db } = ctx
+  const row = await findDraft(db, id)
   if (row === undefined) return err('message_not_found')
   const content = cleanContent({ subject: input.subject ?? row.subject, body: input.body ?? row.bodyText })
   if (!content.ok) return content
@@ -472,12 +474,12 @@ export function updateDraft(
 }
 
 /** Gone for good, by any user. A draft that was never sent leaves no trace but its drafted event. */
-export function discardDraft(db: Db, id: number): boolean {
+export async function discardDraft(ctx: PhiloTenantContext, id: number): Promise<boolean> {
+  const { db } = ctx
   return (
-    db
+    (await db
       .delete(leadMessages)
-      .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))
-      .run().changes > 0
+      .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))).changes > 0
   )
 }
 
@@ -493,10 +495,11 @@ export function discardDraft(db: Db, id: number): boolean {
  * matched, so an edit landing at any point after the person loaded it is
  * `draft_changed` and nothing goes.
  */
-export function approveDraft(db: Db, id: number, actor: string, draftHash: unknown): Result<MessageRecord, MessageError> {
+export async function approveDraft(ctx: PhiloTenantContext, id: number, actor: string, draftHash: unknown): Promise<Result<MessageRecord, MessageError>> {
+  const { db } = ctx
   if (!actor.startsWith('user:')) return err('approval_needs_person')
   if (typeof draftHash !== 'string') return err('invalid_request')
-  const row = findDraft(db, id)
+  const row = await findDraft(db, id)
   if (row === undefined) return err('message_not_found')
   if (row.leadId === null) return err('message_not_found')
   if (draftHashOf(row.subject, row.bodyText) !== draftHash) return err('draft_changed')
@@ -505,7 +508,7 @@ export function approveDraft(db: Db, id: number, actor: string, draftHash: unkno
   if (lead.isSpam) return err('spam')
   if (!isEmailConfigured(funnelMailConfig(db, lead.funnelId))) return err('not_configured')
   const now = new Date()
-  const [updated] = db
+  const [updated] = await db
     .update(leadMessages)
     .set({ status: 'queued', nextAttemptAt: now, approvedBy: actor, approvedAt: now })
     .where(
@@ -518,22 +521,21 @@ export function approveDraft(db: Db, id: number, actor: string, draftHash: unkno
       ),
     )
     .returning()
-    .all()
   if (updated !== undefined) return ok(toRecord(updated))
-  return findDraft(db, id) === undefined ? err('message_not_found') : err('draft_changed')
+  return (await findDraft(db, id)) === undefined ? err('message_not_found') : err('draft_changed')
 }
 
 /** Every draft waiting for approval, across funnels, oldest first — ADR-0019. */
-export function listDrafts(db: Db, query: { limit?: unknown }): Result<MessagePage, MessageError> {
+export async function listDrafts(ctx: PhiloTenantContext, query: { limit?: unknown }): Promise<Result<MessagePage, MessageError>> {
+  const { db } = ctx
   const limit = query.limit === undefined ? 50 : Number(query.limit)
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_MESSAGE_PAGE) return err('invalid_query')
-  const rows = db
+  const rows = await db
     .select()
     .from(leadMessages)
     .where(eq(leadMessages.status, 'draft'))
     .orderBy(asc(leadMessages.id))
     .limit(limit)
-    .all()
   return ok({ messages: rows.map(toRecord), nextBefore: null })
 }
 
@@ -551,14 +553,13 @@ function errorText(error: unknown): string {
  * Sent: the row says so, the timeline says so as whoever wrote it, and
  * `last_contact_at` moves forward — a person reached the lead (ADR-0019).
  */
-function recordSent(db: Db, row: Row, sentAt: Date): void {
-  db.transaction((tx) => {
-    tx.update(leadMessages)
+async function recordSent(ctx: PhiloTenantContext, row: Row, sentAt: Date): Promise<void> {
+  await transaction(ctx, async (tx) => {
+    await tx.update(leadMessages)
       .set({ status: 'sent', sentAt, attempts: row.attempts + 1, nextAttemptAt: null, lastError: null })
       .where(eq(leadMessages.id, row.id))
-      .run()
     if (row.leadId === null) return
-    tx.insert(leadEvents)
+    await tx.insert(leadEvents)
       .values({
         leadId: row.leadId,
         type: 'message_sent',
@@ -566,40 +567,35 @@ function recordSent(db: Db, row: Row, sentAt: Date): void {
         actor: row.actor,
         createdAt: sentAt,
       })
-      .run()
-    tx.update(leads)
+    await tx.update(leads)
       .set({ lastContactAt: sentAt })
       .where(and(eq(leads.id, row.leadId), or(isNull(leads.lastContactAt), lt(leads.lastContactAt, sentAt))))
-      .run()
   })
 }
 
 /** Not this time: try again later, or give up and say so on the timeline. */
-function recordFailure(deps: MessageDeps, row: Row, error: unknown, now: Date): void {
+async function recordFailure(deps: MessageDeps, row: Row, error: unknown, now: Date): Promise<void> {
   const attempts = row.attempts + 1
   const lastError = errorText(error)
   if (attempts < maxAttempts(deps.retry)) {
-    deps.db
+    await deps.tenant.db
       .update(leadMessages)
       .set({ attempts, lastError, nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempts, deps.retry)) })
       .where(eq(leadMessages.id, row.id))
-      .run()
     return
   }
-  deps.db.transaction((tx) => {
-    tx.update(leadMessages)
+  await transaction(deps.tenant, async (tx) => {
+    await tx.update(leadMessages)
       .set({ status: 'failed', attempts, lastError, nextAttemptAt: null })
       .where(eq(leadMessages.id, row.id))
-      .run()
     if (row.leadId === null) return
-    tx.insert(leadEvents)
+    await tx.insert(leadEvents)
       .values({
         leadId: row.leadId,
         type: 'message_failed',
         payload: JSON.stringify({ messageId: row.id, direction: 'out', kind: row.kind, attempts }),
         actor: 'system',
       })
-      .run()
   })
 }
 
@@ -612,14 +608,14 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
   if (inFlight.has(id)) return
   inFlight.add(id)
   try {
-    const [row] = deps.db.select().from(leadMessages).where(eq(leadMessages.id, id)).limit(1).all()
+    const [row] = await deps.tenant.db.select().from(leadMessages).where(eq(leadMessages.id, id)).limit(1)
     if (row === undefined || row.status !== 'queued' || row.leadId === null) return
     // A sweep may have picked this up just before another attempt pushed it back.
     if (row.nextAttemptAt === null || row.nextAttemptAt.getTime() > now.getTime()) return
-    const lead = findLead(deps.db, row.leadId)
+    const lead = findLead(deps.tenant.db, row.leadId)
     if (lead === undefined) return
     try {
-      const config = funnelMailConfig(deps.db, lead.funnelId)
+      const config = funnelMailConfig(deps.tenant.db, lead.funnelId)
       if (!isEmailConfigured(config)) throw new Error('email is not set up')
       const send = (deps.createSender ?? smtpSender)(config)
       const { accepted } = await send({
@@ -627,15 +623,15 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
         subject: row.subject,
         html: row.bodyHtml ?? htmlOfText(row.bodyText),
         text: row.bodyText,
-        replyTo: replyToFor(deps.db, row.leadId, config),
+        replyTo: replyToFor(deps.tenant.db, row.leadId, config),
         messageId: row.messageId,
       })
       if (accepted.length === 0) throw new Error('the server refused the recipient')
-      recordSent(deps.db, row, new Date())
-      deps.changes?.publishMessages(deps.db, row.leadId, [row.id])
+      await recordSent(deps.tenant, row, new Date())
+      deps.changes?.publishMessages(deps.tenant.db, row.leadId, [row.id])
     } catch (error: unknown) {
       console.error(`message ${id}: send failed`, error)
-      recordFailure(deps, row, error, now)
+      await recordFailure(deps, row, error, now)
     }
   } catch (error: unknown) {
     console.error(`message ${id}: could not be sent or recorded`, error)
@@ -647,13 +643,12 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
 /** Every queued message that is due, oldest first. Never throws. */
 export async function sweepMessages(deps: MessageDeps, now = new Date()): Promise<number> {
   try {
-    const due = deps.db
+    const due = await deps.tenant.db
       .select({ id: leadMessages.id })
       .from(leadMessages)
       .where(and(eq(leadMessages.status, 'queued'), lte(leadMessages.nextAttemptAt, now)))
       .orderBy(asc(leadMessages.id))
       .limit(200)
-      .all()
     for (const { id } of due) await sendMessage(deps, id, now)
     return due.length
   } catch (error: unknown) {

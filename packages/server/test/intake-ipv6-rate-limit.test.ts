@@ -62,7 +62,7 @@ function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed)
 } {
   const sender = recordingSender()
   const emailDeps: EmailDeps = {
-    db: testApp.db,
+    tenant: testApp.tenant,
     appUrl: TEST_APP_URL,
     createSender: sender.factory,
     retry: { maxAttempts: 1, jitterRatio: 0 },
