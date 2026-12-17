@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { sendContext, testConnection, type ConversionTuning } from './dispatch.ts'
@@ -49,8 +49,8 @@ function fail(c: Context, error: ConversionError) {
  * (Google's refresh tokens, ADR-0021). Best effort, after the answer.
  */
 function revokeDropped(
-  before: ReturnType<typeof storedSecret>,
-  after: ReturnType<typeof storedSecret>,
+  before: Awaited<ReturnType<typeof storedSecret>>,
+  after: Awaited<ReturnType<typeof storedSecret>>,
   tuning: ConversionTuning | undefined,
 ): void {
   if (before === null || before.provider.revoke === undefined) return
@@ -68,12 +68,12 @@ function revokeDropped(
  */
 export function registerConversionRoutes(
   routes: Hono<AuthEnv>,
-  deps: { db: Db; publicBaseUrl: string; conversionTuning?: ConversionTuning | undefined },
+  deps: { tenant: PhiloTenantContext; publicBaseUrl: string; conversionTuning?: ConversionTuning | undefined },
 ): void {
-  routes.get('/:id/conversions', (c) => {
+  routes.get('/:id/conversions', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     if (funnelId === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = listConnections(deps.db, funnelId)
+    const result = await listConnections(deps.tenant, funnelId)
     return result.ok ? c.json({ connections: result.value }) : fail(c, result.error)
   })
 
@@ -81,7 +81,7 @@ export function registerConversionRoutes(
     const funnelId = parseId(c.req.param('id'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = createConnection(deps.db, funnelId, body, actorOf(c))
+    const result = await createConnection(deps.tenant, funnelId, body, actorOf(c))
     return result.ok ? c.json({ connection: result.value }, 201) : fail(c, result.error)
   })
 
@@ -90,20 +90,20 @@ export function registerConversionRoutes(
     const id = parseId(c.req.param('connectionId'))
     const body = await readJsonBody(c)
     if (funnelId === undefined || id === undefined || body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const before = storedSecret(deps.db, funnelId, id)
-    const result = updateConnection(deps.db, funnelId, id, body)
+    const before = await storedSecret(deps.tenant, funnelId, id)
+    const result = await updateConnection(deps.tenant, funnelId, id, body)
     if (!result.ok) return fail(c, result.error)
-    revokeDropped(before, storedSecret(deps.db, funnelId, id), deps.conversionTuning)
+    revokeDropped(before, await storedSecret(deps.tenant, funnelId, id), deps.conversionTuning)
     return c.json({ connection: result.value })
   })
 
   /** Answers with the connections that remain. */
-  routes.delete('/:id/conversions/:connectionId', (c) => {
+  routes.delete('/:id/conversions/:connectionId', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     const id = parseId(c.req.param('connectionId'))
     if (funnelId === undefined || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const before = storedSecret(deps.db, funnelId, id)
-    const result = deleteConnection(deps.db, funnelId, id)
+    const before = await storedSecret(deps.tenant, funnelId, id)
+    const result = await deleteConnection(deps.tenant, funnelId, id)
     if (!result.ok) return fail(c, result.error)
     revokeDropped(before, null, deps.conversionTuning)
     return c.json({ connections: result.value })
@@ -114,9 +114,9 @@ export function registerConversionRoutes(
     const funnelId = parseId(c.req.param('id'))
     const id = parseId(c.req.param('connectionId'))
     if (funnelId === undefined || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const target = findTarget(deps.db, funnelId, id)
+    const target = await findTarget(deps.tenant, funnelId, id)
     if (!target.ok) return fail(c, target.error)
-    const outcome = await testConnection(deps.db, target.value, deps.conversionTuning)
+    const outcome = await testConnection(deps.tenant, target.value, deps.conversionTuning)
     return c.json({ outcome: { at: new Date().toISOString(), status: outcome.status, ok: outcome.ok, error: outcome.error } })
   })
 
@@ -125,11 +125,11 @@ export function registerConversionRoutes(
    * OAuth client — ADR-0021. The PWA sends the browser there; Google sends it
    * back to the callback, outside the API (google-signin.ts).
    */
-  routes.post('/:id/conversions/:connectionId/google/authorize', (c) => {
+  routes.post('/:id/conversions/:connectionId/google/authorize', async (c) => {
     const funnelId = parseId(c.req.param('id'))
     const id = parseId(c.req.param('connectionId'))
     if (funnelId === undefined || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = startGoogleSignIn(deps.db, funnelId, id, deps.publicBaseUrl)
+    const result = await startGoogleSignIn(deps.tenant, funnelId, id, deps.publicBaseUrl)
     return result.ok ? c.json(result.value) : fail(c, result.error)
   })
 }
@@ -141,7 +141,7 @@ export function registerConversionRoutes(
  * tracking screen carrying a result code, never a token.
  */
 export function createGoogleCallbackRoutes(deps: {
-  db: Db
+  tenant: PhiloTenantContext
   publicBaseUrl: string
   appUrl: string
   conversionTuning?: ConversionTuning | undefined
@@ -149,7 +149,7 @@ export function createGoogleCallbackRoutes(deps: {
   const routes = new Hono()
   routes.get('/callback', async (c) => {
     const { result } = await finishGoogleSignIn(
-      deps.db,
+      deps.tenant,
       { state: c.req.query('state'), code: c.req.query('code'), error: c.req.query('error') },
       deps.publicBaseUrl,
       sendContext(deps.conversionTuning ?? {}),
@@ -178,26 +178,26 @@ const SUPPRESSION_STATUS: Record<SuppressionError, ContentfulStatusCode> = {
  * open to every user (POST is on USER_API_ROUTES), since an entry only narrows
  * what leaves. Listing and removing are left to admins.
  */
-export function createSuppressionRoutes(deps: { db: Db }): Hono<AuthEnv> {
+export function createSuppressionRoutes(deps: { tenant: PhiloTenantContext }): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
 
-  routes.get('/', (c) => c.json({ suppressions: listSuppressions(deps.db) }))
+  routes.get('/', async (c) => c.json({ suppressions: await listSuppressions(deps.tenant) }))
 
   /** Answers the entries that now cover what was given. */
   routes.post('/', async (c) => {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = addSuppressions(deps.db, body, actorOf(c))
+    const result = await addSuppressions(deps.tenant, body, actorOf(c))
     return result.ok
       ? c.json({ suppressions: result.value }, 201)
       : c.json({ error: result.error }, SUPPRESSION_STATUS[result.error])
   })
 
   /** Answers with the entries that remain. */
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = deleteSuppression(deps.db, id)
+    const result = await deleteSuppression(deps.tenant, id)
     return result.ok
       ? c.json({ suppressions: result.value })
       : c.json({ error: result.error }, SUPPRESSION_STATUS[result.error])

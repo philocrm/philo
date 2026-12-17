@@ -8,6 +8,8 @@
 import { randomBytes } from 'node:crypto'
 import { and, asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { conversionConnections, pipelines, settings, stages } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
 import { googleProvider } from './google.ts'
@@ -210,7 +212,7 @@ function toRecord(db: Db, row: Row): ConversionConnectionRecord {
 }
 
 /** Ready to send: the adapter accepts the settings and credentials, and some stage is reported. */
-function toTarget(db: Db, row: Row): ConversionTarget | undefined {
+async function toTarget(db: Executor, row: Row): Promise<ConversionTarget | undefined> {
   const provider = PROVIDERS[row.provider]
   if (provider === undefined || row.secret === null) return undefined
   const config = provider.parseConfig(parseJson<Record<string, unknown>>(row.config, {}, isObject))
@@ -219,7 +221,7 @@ function toTarget(db: Db, row: Row): ConversionTarget | undefined {
   if (provider.canSend !== undefined && !provider.canSend(config.value, secret.value)) return undefined
   // Only stages still in the funnel: a deleted stage's entry is inert, not an error.
   const funnelStages = new Set(
-    db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, row.pipelineId)).all().map((stage) => stage.id),
+    (await db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, row.pipelineId))).map((stage) => stage.id),
   )
   const stageEvents = new Map(
     storedStageEvents(row)
@@ -242,28 +244,27 @@ function toTarget(db: Db, row: Row): ConversionTarget | undefined {
   }
 }
 
-function funnelExists(db: Db, funnelId: number): boolean {
-  return db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1).all().length > 0
+async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
+  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
-function findRow(db: Db, funnelId: number, id: number): Row | undefined {
-  const [row] = db
+async function findRow(db: Executor, funnelId: number, id: number): Promise<Row | undefined> {
+  const [row] = await db
     .select()
     .from(conversionConnections)
     .where(and(eq(conversionConnections.id, id), eq(conversionConnections.pipelineId, funnelId)))
     .limit(1)
-    .all()
   return row
 }
 
-export function listConnections(db: Db, funnelId: number): Result<ConversionConnectionRecord[], ConversionError> {
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
-  const rows = db
+export async function listConnections(ctx: PhiloTenantContext, funnelId: number): Promise<Result<ConversionConnectionRecord[], ConversionError>> {
+  const { db } = ctx
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
+  const rows = await db
     .select()
     .from(conversionConnections)
     .where(eq(conversionConnections.pipelineId, funnelId))
     .orderBy(asc(conversionConnections.id))
-    .all()
   return ok(rows.map((row) => toRecord(db, row)))
 }
 
@@ -289,19 +290,18 @@ function intakeKey(raw: unknown): string | undefined {
   return key.length > MAX_INTAKE_KEY_LENGTH ? undefined : key
 }
 
-function parseStageEvents(
-  db: Db,
+async function parseStageEvents(
+  db: Executor,
   funnelId: number,
   provider: ConversionProvider,
   raw: unknown,
-): StageEvent[] | undefined {
+): Promise<StageEvent[] | undefined> {
   if (!Array.isArray(raw)) return undefined
   const funnelStages = new Map(
-    db
+    (await db
       .select({ id: stages.id, name: stages.name })
       .from(stages)
-      .where(eq(stages.pipelineId, funnelId))
-      .all()
+      .where(eq(stages.pipelineId, funnelId)))
       .map((stage) => [stage.id, stage.name]),
   )
   const seen = new Set<number>()
@@ -353,14 +353,14 @@ interface Draft {
  * Applies `input` over `base`. A key left out keeps its value. Credentials are
  * cleared when the account they belong to changes, unless new ones come with it.
  */
-function applyInput(
-  db: Db,
+async function applyInput(
+  db: Executor,
   funnelId: number,
   provider: ConversionProvider,
   base: Draft,
   input: ConnectionInput,
   creating: boolean,
-): Result<Draft, ConversionError> {
+): Promise<Result<Draft, ConversionError>> {
   const next: Draft = { ...base }
 
   if (input.config !== undefined || creating) {
@@ -386,7 +386,7 @@ function applyInput(
   }
 
   if (input.stageEvents !== undefined) {
-    const parsed = parseStageEvents(db, funnelId, provider, input.stageEvents)
+    const parsed = await parseStageEvents(db, funnelId, provider, input.stageEvents)
     if (parsed === undefined) return err('invalid_stage_events')
     next.stageEvents = parsed
   }
@@ -444,13 +444,14 @@ function toValues(draft: Draft) {
   }
 }
 
-export function createConnection(
-  db: Db,
+export async function createConnection(
+  ctx: PhiloTenantContext,
   funnelId: number,
   input: ConnectionInput,
   actor: string,
-): Result<ConversionConnectionRecord, ConversionError> {
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
+): Promise<Result<ConversionConnectionRecord, ConversionError>> {
+  const { db } = ctx
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
   if (typeof input.provider !== 'string' || PROVIDERS[input.provider] === undefined) return err('invalid_provider')
   const providerId = input.provider
   const provider = PROVIDERS[providerId]!
@@ -465,25 +466,23 @@ export function createConnection(
     consentKey: '',
     phoneCountryCode: '',
   }
-  const draft = applyInput(db, funnelId, provider, base, input, true)
+  const draft = await applyInput(db, funnelId, provider, base, input, true)
   if (!draft.ok) return draft
-  if (findByProvider(db, funnelId, providerId) !== undefined) return err('provider_exists')
-  const [row] = db
+  if (await findByProvider(db, funnelId, providerId) !== undefined) return err('provider_exists')
+  const [row] = await db
     .insert(conversionConnections)
     .values({ pipelineId: funnelId, provider: providerId, actor, ...toValues(draft.value) })
     .returning()
-    .all()
   if (row === undefined) throw new Error('conversion connection insert returned no row')
   return ok(toRecord(db, row))
 }
 
-function findByProvider(db: Db, funnelId: number, provider: string): Row | undefined {
-  const [row] = db
+async function findByProvider(db: Executor, funnelId: number, provider: string): Promise<Row | undefined> {
+  const [row] = await db
     .select()
     .from(conversionConnections)
     .where(and(eq(conversionConnections.pipelineId, funnelId), eq(conversionConnections.provider, provider)))
     .limit(1)
-    .all()
   return row
 }
 
@@ -502,42 +501,43 @@ function draftOf(row: Row): Draft {
 }
 
 /** Patch semantics. The provider is fixed: another platform is another connection. */
-export function updateConnection(
-  db: Db,
+export async function updateConnection(
+  ctx: PhiloTenantContext,
   funnelId: number,
   id: number,
   input: ConnectionInput,
-): Result<ConversionConnectionRecord, ConversionError> {
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
-  const row = findRow(db, funnelId, id)
+): Promise<Result<ConversionConnectionRecord, ConversionError>> {
+  const { db } = ctx
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
+  const row = await findRow(db, funnelId, id)
   if (row === undefined) return err('connection_not_found')
   const provider = PROVIDERS[row.provider]
   if (provider === undefined) return err('invalid_provider')
   if (input.provider !== undefined && input.provider !== row.provider) return err('invalid_provider')
-  const draft = applyInput(db, funnelId, provider, draftOf(row), input, false)
+  const draft = await applyInput(db, funnelId, provider, draftOf(row), input, false)
   if (!draft.ok) return draft
-  const [updated] = db
+  const [updated] = await db
     .update(conversionConnections)
     .set(toValues(draft.value))
     .where(eq(conversionConnections.id, id))
     .returning()
-    .all()
   return updated === undefined ? err('connection_not_found') : ok(toRecord(db, updated))
 }
 
-export function deleteConnection(db: Db, funnelId: number, id: number): Result<ConversionConnectionRecord[], ConversionError> {
-  if (!funnelExists(db, funnelId)) return err('funnel_not_found')
-  const deleted = db
+export async function deleteConnection(ctx: PhiloTenantContext, funnelId: number, id: number): Promise<Result<ConversionConnectionRecord[], ConversionError>> {
+  const { db } = ctx
+  if (!(await funnelExists(db, funnelId))) return err('funnel_not_found')
+  const deleted = await db
     .delete(conversionConnections)
     .where(and(eq(conversionConnections.id, id), eq(conversionConnections.pipelineId, funnelId)))
-    .run()
   if (deleted.changes === 0) return err('connection_not_found')
-  return listConnections(db, funnelId)
+  return listConnections(ctx, funnelId)
 }
 
 /** For Test: ready or not, as long as it has what a request needs. */
-export function findTarget(db: Db, funnelId: number, id: number): Result<ConversionTarget, ConversionError> {
-  const row = findRow(db, funnelId, id)
+export async function findTarget(ctx: PhiloTenantContext, funnelId: number, id: number): Promise<Result<ConversionTarget, ConversionError>> {
+  const { db } = ctx
+  const row = await findRow(db, funnelId, id)
   if (row === undefined) return err('connection_not_found')
   const provider = PROVIDERS[row.provider]
   if (provider === undefined) return err('invalid_provider')
@@ -545,7 +545,7 @@ export function findTarget(db: Db, funnelId: number, id: number): Result<Convers
   const secret = provider.parseSecret(parseJson<unknown>(row.secret, null, isObject))
   if (!config.ok || !secret.ok) return err('incomplete')
   return ok({
-    ...(toTarget(db, row) ?? {
+    ...((await toTarget(db, row)) ?? {
       id: row.id,
       funnelId: row.pipelineId,
       provider,
@@ -562,28 +562,30 @@ export function findTarget(db: Db, funnelId: number, id: number): Result<Convers
 }
 
 /** The funnel's enabled connections that can send. */
-export function enabledTargets(db: Db, funnelId: number): ConversionTarget[] {
-  return db
+export async function enabledTargets(db: Executor, funnelId: number): Promise<ConversionTarget[]> {
+  const rows = await db
     .select()
     .from(conversionConnections)
     .where(and(eq(conversionConnections.pipelineId, funnelId), eq(conversionConnections.enabled, true)))
     .orderBy(asc(conversionConnections.id))
-    .all()
-    .map((row) => toTarget(db, row))
-    .filter((target): target is ConversionTarget => target !== undefined)
+  const targets: ConversionTarget[] = []
+  for (const row of rows) {
+    const target = await toTarget(db, row)
+    if (target !== undefined) targets.push(target)
+  }
+  return targets
 }
 
 /** The connection as it now stands, if it is still enabled and able to send. */
-export function currentTarget(db: Db, id: number): ConversionTarget | undefined {
-  const [row] = db.select().from(conversionConnections).where(eq(conversionConnections.id, id)).limit(1).all()
-  return row !== undefined && row.enabled ? toTarget(db, row) : undefined
+export async function currentTarget(db: Executor, id: number): Promise<ConversionTarget | undefined> {
+  const [row] = await db.select().from(conversionConnections).where(eq(conversionConnections.id, id)).limit(1)
+  return row !== undefined && row.enabled ? await toTarget(db, row) : undefined
 }
 
-export function recordOutcome(db: Db, id: number, status: number | null, error: string | null): void {
-  db.update(conversionConnections)
+export async function recordOutcome(db: Executor, id: number, status: number | null, error: string | null): Promise<void> {
+  await db.update(conversionConnections)
     .set({ lastAttemptAt: new Date(), lastStatus: status, lastError: error?.slice(0, MAX_ERROR_LENGTH) ?? null })
     .where(eq(conversionConnections.id, id))
-    .run()
 }
 
 const SALT_KEY = 'conversions.external_id_salt'
@@ -593,11 +595,11 @@ const SALT_KEY = 'conversions.external_id_salt'
  * platform an external id that ties one lead's conversions together without
  * exposing Philo's numbering, and that survives a change of the instance's URL.
  */
-export function externalIdSalt(db: Db): string {
-  const [row] = db.select({ value: settings.value }).from(settings).where(eq(settings.key, SALT_KEY)).limit(1).all()
+export async function externalIdSalt(db: Executor): Promise<string> {
+  const [row] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, SALT_KEY)).limit(1)
   if (row !== undefined) return row.value
-  db.insert(settings).values({ key: SALT_KEY, value: randomBytes(32).toString('hex') }).onConflictDoNothing().run()
-  const [stored] = db.select({ value: settings.value }).from(settings).where(eq(settings.key, SALT_KEY)).limit(1).all()
+  await db.insert(settings).values({ key: SALT_KEY, value: randomBytes(32).toString('hex') }).onConflictDoNothing()
+  const [stored] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, SALT_KEY)).limit(1)
   return stored!.value
 }
 
@@ -605,18 +607,19 @@ export function externalIdSalt(db: Db): string {
  * Writes credentials worked out by Philo itself — a Google sign-in's refresh
  * token (ADR-0021) — onto the connection, without touching anything else.
  */
-export function storeSecret(db: Db, funnelId: number, id: number, secret: Record<string, unknown>): boolean {
-  const result = db
+export async function storeSecret(ctx: PhiloTenantContext, funnelId: number, id: number, secret: Record<string, unknown>): Promise<boolean> {
+  const { db } = ctx
+  const result = await db
     .update(conversionConnections)
     .set({ secret: JSON.stringify(secret) })
     .where(and(eq(conversionConnections.id, id), eq(conversionConnections.pipelineId, funnelId)))
-    .run()
   return result.changes > 0
 }
 
 /** The stored credentials as written, null when there are none or no such connection. */
-export function storedSecret(db: Db, funnelId: number, id: number): { provider: ConversionProvider; secret: unknown } | null {
-  const row = findRow(db, funnelId, id)
+export async function storedSecret(ctx: PhiloTenantContext, funnelId: number, id: number): Promise<{ provider: ConversionProvider; secret: unknown } | null> {
+  const { db } = ctx
+  const row = await findRow(db, funnelId, id)
   const provider = row === undefined ? undefined : PROVIDERS[row.provider]
   if (row === undefined || provider === undefined || row.secret === null) return null
   return { provider, secret: parseJson<unknown>(row.secret, null, isObject) }

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { asc, eq, isNull, or } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { webhooks } from '../db/schema.ts'
 import { CHANGE_TYPES, type ChangeEvent, type ChangeType } from '../events/feed.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
@@ -173,16 +174,18 @@ function toTarget(row: Row): WebhookTarget {
   return { id: row.id, url: row.url, secret: row.secret, authHeader: header }
 }
 
-export function listWebhooks(db: Db): WebhookRecord[] {
-  return db.select().from(webhooks).orderBy(asc(webhooks.id)).all().map(toRecord)
+export async function listWebhooks(ctx: PhiloTenantContext): Promise<WebhookRecord[]> {
+  const { db } = ctx
+  return (await db.select().from(webhooks).orderBy(asc(webhooks.id))).map(toRecord)
 }
 
 /** The secret is answered here and never again. */
-export function createWebhook(
-  db: Db,
+export async function createWebhook(
+  ctx: PhiloTenantContext,
   input: NewWebhook,
   actor: string,
-): Result<{ webhook: WebhookRecord; secret: string }, WebhookError> {
+): Promise<Result<{ webhook: WebhookRecord; secret: string }, WebhookError>> {
+  const { db } = ctx
   const url = webhookUrl(input.url)
   if (url === undefined) return err('invalid_url')
   const events = eventTypes(input.events)
@@ -198,10 +201,10 @@ export function createWebhook(
     funnelId = resolved
   }
 
-  if (db.select({ id: webhooks.id }).from(webhooks).all().length >= MAX_WEBHOOKS) return err('too_many_webhooks')
+  if ((await db.select({ id: webhooks.id }).from(webhooks)).length >= MAX_WEBHOOKS) return err('too_many_webhooks')
 
   const secret = `whsec_${randomBytes(24).toString('hex')}`
-  const [row] = db
+  const [row] = await db
     .insert(webhooks)
     .values({
       url,
@@ -213,43 +216,43 @@ export function createWebhook(
       actor,
     })
     .returning()
-    .all()
   if (row === undefined) throw new Error('webhook insert returned no row')
   return ok({ webhook: toRecord(row), secret })
 }
 
 /** Sets or, with null, removes the header. Nothing else about a registration changes. */
-export function updateWebhook(db: Db, id: number, patch: WebhookPatch): Result<WebhookRecord, WebhookError> {
+export async function updateWebhook(ctx: PhiloTenantContext, id: number, patch: WebhookPatch): Promise<Result<WebhookRecord, WebhookError>> {
+  const { db } = ctx
   if (!('authHeader' in patch)) return err('invalid_auth_header')
   const header = authHeader(patch.authHeader)
   if (header === undefined) return err('invalid_auth_header')
-  const [row] = db
+  const [row] = await db
     .update(webhooks)
     .set({ authHeaderName: header?.name ?? null, authHeaderValue: header?.value ?? null })
     .where(eq(webhooks.id, id))
     .returning()
-    .all()
   return row === undefined ? err('not_found') : ok(toRecord(row))
 }
 
-export function deleteWebhook(db: Db, id: number): boolean {
-  return db.delete(webhooks).where(eq(webhooks.id, id)).run().changes > 0
+export async function deleteWebhook(ctx: PhiloTenantContext, id: number): Promise<boolean> {
+  const { db } = ctx
+  return (await db.delete(webhooks).where(eq(webhooks.id, id))).changes > 0
 }
 
-export function findWebhookTarget(db: Db, id: number): WebhookTarget | undefined {
-  const [row] = db.select().from(webhooks).where(eq(webhooks.id, id)).limit(1).all()
+export async function findWebhookTarget(ctx: PhiloTenantContext, id: number): Promise<WebhookTarget | undefined> {
+  const { db } = ctx
+  const [row] = await db.select().from(webhooks).where(eq(webhooks.id, id)).limit(1)
   return row && toTarget(row)
 }
 
 /** Registrations that want this event: its funnel (or the one a lead left), or every funnel. */
-export function webhooksFor(db: Db, event: ChangeEvent): WebhookTarget[] {
+export async function webhooksFor(db: Executor, event: ChangeEvent): Promise<WebhookTarget[]> {
   const funnels = [event.funnelId, event.data.from?.funnelId].filter((id): id is number => id !== undefined)
-  return db
+  return (await db
     .select()
     .from(webhooks)
     .where(or(isNull(webhooks.pipelineId), ...funnels.map((id) => eq(webhooks.pipelineId, id))))
-    .orderBy(asc(webhooks.id))
-    .all()
+    .orderBy(asc(webhooks.id)))
     .filter((row) => {
       const types = parseEvents(row.events)
       return types.length === 0 || types.includes(event.type)
@@ -257,9 +260,8 @@ export function webhooksFor(db: Db, event: ChangeEvent): WebhookTarget[] {
     .map(toTarget)
 }
 
-export function recordDelivery(db: Db, id: number, status: number | null, error: string | null): void {
-  db.update(webhooks)
+export async function recordDelivery(db: Executor, id: number, status: number | null, error: string | null): Promise<void> {
+  await db.update(webhooks)
     .set({ lastAttemptAt: new Date(), lastStatus: status, lastError: error?.slice(0, MAX_ERROR_LENGTH) ?? null })
     .where(eq(webhooks.id, id))
-    .run()
 }

@@ -8,7 +8,8 @@
  */
 
 import { eq } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads } from '../db/schema.ts'
 import type { ChangeEvent, ChangeFeed } from '../events/feed.ts'
 import type { LeadRecord } from '../leads/service.ts'
@@ -59,17 +60,17 @@ export function sendContext(tuning: ConversionTuning): SendContext {
  * (from the named intake keys and the captured click ids), the email, the
  * phone and the consent answer, and nothing else about the lead.
  */
-export function buildConversion(
-  db: Db,
+export async function buildConversion(
+  db: Executor,
   target: ConversionTarget,
   lead: LeadRecord,
   eventName: string,
   change: { occurredAt: string },
   salt: string,
-): Conversion | undefined {
+): Promise<Conversion | undefined> {
   const { provider } = target
   // The opt-out list beats everything, consent included — ADR-0023.
-  if (isSuppressed(db, lead.email, lead.phone, target.phoneCountryCode)) return undefined
+  if (await isSuppressed(db, lead.email, lead.phone, target.phoneCountryCode)) return undefined
   if (target.consentKey !== '' && !isConsent(lead.fields[target.consentKey])) return undefined
 
   const ids: Record<string, string> = {}
@@ -112,32 +113,40 @@ export function buildConversion(
 }
 
 /** The lead's contact details as they now stand, or undefined once it is erased. */
-function currentContact(db: Db, id: number): { email: string | null; phone: string | null } | undefined {
-  const [row] = db.select({ email: leads.email, phone: leads.phone }).from(leads).where(eq(leads.id, id)).limit(1).all()
+async function currentContact(db: Executor, id: number): Promise<{ email: string | null; phone: string | null } | undefined> {
+  const [row] = await db.select({ email: leads.email, phone: leads.phone }).from(leads).where(eq(leads.id, id)).limit(1)
   return row
 }
 
 /** Reports stage entries to every enabled connection of the lead's funnel. Returns the stop. */
-export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: ConversionTuning = {}): () => void {
+export function startConversionDelivery(
+  ctx: PhiloTenantContext,
+  feed: ChangeFeed,
+  tuning: ConversionTuning = {},
+): () => void {
+  const { db } = ctx
   const context = sendContext(tuning)
-  // Claims from before a restart belonged to a queue that is gone.
-  releaseUnsent(db)
+  // Claims from before a restart belonged to a queue that is gone; new claims wait for that.
+  const ready = releaseUnsent(db).catch((caught: unknown) => {
+    console.error('could not release unsent conversion claims', caught)
+  })
   const delays = tuning.retryDelaysMs ?? RETRY_DELAYS_MS
   const queues = new Map<number, Pending[]>()
   const timers = new Set<NodeJS.Timeout>()
 
-  function later(fn: () => void, ms: number) {
+  function later(fn: () => Promise<void>, ms: number) {
     const timer = setTimeout(() => {
       timers.delete(timer)
-      if (db.$client.open) fn()
+      if (!db.$client.open) return
+      fn().catch((caught: unknown) => console.error('conversion delivery failed', caught))
     }, ms)
     timer.unref()
     timers.add(timer)
   }
 
-  function release(connectionId: number, items: Pending[]) {
+  async function release(connectionId: number, items: Pending[]): Promise<void> {
     try {
-      for (const item of items) releaseSend(db, connectionId, item.leadId, item.conversion.eventName)
+      for (const item of items) await releaseSend(db, connectionId, item.leadId, item.conversion.eventName)
     } catch (caught: unknown) {
       console.error('could not release a conversion send', caught)
     }
@@ -147,38 +156,38 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
    * What may still go: the lead not erased, not put on the opt-out list since,
    * and young enough for the platform to take. The rest is released.
    */
-  function stillSendable(target: ConversionTarget, items: Pending[]): Pending[] {
+  async function stillSendable(target: ConversionTarget, items: Pending[]): Promise<Pending[]> {
     const oldest = Date.now() - target.provider.maxAgeMs
     const keep: Pending[] = []
     const drop: Pending[] = []
     for (const item of items) {
-      const contact = currentContact(db, item.leadId)
+      const contact = await currentContact(db, item.leadId)
       const ok =
         item.conversion.occurredAt.getTime() > oldest &&
         contact !== undefined &&
-        !isSuppressed(db, contact.email, contact.phone, target.phoneCountryCode)
+        !(await isSuppressed(db, contact.email, contact.phone, target.phoneCountryCode))
       ;(ok ? keep : drop).push(item)
     }
-    release(target.id, drop)
+    await release(target.id, drop)
     return keep
   }
 
-  function record(id: number, outcome: SendOutcome) {
+  async function record(id: number, outcome: SendOutcome): Promise<void> {
     try {
-      recordOutcome(db, id, outcome.status, outcome.error)
+      await recordOutcome(db, id, outcome.status, outcome.error)
     } catch (caught: unknown) {
       // A closed database at shutdown; the send itself already happened or not.
       console.error('could not record a conversion send', caught)
     }
   }
 
-  function send(connectionId: number, items: Pending[], retry: number) {
+  async function send(connectionId: number, items: Pending[], retry: number): Promise<void> {
     // Re-read on every attempt: turned off, deleted or emptied since means it does not go.
-    const target = currentTarget(db, connectionId)
+    const target = await currentTarget(db, connectionId)
     if (target === undefined) return release(connectionId, items)
-    const batch = stillSendable(target, items)
+    const batch = await stillSendable(target, items)
     if (batch.length === 0) return
-    void target.provider
+    const outcome = await target.provider
       .send(
         batch.map((item) => item.conversion),
         target.config,
@@ -189,30 +198,30 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
         const message = caught instanceof Error ? caught.message : String(caught)
         return { status: null, ok: false, permanent: false, error: message }
       })
-      .then((outcome) => {
-        record(connectionId, outcome)
-        if (outcome.ok) {
-          try {
-            for (const item of batch) markSent(db, connectionId, item.leadId, item.conversion.eventName)
-          } catch (caught: unknown) {
-            console.error('could not record a conversion send', caught)
-          }
-          return countSent(db, connectionId, batch.length)
-        }
-        const delay = delays[retry]
-        if (outcome.permanent || delay === undefined) return release(connectionId, batch)
-        later(() => send(connectionId, batch, retry + 1), delay)
-      })
+    await record(connectionId, outcome)
+    if (outcome.ok) {
+      try {
+        for (const item of batch) await markSent(db, connectionId, item.leadId, item.conversion.eventName)
+      } catch (caught: unknown) {
+        console.error('could not record a conversion send', caught)
+      }
+      return countSent(db, connectionId, batch.length)
+    }
+    const delay = delays[retry]
+    if (outcome.permanent || delay === undefined) return release(connectionId, batch)
+    later(() => send(connectionId, batch, retry + 1), delay)
   }
 
-  function flush(connectionId: number) {
+  async function flush(connectionId: number): Promise<void> {
     const items = queues.get(connectionId) ?? []
     queues.delete(connectionId)
-    const target = currentTarget(db, connectionId)
+    const target = await currentTarget(db, connectionId)
     if (target === undefined) return release(connectionId, items)
+    const sends: Promise<void>[] = []
     for (let start = 0; start < items.length; start += target.provider.maxBatch) {
-      send(connectionId, items.slice(start, start + target.provider.maxBatch), 0)
+      sends.push(send(connectionId, items.slice(start, start + target.provider.maxBatch), 0))
     }
+    await Promise.all(sends)
   }
 
   function enqueue(connectionId: number, item: Pending) {
@@ -222,7 +231,7 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
     later(() => flush(connectionId), tuning.batchWindowMs ?? BATCH_WINDOW_MS)
   }
 
-  function onChange(event: ChangeEvent) {
+  async function onChange(event: ChangeEvent): Promise<void> {
     if (event.type === 'lead.deleted') {
       // Erasure: nothing waiting about this lead goes. Retries check again, by id.
       const { leadId } = event.data
@@ -232,20 +241,23 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
     if (event.type !== 'lead.created' && event.type !== 'lead.stage_changed') return
     const { lead } = event.data
     if (lead === undefined || lead.isSpam) return
-    const targets = enabledTargets(db, lead.funnelId)
+    await ready
+    const targets = await enabledTargets(db, lead.funnelId)
     if (targets.length === 0) return
-    const salt = externalIdSalt(db)
+    const salt = await externalIdSalt(db)
     for (const target of targets) {
       const eventName = target.stageEvents.get(lead.stageId)
       if (eventName === undefined) continue
-      const conversion = buildConversion(db, target, lead, eventName, event, salt)
+      const conversion = await buildConversion(db, target, lead, eventName, event, salt)
       // Already sent, or on its way, for this connection and event: once is all — ADR-0023.
-      if (conversion === undefined || !claimSend(db, target.id, lead.id, eventName)) countSkipped(db, target.id)
+      if (conversion === undefined || !(await claimSend(db, target.id, lead.id, eventName))) countSkipped(db, target.id)
       else enqueue(target.id, { leadId: lead.id, conversion })
     }
   }
 
-  const unsubscribe = feed.listen(onChange)
+  const unsubscribe = feed.listen((event) => {
+    onChange(event).catch((caught: unknown) => console.error('could not queue a conversion', caught))
+  })
   return () => {
     unsubscribe()
     for (const timer of timers) clearTimeout(timer)
@@ -255,13 +267,13 @@ export function startConversionDelivery(db: Db, feed: ChangeFeed, tuning: Conver
 }
 
 /** The settings screen's Test: one call, no retries, answered with how it went. */
-export async function testConnection(db: Db, target: ConversionTarget, tuning: ConversionTuning = {}): Promise<SendOutcome> {
+export async function testConnection(ctx: PhiloTenantContext, target: ConversionTarget, tuning: ConversionTuning = {}): Promise<SendOutcome> {
   const outcome = await target.provider
     .test(target.config, target.secret, sendContext(tuning), [...target.stageEvents.values()])
     .catch((caught: unknown): SendOutcome => {
       const message = caught instanceof Error ? caught.message : String(caught)
       return { status: null, ok: false, permanent: false, error: message }
     })
-  recordOutcome(db, target.id, outcome.status, outcome.error)
+  await recordOutcome(ctx.db, target.id, outcome.status, outcome.error)
   return outcome
 }

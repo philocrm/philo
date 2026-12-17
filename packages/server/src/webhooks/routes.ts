@@ -1,7 +1,6 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
 import { readJsonBody } from '../json-body.ts'
 import { sendTestDelivery, type DeliveryTuning } from './deliver.ts'
 import {
@@ -12,9 +11,10 @@ import {
   updateWebhook,
   type WebhookError,
 } from './service.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 export interface WebhookRoutesDeps {
-  db: Db
+  tenant: PhiloTenantContext
   deliveryTuning?: DeliveryTuning | undefined
 }
 
@@ -41,13 +41,13 @@ function parseId(raw: string | undefined): number | undefined {
 export function createWebhookRoutes(deps: WebhookRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
 
-  routes.get('/', (c) => c.json({ webhooks: listWebhooks(deps.db) }))
+  routes.get('/', async (c) => c.json({ webhooks: await listWebhooks(deps.tenant) }))
 
   /** The one answer that carries the signing secret. */
   routes.post('/', async (c) => {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = createWebhook(deps.db, body, actorOf(c))
+    const result = await createWebhook(deps.tenant, body, actorOf(c))
     return result.ok ? c.json(result.value, 201) : fail(c, result.error)
   })
 
@@ -57,23 +57,23 @@ export function createWebhookRoutes(deps: WebhookRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = updateWebhook(deps.db, id, body)
+    const result = await updateWebhook(deps.tenant, id, body)
     return result.ok ? c.json({ webhook: result.value }) : fail(c, result.error)
   })
 
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    return deleteWebhook(deps.db, id) ? c.body(null, 204) : fail(c, 'not_found')
+    return (await deleteWebhook(deps.tenant, id)) ? c.body(null, 204) : fail(c, 'not_found')
   })
 
   /** Sends a `ping` now and answers with how the receiver took it — a failed one is still a 200. */
   routes.post('/:id/test', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const target = findWebhookTarget(deps.db, id)
+    const target = await findWebhookTarget(deps.tenant, id)
     if (target === undefined) return fail(c, 'not_found')
-    return c.json({ delivery: await sendTestDelivery(deps.db, target, deps.deliveryTuning) })
+    return c.json({ delivery: await sendTestDelivery(deps.tenant, target, deps.deliveryTuning) })
   })
 
   return routes

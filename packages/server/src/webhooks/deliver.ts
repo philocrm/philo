@@ -3,7 +3,7 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { request as httpRequest, type RequestOptions } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeEvent, ChangeFeed } from '../events/feed.ts'
 import { findLead } from '../leads/service.ts'
 import { VERSION } from '../version.ts'
@@ -102,7 +102,7 @@ interface Payload {
 }
 
 /** One attempt. Never throws: the outcome is recorded on the registration and returned. */
-async function attempt(db: Db, target: WebhookTarget, payload: Payload, tuning: DeliveryTuning): Promise<WebhookDelivery> {
+async function attempt(ctx: PhiloTenantContext, target: WebhookTarget, payload: Payload, tuning: DeliveryTuning): Promise<WebhookDelivery> {
   const timestamp = String(Math.floor(Date.now() / 1000))
   let status: number | null = null
   let error: string | null = null
@@ -126,7 +126,7 @@ async function attempt(db: Db, target: WebhookTarget, payload: Payload, tuning: 
     error = caught instanceof Error ? caught.message : String(caught)
   }
   try {
-    recordDelivery(db, target.id, status, error)
+    await recordDelivery(ctx.db, target.id, status, error)
   } catch (caught: unknown) {
     // A closed database at shutdown; the delivery itself already happened or not.
     console.error('could not record a webhook delivery', caught)
@@ -139,8 +139,9 @@ async function attempt(db: Db, target: WebhookTarget, payload: Payload, tuning: 
  * wants it, and with the lead as it now stands. A lead deleted or quarantined
  * since is not sent again — its erasure must not be undone by a retry.
  */
-function refreshed(db: Db, event: ChangeEvent, targetId: number): ChangeEvent | undefined {
-  if (!webhooksFor(db, event).some((target) => target.id === targetId)) return undefined
+async function refreshed(ctx: PhiloTenantContext, event: ChangeEvent, targetId: number): Promise<ChangeEvent | undefined> {
+  const { db } = ctx
+  if (!(await webhooksFor(db, event)).some((target) => target.id === targetId)) return undefined
   const { lead } = event.data
   if (lead === undefined) {
     // `lead.message` names its lead by id only; the same rule holds for it.
@@ -153,31 +154,49 @@ function refreshed(db: Db, event: ChangeEvent, targetId: number): ChangeEvent | 
   return { ...event, data: { ...event.data, lead: current } }
 }
 
-function deliver(db: Db, target: WebhookTarget, event: ChangeEvent, tuning: DeliveryTuning, retry = 0): void {
+function deliver(ctx: PhiloTenantContext, target: WebhookTarget, event: ChangeEvent, tuning: DeliveryTuning, retry = 0): void {
   const payload = { id: event.id, type: event.type, body: JSON.stringify(event) }
-  void attempt(db, target, payload, tuning).then((outcome) => {
+  void attempt(ctx, target, payload, tuning).then((outcome) => {
     const delays = tuning.retryDelaysMs ?? RETRY_DELAYS_MS
     const delay = delays[retry]
     if (outcome.ok || delay === undefined) return
     setTimeout(() => {
-      if (!db.$client.open) return
-      const current = findWebhookTarget(db, target.id)
-      const again = current && refreshed(db, event, target.id)
-      if (current && again) deliver(db, current, again, tuning, retry + 1)
+      if (!ctx.db.$client.open) return
+      void retryDelivery(ctx, target.id, event, tuning, retry + 1).catch((caught: unknown) => {
+        // A closed database at shutdown; the retry is dropped.
+        console.error('could not retry a webhook delivery', caught)
+      })
     }, delay).unref()
   })
 }
 
+async function retryDelivery(
+  ctx: PhiloTenantContext,
+  targetId: number,
+  event: ChangeEvent,
+  tuning: DeliveryTuning,
+  retry: number,
+): Promise<void> {
+  const current = await findWebhookTarget(ctx, targetId)
+  const again = current && (await refreshed(ctx, event, targetId))
+  if (current && again) deliver(ctx, current, again, tuning, retry)
+}
+
 /** Posts each change to every registration that wants it. Returns the stop. */
-export function startWebhookDelivery(db: Db, feed: ChangeFeed, tuning: DeliveryTuning = {}): () => void {
+export function startWebhookDelivery(ctx: PhiloTenantContext, feed: ChangeFeed, tuning: DeliveryTuning = {}): () => void {
   return feed.listen((event: ChangeEvent) => {
-    for (const target of webhooksFor(db, event)) deliver(db, target, event, tuning)
+    void webhooksFor(ctx.db, event).then(
+      (targets) => {
+        for (const target of targets) deliver(ctx, target, event, tuning)
+      },
+      (caught: unknown) => console.error('could not find webhooks for a change', caught),
+    )
   })
 }
 
 /** The settings screen's Test button: one `ping`, no retries, answered with how it went. */
-export function sendTestDelivery(db: Db, target: WebhookTarget, tuning: DeliveryTuning = {}): Promise<WebhookDelivery> {
+export function sendTestDelivery(ctx: PhiloTenantContext, target: WebhookTarget, tuning: DeliveryTuning = {}): Promise<WebhookDelivery> {
   const id = randomUUID()
   const body = JSON.stringify({ id, type: 'ping', occurredAt: new Date().toISOString(), data: {} })
-  return attempt(db, target, { id, type: 'ping', body }, tuning)
+  return attempt(ctx, target, { id, type: 'ping', body }, tuning)
 }

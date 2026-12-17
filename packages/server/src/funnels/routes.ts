@@ -1,7 +1,6 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { registerChecklistRoutes } from '../checklist/routes.ts'
@@ -25,8 +24,6 @@ import {
 export interface FunnelRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** For the sub-routes not yet on the tenant context — ADR-0028. */
-  db: Db
   /** Where intake is served, so each form can be listed with the URL a website posts to. */
   publicBaseUrl: string
   /** Told when a funnel is renamed, created or deleted — ADR-0010. */

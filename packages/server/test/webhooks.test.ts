@@ -61,7 +61,7 @@ const resolveHost = async (host: string) => (host === 'metadata.example.com' ? [
 async function harness(retryDelaysMs: number[] = [1, 1]): Promise<Harness> {
   const feed = new ChangeFeed()
   const testApp = createTestApp({ changeFeed: feed, webhookTuning: { resolve: resolveHost } })
-  startWebhookDelivery(testApp.db, feed, { resolve: resolveHost, retryDelaysMs })
+  startWebhookDelivery(testApp.tenant, feed, { resolve: resolveHost, retryDelaysMs })
   const authorization = await setupAdmin(testApp)
   const api = (path: string, init: RequestInit = {}) =>
     testApp.app.request(`/api/v1${path}`, {

@@ -5,7 +5,8 @@
  */
 
 import { and, desc, eq, isNull } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { conversionConnections, conversionSends, conversionSuppressions, leads } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
 import { gmailRule, normalizeEmail, normalizePhone, sha256Hex } from './hashing.ts'
@@ -13,9 +14,9 @@ import { gmailRule, normalizeEmail, normalizePhone, sha256Hex } from './hashing.
 // --- Send once ---------------------------------------------------------------
 
 /** Claims the send. False when this connection already sent, or is sending, this event for the lead. */
-export function claimSend(db: Db, connectionId: number, leadId: number, eventName: string): boolean {
+export async function claimSend(db: Executor, connectionId: number, leadId: number, eventName: string): Promise<boolean> {
   return (
-    db.insert(conversionSends).values({ connectionId, leadId, eventName }).onConflictDoNothing().run().changes > 0
+    (await db.insert(conversionSends).values({ connectionId, leadId, eventName }).onConflictDoNothing()).changes > 0
   )
 }
 
@@ -27,20 +28,19 @@ function sendKey(connectionId: number, leadId: number, eventName: string) {
   )
 }
 
-export function markSent(db: Db, connectionId: number, leadId: number, eventName: string): void {
-  db.update(conversionSends).set({ sentAt: new Date() }).where(sendKey(connectionId, leadId, eventName)).run()
+export async function markSent(db: Executor, connectionId: number, leadId: number, eventName: string): Promise<void> {
+  await db.update(conversionSends).set({ sentAt: new Date() }).where(sendKey(connectionId, leadId, eventName))
 }
 
 /** Gives back a claim that never went, so a later entry can try again. */
-export function releaseSend(db: Db, connectionId: number, leadId: number, eventName: string): void {
-  db.delete(conversionSends)
+export async function releaseSend(db: Executor, connectionId: number, leadId: number, eventName: string): Promise<void> {
+  await db.delete(conversionSends)
     .where(and(sendKey(connectionId, leadId, eventName), isNull(conversionSends.sentAt)))
-    .run()
 }
 
 /** At boot: claims whose in-memory queue is gone. */
-export function releaseUnsent(db: Db): void {
-  db.delete(conversionSends).where(isNull(conversionSends.sentAt)).run()
+export async function releaseUnsent(db: Executor): Promise<void> {
+  await db.delete(conversionSends).where(isNull(conversionSends.sentAt))
 }
 
 // --- The opt-out list ----------------------------------------------------------
@@ -78,42 +78,40 @@ export function phoneSuppressionHash(raw: string | null, countryCode: string): s
   return digits === undefined ? undefined : sha256Hex(digits)
 }
 
-function hashListed(db: Db, kind: SuppressionKind, hash: string): boolean {
+async function hashListed(db: Executor, kind: SuppressionKind, hash: string): Promise<boolean> {
   return (
-    db
+    (await db
       .select({ id: conversionSuppressions.id })
       .from(conversionSuppressions)
       .where(and(eq(conversionSuppressions.kind, kind), eq(conversionSuppressions.hash, hash)))
-      .limit(1)
-      .all().length > 0
+      .limit(1)).length > 0
   )
 }
 
 /** Whether a lead with this email and phone must not be sent, read with a connection's country code. */
-export function isSuppressed(db: Db, email: string | null, phone: string | null, countryCode: string): boolean {
+export async function isSuppressed(db: Executor, email: string | null, phone: string | null, countryCode: string): Promise<boolean> {
   const emailHash = emailSuppressionHash(email)
-  if (emailHash !== undefined && hashListed(db, 'email', emailHash)) return true
+  if (emailHash !== undefined && await hashListed(db, 'email', emailHash)) return true
   const phoneHash = phoneSuppressionHash(phone, countryCode)
-  return phoneHash !== undefined && hashListed(db, 'phone', phoneHash)
+  return phoneHash !== undefined && await hashListed(db, 'phone', phoneHash)
 }
 
 /** The country codes the instance's connections fill in, for a number written without one. */
-function instanceCountryCodes(db: Db): string[] {
-  const codes = db
+async function instanceCountryCodes(db: Executor): Promise<string[]> {
+  const codes = (await db
     .selectDistinct({ code: conversionConnections.phoneCountryCode })
-    .from(conversionConnections)
-    .all()
+    .from(conversionConnections))
     .map((row) => row.code)
   return codes.filter((code) => code !== '')
 }
 
-function phoneHashes(db: Db, raw: string, countryCode: string | undefined): string[] {
+async function phoneHashes(db: Executor, raw: string, countryCode: string | undefined): Promise<string[]> {
   const international = /^\s*(\+|00)/.test(raw)
   if (international) {
     const hash = phoneSuppressionHash(raw, '')
     return hash === undefined ? [] : [hash]
   }
-  const codes = countryCode !== undefined ? [countryCode] : instanceCountryCodes(db)
+  const codes = countryCode !== undefined ? [countryCode] : await instanceCountryCodes(db)
   return [...new Set(codes.map((code) => phoneSuppressionHash(raw, code)).filter((hash) => hash !== undefined))]
 }
 
@@ -134,15 +132,16 @@ function toRecord(row: typeof conversionSuppressions.$inferSelect): SuppressionR
   }
 }
 
-function insertHashes(db: Db, kind: SuppressionKind, hashes: string[], actor: string): void {
-  for (const hash of hashes) db.insert(conversionSuppressions).values({ kind, hash, actor }).onConflictDoNothing().run()
+async function insertHashes(db: Executor, kind: SuppressionKind, hashes: string[], actor: string): Promise<void> {
+  for (const hash of hashes) await db.insert(conversionSuppressions).values({ kind, hash, actor }).onConflictDoNothing()
 }
 
 /**
  * Adds an email, a phone, or a lead's email and phone to the list. Answers the
  * entries that now cover them, old and new. Adding twice is not an error.
  */
-export function addSuppressions(db: Db, input: SuppressionInput, actor: string): Result<SuppressionRecord[], SuppressionError> {
+export async function addSuppressions(ctx: PhiloTenantContext, input: SuppressionInput, actor: string): Promise<Result<SuppressionRecord[], SuppressionError>> {
+  const { db } = ctx
   let countryCode: string | undefined
   if (input.countryCode !== undefined && input.countryCode !== null && input.countryCode !== '') {
     if (typeof input.countryCode !== 'string') return err('invalid_phone_country_code')
@@ -157,17 +156,16 @@ export function addSuppressions(db: Db, input: SuppressionInput, actor: string):
   if (input.leadId !== undefined) {
     if (input.email !== undefined || input.phone !== undefined) return err('invalid_request')
     if (typeof input.leadId !== 'number' || !Number.isSafeInteger(input.leadId)) return err('invalid_request')
-    const [lead] = db
+    const [lead] = await db
       .select({ email: leads.email, phone: leads.phone })
       .from(leads)
       .where(eq(leads.id, input.leadId))
       .limit(1)
-      .all()
     if (lead === undefined) return err('lead_not_found')
     const emailHash = emailSuppressionHash(lead.email)
     if (emailHash !== undefined) emails.push(emailHash)
     // A number the lead wrote without a prefix, and no code to read it with, is left out; the email still counts.
-    if (lead.phone !== null) phones.push(...phoneHashes(db, lead.phone, countryCode))
+    if (lead.phone !== null) phones.push(...(await phoneHashes(db, lead.phone, countryCode)))
   } else {
     if (input.email === undefined && input.phone === undefined) return err('invalid_request')
     if (input.email !== undefined) {
@@ -179,35 +177,36 @@ export function addSuppressions(db: Db, input: SuppressionInput, actor: string):
     if (input.phone !== undefined) {
       if (typeof input.phone !== 'string' || input.phone.trim() === '') return err('invalid_phone')
       const international = /^\s*(\+|00)/.test(input.phone)
-      if (!international && countryCode === undefined && instanceCountryCodes(db).length === 0) {
+      if (!international && countryCode === undefined && (await instanceCountryCodes(db)).length === 0) {
         return err('phone_needs_country_code')
       }
-      const hashes = phoneHashes(db, input.phone, countryCode)
+      const hashes = await phoneHashes(db, input.phone, countryCode)
       if (hashes.length === 0) return err('invalid_phone')
       phones.push(...hashes)
     }
   }
 
   if (emails.length === 0 && phones.length === 0) return err('nothing_to_suppress')
-  db.transaction((tx) => {
-    insertHashes(tx as unknown as Db, 'email', emails, actor)
-    insertHashes(tx as unknown as Db, 'phone', phones, actor)
+  await transaction(ctx, async (tx) => {
+    await insertHashes(tx, 'email', emails, actor)
+    await insertHashes(tx, 'phone', phones, actor)
   })
   const wanted = new Set([...emails.map((hash) => `email:${hash}`), ...phones.map((hash) => `phone:${hash}`)])
-  return ok(listSuppressions(db).filter((entry) => wanted.has(`${entry.kind}:${entry.hash}`)))
+  return ok((await listSuppressions(ctx)).filter((entry) => wanted.has(`${entry.kind}:${entry.hash}`)))
 }
 
-export function listSuppressions(db: Db): SuppressionRecord[] {
-  return db
+export async function listSuppressions(ctx: PhiloTenantContext): Promise<SuppressionRecord[]> {
+  const { db } = ctx
+  return (await db
     .select()
     .from(conversionSuppressions)
-    .orderBy(desc(conversionSuppressions.id))
-    .all()
+    .orderBy(desc(conversionSuppressions.id)))
     .map(toRecord)
 }
 
-export function deleteSuppression(db: Db, id: number): Result<SuppressionRecord[], SuppressionError> {
-  const deleted = db.delete(conversionSuppressions).where(eq(conversionSuppressions.id, id)).run()
+export async function deleteSuppression(ctx: PhiloTenantContext, id: number): Promise<Result<SuppressionRecord[], SuppressionError>> {
+  const { db } = ctx
+  const deleted = await db.delete(conversionSuppressions).where(eq(conversionSuppressions.id, id))
   if (deleted.changes === 0) return err('suppression_not_found')
-  return ok(listSuppressions(db))
+  return ok(await listSuppressions(ctx))
 }

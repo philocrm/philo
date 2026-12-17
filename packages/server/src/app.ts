@@ -355,18 +355,17 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/funnels`,
     createFunnelRoutes({
       tenant: options.tenant,
-      db: options.tenant.db,
       publicBaseUrl: options.publicBaseUrl,
       changes,
       conversionTuning: options.conversionTuning,
     }),
   )
-  app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ db: options.tenant.db }))
+  app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/views`, createViewRoutes({ db: options.tenant.db }))
   app.route(`${API_PREFIX}/events`, createEventRoutes({ changes, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
-    createWebhookRoutes({ db: options.tenant.db, deliveryTuning: options.webhookTuning }),
+    createWebhookRoutes({ tenant: options.tenant, deliveryTuning: options.webhookTuning }),
   )
   app.route(
     `${API_PREFIX}/messages`,
@@ -446,7 +445,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     '/conversions/google',
     createGoogleCallbackRoutes({
-      db: options.tenant.db,
+      tenant: options.tenant,
       publicBaseUrl: options.publicBaseUrl,
       appUrl: options.appUrl,
       conversionTuning: options.conversionTuning,

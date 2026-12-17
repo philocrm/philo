@@ -281,7 +281,7 @@ async function main(): Promise<void> {
     await seedLeads(tenant, actor, sales, SALES_LEADS)
     must(await createFunnel(tenant, { name: 'Dispatcher hiring' }), 'adding a funnel')
 
-    must(createWebhook(db, { url: 'https://hooks.example.com/philo', events: [] }, actor), 'webhook')
+    must(await createWebhook(tenant, { url: 'https://hooks.example.com/philo', events: [] }, actor), 'webhook')
 
     console.log(`Seeded ${dataDir}`)
     console.log(`Sign in as ${ADMIN_EMAIL} with password ${ADMIN_PASSWORD}`)

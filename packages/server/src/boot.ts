@@ -77,9 +77,9 @@ export function bootServer(config: Config): BootedServer {
   startDigestRunner({ tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access, push: pushDeps })
   const liveFeed = new LiveFeed()
   const changeFeed = new ChangeFeed()
-  startWebhookDelivery(db, changeFeed)
+  startWebhookDelivery(tenancy.resolve(), changeFeed)
   // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
-  startConversionDelivery(db, changeFeed)
+  startConversionDelivery(tenancy.resolve(), changeFeed)
   // The one unattended writer — ADR-0014. Publishes its own moves.
   startRuleRunner(tenancy.resolve(), changeFeed)
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
