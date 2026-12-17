@@ -1,8 +1,10 @@
 import { count, eq, inArray, type SQL } from 'drizzle-orm'
 import { accountIdsWithAccess, lapsedAccountIds, type AccessPolicy } from '../auth/access.ts'
 import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
 import { pushSubscriptions } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { isRefusedHost } from './destination.ts'
 
 /**
@@ -112,44 +114,40 @@ export function validateSubscription(
  * after authorizing, and a password change in that gap deletes the account's
  * devices, so a row written after it would outlive the credential that asked.
  */
-export function saveSubscription(
-  db: Db,
+export async function saveSubscription(
+  ctx: PhiloTenantContext,
   userId: number,
   input: PushSubscriptionInput,
   held: (tx: Pick<Db, 'select'>) => boolean,
-): Result<void, 'too_many_subscriptions' | 'credential_revoked'> {
-  return db.transaction(
-    (tx) => {
-      if (!held(tx)) return err('credential_revoked')
-      const [existing] = tx
-        .select({ userId: pushSubscriptions.userId })
-        .from(pushSubscriptions)
-        .where(eq(pushSubscriptions.endpoint, input.endpoint))
-        .all()
-      if (existing === undefined && countRows(tx) >= MAX_SUBSCRIPTIONS) {
-        return err('too_many_subscriptions')
-      }
-      if (
-        existing?.userId !== userId &&
-        countRows(tx, eq(pushSubscriptions.userId, userId)) >= MAX_SUBSCRIPTIONS_PER_ACCOUNT
-      ) {
-        return err('too_many_subscriptions')
-      }
-      tx.insert(pushSubscriptions)
-        .values({ userId, ...input })
-        .onConflictDoUpdate({
-          target: pushSubscriptions.endpoint,
-          set: { userId, p256dh: input.p256dh, auth: input.auth },
-        })
-        .run()
-      return ok(undefined)
-    },
-    { behavior: 'immediate' },
-  )
+): Promise<Result<void, 'too_many_subscriptions' | 'credential_revoked'>> {
+  return transaction(ctx, async (tx) => {
+    if (!held(tx)) return err('credential_revoked')
+    const [existing] = await tx
+      .select({ userId: pushSubscriptions.userId })
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.endpoint, input.endpoint))
+    if (existing === undefined && (await countRows(tx)) >= MAX_SUBSCRIPTIONS) {
+      return err('too_many_subscriptions')
+    }
+    if (
+      existing?.userId !== userId &&
+      (await countRows(tx, eq(pushSubscriptions.userId, userId))) >= MAX_SUBSCRIPTIONS_PER_ACCOUNT
+    ) {
+      return err('too_many_subscriptions')
+    }
+    await tx
+      .insert(pushSubscriptions)
+      .values({ userId, ...input })
+      .onConflictDoUpdate({
+        target: pushSubscriptions.endpoint,
+        set: { userId, p256dh: input.p256dh, auth: input.auth },
+      })
+    return ok(undefined)
+  })
 }
 
-function countRows(db: Pick<Db, 'select'>, where?: SQL): number {
-  const [row] = db.select({ rows: count() }).from(pushSubscriptions).where(where).all()
+async function countRows(db: Executor, where?: SQL): Promise<number> {
+  const [row] = await db.select({ rows: count() }).from(pushSubscriptions).where(where)
   return row?.rows ?? 0
 }
 
@@ -159,16 +157,16 @@ function countRows(db: Pick<Db, 'select'>, where?: SQL): number {
  * presenting it is the claim, and a subscription whose row moved to another
  * account must still be removable by the browser it actually belongs to.
  */
-export function deleteSubscription(db: Db, endpoint: string): void {
-  db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).run()
+export async function deleteSubscription(db: Db, endpoint: string): Promise<void> {
+  await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint))
 }
 
 /**
  * Every stored browser, whoever it belongs to. Delivery uses
  * `deliverableSubscriptions` instead.
  */
-export function listSubscriptions(db: Db): StoredSubscription[] {
-  return db
+export async function listSubscriptions(db: Db): Promise<StoredSubscription[]> {
+  return await db
     .select({
       id: pushSubscriptions.id,
       endpoint: pushSubscriptions.endpoint,
@@ -176,12 +174,11 @@ export function listSubscriptions(db: Db): StoredSubscription[] {
       auth: pushSubscriptions.auth,
     })
     .from(pushSubscriptions)
-    .all()
 }
 
 /** Used when a regenerated VAPID pair leaves every stored row undeliverable. */
-export function deleteAllSubscriptions(db: Db): number {
-  return db.delete(pushSubscriptions).run().changes
+export async function deleteAllSubscriptions(db: Db): Promise<number> {
+  return (await db.delete(pushSubscriptions)).changes
 }
 
 /**
@@ -189,16 +186,16 @@ export function deleteAllSubscriptions(db: Db): number {
  * access — ADR-0012. Single-tenant: everyone who works leads and turned push
  * on wants the lead.
  */
-export function deliverableSubscriptions(
+export async function deliverableSubscriptions(
   db: Db,
   policy: AccessPolicy,
   now = new Date(),
   /** Only these accounts' devices, still among those with access. */
   only?: ReadonlySet<number>,
-): StoredSubscription[] {
+): Promise<StoredSubscription[]> {
   const allowed = accountIdsWithAccess(db, policy, now)
   if (only !== undefined) for (const id of allowed) if (!only.has(id)) allowed.delete(id)
-  return db
+  const rows = await db
     .select({
       id: pushSubscriptions.id,
       userId: pushSubscriptions.userId,
@@ -207,7 +204,7 @@ export function deliverableSubscriptions(
       auth: pushSubscriptions.auth,
     })
     .from(pushSubscriptions)
-    .all()
+  return rows
     .filter((row) => allowed.has(row.userId))
     .map(({ userId: _userId, ...subscription }) => subscription)
 }
@@ -219,8 +216,8 @@ export function deliverableSubscriptions(
  * keeps everything else, and its next sign-in can subscribe again. Nothing
  * happens when roles live on the account.
  */
-export function sweepLapsedSubscriptions(db: Db, policy: AccessPolicy, now = new Date()): number {
+export async function sweepLapsedSubscriptions(db: Db, policy: AccessPolicy, now = new Date()): Promise<number> {
   const lapsed = lapsedAccountIds(db, policy, now)
   if (lapsed.length === 0) return 0
-  return db.delete(pushSubscriptions).where(inArray(pushSubscriptions.userId, lapsed)).run().changes
+  return (await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.userId, lapsed))).changes
 }

@@ -70,9 +70,12 @@ export function bootServer(config: Config): BootedServer {
 
   // Also after openDatabase, for the data dir.
   const vapid = loadOrCreateVapidKeys(config.dataDir)
-  resetSubscriptionsForNewKeys(db, vapid)
+  // Queued ahead of any request: the server is not listening yet.
+  void resetSubscriptionsForNewKeys(tenancy.resolve(), vapid).catch((error: unknown) => {
+    console.error('push: could not drop subscriptions for the old VAPID keys', error)
+  })
 
-  const pushDeps = { db, appUrl: config.appUrl, vapidKeys: vapid.keys, access }
+  const pushDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, vapidKeys: vapid.keys, access }
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
   startDigestRunner({ tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access, push: pushDeps })
   const liveFeed = new LiveFeed()
@@ -83,7 +86,7 @@ export function bootServer(config: Config): BootedServer {
   // The one unattended writer — ADR-0014. Publishes its own moves.
   startRuleRunner(tenancy.resolve(), changeFeed)
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
-  startReplyNotifications({ db, appUrl: config.appUrl, changes: changeFeed, live: liveFeed, push: pushDeps })
+  startReplyNotifications({ tenant: tenancy.resolve(), appUrl: config.appUrl, changes: changeFeed, live: liveFeed, push: pushDeps })
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
   startMessageSender({ tenant: tenancy.resolve(), createSender, changes: changeFeed })
 
@@ -108,7 +111,7 @@ export function bootServer(config: Config): BootedServer {
     onLeadCreated: combineLeadCreatedHooks(
       createLeadEmailHook(emailDeps),
       createLeadPushHook(pushDeps),
-      createLiveLeadHook({ db, appUrl: config.appUrl, feed: liveFeed }),
+      createLiveLeadHook({ tenant: tenancy.resolve(), appUrl: config.appUrl, feed: liveFeed }),
     ),
   })
 

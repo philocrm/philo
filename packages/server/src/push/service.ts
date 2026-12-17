@@ -1,6 +1,8 @@
 import https from 'node:https'
 import webpush, { WebPushError, type RequestDetails } from 'web-push'
 import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { activeAdmins, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
 import { getLead, type LeadRecord } from '../leads/service.ts'
 import type { LeadCreatedHook } from '../notify.ts'
@@ -74,7 +76,8 @@ export interface DeclarativeNotification {
 export type SendPush = (subscription: StoredSubscription, payload: string) => Promise<unknown>
 
 export interface PushDeps {
-  db: Db
+  /** The tenant whose devices are reached — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /** Builds the URL a tap opens, as it does on the email path. */
   appUrl: string
   vapidKeys: VapidKeys
@@ -267,7 +270,8 @@ async function sendLeadPush(
   slots: SendSlots,
 ): Promise<void> {
   try {
-    const lead = getLead(deps.db, leadId)
+    const { db } = deps.tenant
+    const lead = getLead(db, leadId)
     if (lead === undefined) return
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.
@@ -276,8 +280,8 @@ async function sendLeadPush(
     const policy = deps.access ?? ROLES_ON_ACCOUNTS
     // The send path is where a lapsed device would be reached, so it is where
     // the lapse is swept.
-    sweepLapsedSubscriptions(deps.db, policy)
-    const subscriptions = deliverableSubscriptions(deps.db, policy)
+    await sweepLapsedSubscriptions(db, policy)
+    const subscriptions = await deliverableSubscriptions(db, policy)
     if (subscriptions.length === 0) return
 
     const send = deps.send ?? buildSender(deps)
@@ -290,7 +294,7 @@ async function sendLeadPush(
           try {
             await send(subscription, payload)
           } catch (error: unknown) {
-            handleSendFailure(deps.db, `lead ${leadId}`, subscription, error)
+            await handleSendFailure(db, `lead ${leadId}`, subscription, error)
           }
         }),
       ),
@@ -315,8 +319,9 @@ export async function sendPushToUsers(
   try {
     if (userIds.size === 0) return
     const policy = deps.access ?? ROLES_ON_ACCOUNTS
-    sweepLapsedSubscriptions(deps.db, policy)
-    const subscriptions = deliverableSubscriptions(deps.db, policy, new Date(), userIds)
+    const { db } = deps.tenant
+    await sweepLapsedSubscriptions(db, policy)
+    const subscriptions = await deliverableSubscriptions(db, policy, new Date(), userIds)
     if (subscriptions.length === 0) return
     const send = deps.send ?? buildSender(deps)
     if (send === undefined) return
@@ -331,7 +336,7 @@ export async function sendPushToUsers(
           try {
             await send(subscription, payload)
           } catch (error: unknown) {
-            handleSendFailure(deps.db, label, subscription, error)
+            await handleSendFailure(db, label, subscription, error)
           }
         }),
       ),
@@ -343,7 +348,7 @@ export async function sendPushToUsers(
 
 /** Undefined when there is no usable VAPID subject, which is a send that cannot be signed. */
 function buildSender(deps: PushDeps): SendPush | undefined {
-  const subject = vapidSubject(deps.appUrl, firstAdminEmail(deps.db, deps.access ?? ROLES_ON_ACCOUNTS))
+  const subject = vapidSubject(deps.appUrl, firstAdminEmail(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS))
   if (subject === undefined) {
     console.warn(
       'push: no VAPID contact could be determined, so no notification was sent. ' +
@@ -354,12 +359,12 @@ function buildSender(deps: PushDeps): SendPush | undefined {
   return realSend(deps.vapidKeys, subject)
 }
 
-function handleSendFailure(db: Db, label: string, subscription: StoredSubscription, error: unknown): void {
+async function handleSendFailure(db: Executor, label: string, subscription: StoredSubscription, error: unknown): Promise<void> {
   if (isDead(error)) {
     // Pruned rather than retried: the browser threw the subscription away, and
     // the row would otherwise be attempted on every lead forever.
     try {
-      deleteSubscription(db, subscription.endpoint)
+      await deleteSubscription(db, subscription.endpoint)
     } catch (deleteError: unknown) {
       console.error('push: could not prune a dead subscription', deleteError)
     }
@@ -383,9 +388,9 @@ function handleSendFailure(db: Db, label: string, subscription: StoredSubscripti
  * — so without this it would be attempted on every lead for the life of the
  * instance. Returns how many were dropped; zero on an ordinary boot.
  */
-export function resetSubscriptionsForNewKeys(db: Db, vapid: VapidKeysResult): number {
+export async function resetSubscriptionsForNewKeys(ctx: PhiloTenantContext, vapid: VapidKeysResult): Promise<number> {
   if (!vapid.generated) return 0
-  const dropped = deleteAllSubscriptions(db)
+  const dropped = await deleteAllSubscriptions(ctx.db)
   if (dropped > 0) {
     console.warn(
       `note: a new VAPID keypair was generated, so ${dropped} push subscription(s) were dropped. ` +

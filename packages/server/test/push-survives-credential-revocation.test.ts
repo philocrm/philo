@@ -58,8 +58,8 @@ function recordingPush(): { sent: RecordedPush[]; send: SendPush } {
 function appWithPush(send: SendPush): TestApp {
   let testApp: TestApp
   const hook = createLeadPushHook({
-    get db() {
-      return testApp.db
+    get tenant() {
+      return testApp.tenant
     },
     appUrl: TEST_APP_URL,
     vapidKeys: { publicKey: 'test-public-key', privateKey: 'test-private-key' },

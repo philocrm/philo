@@ -6,14 +6,14 @@
  * and neither is an auto-reply.
  */
 
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeEvent, ChangeFeed } from '../events/feed.ts'
 import { getLead } from '../leads/service.ts'
 import type { LiveFeed } from './live.ts'
 import { buildReplyNotification, createReplyPusher, type PushDeps } from './service.ts'
 
 export interface ReplyNotifyDeps {
-  db: Db
+  tenant: PhiloTenantContext
   appUrl: string
   changes: ChangeFeed
   live?: LiveFeed | undefined
@@ -42,7 +42,7 @@ export function startReplyNotifications(deps: ReplyNotifyDeps): () => void {
     const leadId = event.data.leadId
     try {
       if (deps.live !== undefined) {
-        const lead = getLead(deps.db, leadId)
+        const lead = getLead(deps.tenant.db, leadId)
         if (lead !== undefined && !lead.isSpam) deps.live.publish(buildReplyNotification(lead, deps.appUrl).notification)
       }
     } catch (error: unknown) {

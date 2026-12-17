@@ -85,8 +85,8 @@ async function postSubscription(
   return testApp.app.request(PUSH_SUBSCRIPTIONS, authed(authorization, subscriptionBody(endpoint, keys)))
 }
 
-function storedEndpoints(testApp: TestApp): string[] {
-  return listSubscriptions(testApp.db).map((row) => row.endpoint)
+async function storedEndpoints(testApp: TestApp): Promise<string[]> {
+  return (await listSubscriptions(testApp.db)).map((row) => row.endpoint)
 }
 
 /**
@@ -132,7 +132,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
 
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'too_many_subscriptions' })
-    expect(storedEndpoints(testApp).toSorted()).toEqual(kept.toSorted())
+    expect((await storedEndpoints(testApp)).toSorted()).toEqual(kept.toSorted())
     expect(subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     const owners = testApp.db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions).all()
     expect(owners.every((row) => row.userId === userId)).toBe(true)
@@ -149,8 +149,8 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     const res = await postSubscription(testApp, authorization, existing, rotated)
 
     expect(res.status).toBe(201)
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
-    expect(storedEndpoints(testApp)).toContain(existing)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
+    expect(await storedEndpoints(testApp)).toContain(existing)
     const [row] = testApp.db
       .select({ p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
       .from(pushSubscriptions)
@@ -160,7 +160,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
 
     const extra = await postSubscription(testApp, authorization, 'https://push.example.com/device/extra')
     expect(extra.status).toBe(409)
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
   })
 
   it('lets another account subscribe while the first is at its own cap', async () => {
@@ -175,7 +175,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     const res = await postSubscription(testApp, secondAuth, 'https://second.example.com/device/0')
 
     expect(res.status).toBe(201)
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT + 1)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT + 1)
     const [owned] = testApp.db
       .select({ userId: pushSubscriptions.userId })
       .from(pushSubscriptions)
@@ -196,7 +196,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
       const room = Math.min(MAX_SUBSCRIPTIONS_PER_ACCOUNT, MAX_SUBSCRIPTIONS - account * MAX_SUBSCRIPTIONS_PER_ACCOUNT)
       await fillAccount(testApp, authorization, `person-${account}.example.com`, room)
     }
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
     const rotated = subscriptionKeys()
     const replaced = await postSubscription(
       testApp,
@@ -205,7 +205,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
       rotated,
     )
     expect(replaced.status).toBe(201)
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
     const outsiderId = createPerson(testApp, { email: 'outsider@example.com', role: 'user' })
     const outsider = operatorAuth(testApp, outsiderId)
     const extra = 'https://outsider.example.com/device/0'
@@ -215,8 +215,8 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
 
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'too_many_subscriptions' })
-    expect(storedEndpoints(testApp)).not.toContain(extra)
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
+    expect(await storedEndpoints(testApp)).not.toContain(extra)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
     expect(subscriptionIdCeiling(testApp)).toBe(ceiling)
     const ownedByOutsider = testApp.db
       .select({ userId: pushSubscriptions.userId })
@@ -240,7 +240,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
       ...Array.from({ length: MAX_SUBSCRIPTIONS_PER_ACCOUNT }, () => 201),
       ...Array.from({ length: endpoints.length - MAX_SUBSCRIPTIONS_PER_ACCOUNT }, () => 409),
     ])
-    expect(storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
+    expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     expect(subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     for (const response of responses) {
       if (response.status === 409) expect(await response.json()).toEqual({ error: 'too_many_subscriptions' })
@@ -321,7 +321,7 @@ function appWithLeadPush(): TestApp {
   const testApp = createTestApp({
     onLeadCreated: (lead) => {
       createLeadPushHook({
-        db: testApp.db,
+        tenant: testApp.tenant,
         appUrl: TEST_APP_URL,
         vapidKeys: readVapidKeys(testApp),
       })(lead)

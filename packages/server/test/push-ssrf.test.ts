@@ -119,7 +119,7 @@ function authed(authorization: string, body: unknown): RequestInit {
 
 function pushDeps(testApp: TestApp): PushDeps {
   return {
-    db: testApp.db,
+    tenant: testApp.tenant,
     appUrl: TEST_APP_URL,
     vapidKeys: loadOrCreateVapidKeys(testApp.dataDir).keys,
   }
@@ -263,7 +263,7 @@ describe('push subscription SSRF', () => {
 
       expect({
         subscriptionStatus: subscribed.status,
-        stored: listSubscriptions(testApp.db).map((row) => row.endpoint),
+        stored: (await listSubscriptions(testApp.db)).map((row) => row.endpoint),
         intakeStatus: intake.status,
         intakeBody: intakeText,
         outbound: sink.hits,
@@ -358,7 +358,7 @@ describe('push subscription SSRF', () => {
       )
       // A row saved ahead of the check — or accepted by a check that does not
       // resolve — must still not be dialed when the lead is pushed.
-      if (listSubscriptions(testApp.db).length === 0) store(testApp, createPerson(testApp), endpoint, keys)
+      if ((await listSubscriptions(testApp.db)).length === 0) store(testApp, createPerson(testApp), endpoint, keys)
       const intake = await testApp.app.request(
         `/api/intake/${defaultFormKey(testApp)}`,
         jsonPost({ name: 'Dana Rivers', email: 'dana@example.com' }),
@@ -398,7 +398,7 @@ describe('push subscription SSRF', () => {
         '/api/v1/push/subscriptions',
         authed(authorization, { endpoint, keys }),
       )
-      if (listSubscriptions(testApp.db).length === 0) store(testApp, createPerson(testApp), endpoint, keys)
+      if ((await listSubscriptions(testApp.db)).length === 0) store(testApp, createPerson(testApp), endpoint, keys)
       const intake = await testApp.app.request(
         `/api/intake/${defaultFormKey(testApp)}`,
         jsonPost({ name: 'Dana Rivers', email: 'dana@example.com' }),
@@ -439,7 +439,7 @@ describe('push subscription SSRF', () => {
 
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_subscription' })
-    expect(listSubscriptions(testApp.db)).toEqual([])
+    expect(await listSubscriptions(testApp.db)).toEqual([])
   })
 
   it('still stores a public https push endpoint', async () => {
@@ -448,7 +448,7 @@ describe('push subscription SSRF', () => {
     const endpoint = 'https://push.example.com/wpush/v2/device'
     const res = await testApp.app.request('/api/v1/push/subscriptions', authed(authorization, { endpoint, keys }))
     expect(res.status).toBe(201)
-    expect(listSubscriptions(testApp.db).map((row) => row.endpoint)).toEqual([endpoint])
+    expect((await listSubscriptions(testApp.db)).map((row) => row.endpoint)).toEqual([endpoint])
   })
 })
 

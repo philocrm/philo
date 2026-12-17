@@ -77,7 +77,7 @@ async function setup() {
   changes.listen((event) => events.push(event))
   const notices: LiveNotification[] = []
   live.listen((notice) => notices.push(notice))
-  startReplyNotifications({ db: testApp.db, appUrl: TEST_APP_URL, changes, live })
+  startReplyNotifications({ tenant: testApp.tenant, appUrl: TEST_APP_URL, changes, live })
   return { testApp, sender, user, userId, leadId: lead.id, funnelId: lead.funnelId, port: receiver.port, events, notices }
 }
 
@@ -309,10 +309,10 @@ describe('reply notifications (ADR-0019, #144)', () => {
     }
     const changes = new ChangeFeed()
     startReplyNotifications({
-      db: testApp.db,
+      tenant: testApp.tenant,
       appUrl: TEST_APP_URL,
       changes,
-      push: { db: testApp.db, appUrl: TEST_APP_URL, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' }, send },
+      push: { tenant: testApp.tenant, appUrl: TEST_APP_URL, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' }, send },
     })
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     await receiver?.close()

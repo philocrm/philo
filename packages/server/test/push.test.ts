@@ -49,7 +49,7 @@ function recordingPush(failWith?: (endpoint: string) => unknown) {
 /** The production wiring, with the push service swapped for a recorder. */
 function deps(testApp: TestApp, send: SendPush) {
   return {
-    db: testApp.db,
+    tenant: testApp.tenant,
     appUrl: TEST_APP_URL,
     vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' },
     send,
@@ -109,7 +109,7 @@ describe('POST /api/v1/push/subscriptions', () => {
     const res = await testApp.app.request(PUSH_BASE + '/subscriptions', authed(authorization, SUBSCRIPTION))
 
     expect(res.status).toBe(201)
-    expect(listSubscriptions(testApp.db)).toEqual([
+    expect(await listSubscriptions(testApp.db)).toEqual([
       { id: expect.any(Number), endpoint: ENDPOINT, p256dh: 'BNc-public-key', auth: 'auth-secret' },
     ])
   })
@@ -125,7 +125,7 @@ describe('POST /api/v1/push/subscriptions', () => {
     const res = await testApp.app.request(PUSH_BASE + '/subscriptions', authed(authorization, rotated))
 
     expect(res.status).toBe(201)
-    expect(listSubscriptions(testApp.db)).toEqual([
+    expect(await listSubscriptions(testApp.db)).toEqual([
       { id: expect.any(Number), endpoint: ENDPOINT, p256dh: 'BNc-rotated', auth: 'auth-rotated' },
     ])
   })
@@ -141,7 +141,7 @@ describe('POST /api/v1/push/subscriptions', () => {
 
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_subscription' })
-    expect(listSubscriptions(testApp.db)).toEqual([])
+    expect(await listSubscriptions(testApp.db)).toEqual([])
   })
 
   it('needs a session', async () => {
@@ -151,7 +151,7 @@ describe('POST /api/v1/push/subscriptions', () => {
     const res = await testApp.app.request(PUSH_BASE + '/subscriptions', jsonPost(SUBSCRIPTION))
 
     expect(res.status).toBe(401)
-    expect(listSubscriptions(testApp.db)).toEqual([])
+    expect(await listSubscriptions(testApp.db)).toEqual([])
   })
 })
 
@@ -167,7 +167,7 @@ describe('DELETE /api/v1/push/subscriptions', () => {
     )
 
     expect(res.status).toBe(200)
-    expect(listSubscriptions(testApp.db)).toEqual([])
+    expect(await listSubscriptions(testApp.db)).toEqual([])
   })
 
   // A browser that dropped its subscription while the app was closed is
@@ -257,7 +257,7 @@ describe('sendNewLeadPush', () => {
 
     expect(push.sent.map((entry) => entry.endpoint)).toEqual([ENDPOINT])
     // Only the lapse sweeps: deactivation deletes its own devices, at deactivation.
-    expect(listSubscriptions(testApp.db).map((row) => row.endpoint).toSorted()).toEqual(
+    expect((await listSubscriptions(testApp.db)).map((row) => row.endpoint).toSorted()).toEqual(
       [ENDPOINT, 'https://push.example.com/subscription/disabled'].toSorted(),
     )
   })
@@ -271,7 +271,7 @@ describe('sendNewLeadPush', () => {
     await sendNewLeadPush(deps(testApp, push.send), leadId)
 
     expect(push.sent.map((entry) => entry.endpoint)).toEqual([ENDPOINT])
-    expect(listSubscriptions(testApp.db)).toHaveLength(1)
+    expect(await listSubscriptions(testApp.db)).toHaveLength(1)
   })
 
   it('does nothing when nobody has subscribed', async () => {
@@ -295,7 +295,7 @@ describe('sendNewLeadPush', () => {
     await sendNewLeadPush(deps(testApp, push.send), leadId)
 
     // The dead row is gone, and the healthy one still got its notification.
-    expect(listSubscriptions(testApp.db).map((row) => row.endpoint)).toEqual([live])
+    expect((await listSubscriptions(testApp.db)).map((row) => row.endpoint)).toEqual([live])
     expect(push.sent.map((entry) => entry.endpoint)).toEqual([live])
   })
 
@@ -308,7 +308,7 @@ describe('sendNewLeadPush', () => {
 
     await sendNewLeadPush(deps(testApp, push.send), leadId)
 
-    expect(listSubscriptions(testApp.db).map((row) => row.endpoint)).toEqual([ENDPOINT])
+    expect((await listSubscriptions(testApp.db)).map((row) => row.endpoint)).toEqual([ENDPOINT])
   })
 
   it('keeps a subscription after a network failure with no status at all', async () => {
@@ -318,7 +318,7 @@ describe('sendNewLeadPush', () => {
 
     await sendNewLeadPush(deps(testApp, push.send), leadId)
 
-    expect(listSubscriptions(testApp.db).map((row) => row.endpoint)).toEqual([ENDPOINT])
+    expect((await listSubscriptions(testApp.db)).map((row) => row.endpoint)).toEqual([ENDPOINT])
   })
 
   it('never rejects, so a failing push cannot reach the caller', async () => {
@@ -410,8 +410,8 @@ describe('resetSubscriptionsForNewKeys', () => {
     await setupAdmin(testApp)
     storeSubscription(testApp, 1, ENDPOINT)
 
-    expect(resetSubscriptionsForNewKeys(testApp.db, { keys: KEYS, generated: false })).toBe(0)
-    expect(listSubscriptions(testApp.db)).toHaveLength(1)
+    expect(await resetSubscriptionsForNewKeys(testApp.tenant, { keys: KEYS, generated: false })).toBe(0)
+    expect(await listSubscriptions(testApp.db)).toHaveLength(1)
   })
 
   /**
@@ -426,9 +426,9 @@ describe('resetSubscriptionsForNewKeys', () => {
     storeSubscription(testApp, 1, 'https://push.example.com/subscription/second')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    expect(resetSubscriptionsForNewKeys(testApp.db, { keys: KEYS, generated: true })).toBe(2)
+    expect(await resetSubscriptionsForNewKeys(testApp.tenant, { keys: KEYS, generated: true })).toBe(2)
 
-    expect(listSubscriptions(testApp.db)).toEqual([])
+    expect(await listSubscriptions(testApp.db)).toEqual([])
     // Never silently: the operator has to re-subscribe, and nothing else says so.
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('2 push subscription(s) were dropped'))
   })
@@ -438,7 +438,7 @@ describe('resetSubscriptionsForNewKeys', () => {
     await setupAdmin(testApp)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    expect(resetSubscriptionsForNewKeys(testApp.db, { keys: KEYS, generated: true })).toBe(0)
+    expect(await resetSubscriptionsForNewKeys(testApp.tenant, { keys: KEYS, generated: true })).toBe(0)
 
     expect(warn).not.toHaveBeenCalled()
   })

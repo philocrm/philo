@@ -381,7 +381,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(
     `${API_PREFIX}/push`,
     createPushRoutes({
-      db: options.tenant.db,
+      tenant: options.tenant,
       vapidPublicKey: options.vapidPublicKey,
       liveFeed: options.liveFeed ?? new LiveFeed(),
       streams,

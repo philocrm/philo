@@ -298,7 +298,7 @@ describe('after a lead is deleted', () => {
 
     await expect(
       sendNewLeadPush(
-        { db: testApp.db, appUrl: TEST_APP_URL, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'p' }, send },
+        { tenant: testApp.tenant, appUrl: TEST_APP_URL, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'p' }, send },
         id,
       ),
     ).resolves.toBeUndefined()
@@ -315,7 +315,7 @@ describe('after a lead is deleted', () => {
     await remove(testApp, authorization, id)
 
     expect(() =>
-      createLiveLeadHook({ db: testApp.db, appUrl: TEST_APP_URL, feed })({ id, formId: null, isSpam: false }),
+      createLiveLeadHook({ tenant: testApp.tenant, appUrl: TEST_APP_URL, feed })({ id, formId: null, isSpam: false }),
     ).not.toThrow()
     expect(published).toEqual([])
   })

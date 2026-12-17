@@ -71,13 +71,13 @@ function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed)
     combineLeadCreatedHooks(
       createLeadEmailHook(emailDeps),
       createLeadPushHook({
-        db: testApp.db,
+        tenant: testApp.tenant,
         appUrl: TEST_APP_URL,
         // Unused: `send` below is what delivers, so the real key pair is never read.
         vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'unused' },
         send: pushSend,
       }),
-      createLiveLeadHook({ db: testApp.db, appUrl: TEST_APP_URL, feed: live }),
+      createLiveLeadHook({ tenant: testApp.tenant, appUrl: TEST_APP_URL, feed: live }),
     ) ?? (() => {})
   return { sender, notify }
 }

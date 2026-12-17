@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { credentialHeld, currentPrincipal, unauthorized, type AuthEnv } from '../auth/middleware.ts'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { readJsonBody } from '../json-body.ts'
 import type { StreamSlots } from '../sse.ts'
 import { resolvesOnlyToPublicAddresses } from './destination.ts'
@@ -8,7 +8,7 @@ import { liveStream, type LiveFeed, type LiveTuning } from './live.ts'
 import { deleteSubscription, saveSubscription, validateSubscription } from './subscriptions.ts'
 
 export interface PushRoutesDeps {
-  db: Db
+  tenant: PhiloTenantContext
   /**
    * The VAPID public key the browser needs as `applicationServerKey`. Public by
    * construction — it is what the push service verifies our signature against.
@@ -52,7 +52,7 @@ export function createPushRoutes(deps: PushRoutesDeps): Hono<AuthEnv> {
     }
 
     const principal = currentPrincipal(c)
-    const saved = saveSubscription(deps.db, principal.user.id, validated.value, (tx) => credentialHeld(tx, principal))
+    const saved = await saveSubscription(deps.tenant, principal.user.id, validated.value, (tx) => credentialHeld(tx, principal))
     if (!saved.ok && saved.error === 'credential_revoked') return unauthorized(c)
     if (!saved.ok) return c.json({ error: saved.error }, 409)
     // Nothing to hand back: the browser already holds the subscription, and the
@@ -74,7 +74,7 @@ export function createPushRoutes(deps: PushRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: 'invalid_subscription' }, 400)
     }
 
-    deleteSubscription(deps.db, endpoint)
+    await deleteSubscription(deps.tenant.db, endpoint)
     return c.json({ ok: true })
   })
 
