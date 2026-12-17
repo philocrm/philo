@@ -573,17 +573,22 @@ describe('getExtraToken runs one hidden frame at a time', () => {
     // Give the second request every chance to open its frame early.
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(frames()).toEqual([first])
-    expect(new URL(first.src).searchParams.getAll('resource')).toEqual([RESOURCE])
+    // Each request awaits its own setup (session, PKCE) before it joins the
+    // line, so either may reach it first: only one frame at a time matters.
+    const [firstResource] = new URL(first.src).searchParams.getAll('resource')
+    expect([RESOURCE, OTHER]).toContain(firstResource)
+    const secondResource = firstResource === RESOURCE ? OTHER : RESOURCE
 
     post(first, callbackFor(first, { code: 'the-code' }))
     await vi.waitFor(() => expect(frames()).toHaveLength(1))
     const second = frames()[0]!
     expect(second).not.toBe(first)
-    expect(new URL(second.src).searchParams.getAll('resource')).toEqual([OTHER])
+    expect(new URL(second.src).searchParams.getAll('resource')).toEqual([secondResource])
     post(second, callbackFor(second, { code: 'the-code' }))
 
-    expect(await a).toBe(extra(1))
-    expect(await b).toBe(extra(2))
+    const [firstToken, secondToken] = firstResource === RESOURCE ? [a, b] : [b, a]
+    expect(await firstToken).toBe(extra(1))
+    expect(await secondToken).toBe(extra(2))
     expect(frames()).toHaveLength(0)
   })
 
