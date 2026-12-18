@@ -5,7 +5,8 @@
  */
 
 import { and, asc, count, eq, isNull, or } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { savedViews } from '../db/schema.ts'
 import { LEAD_SORTS, type LeadSort } from '../leads/service.ts'
 import { err, ok, type Result } from '../result.ts'
@@ -49,7 +50,6 @@ export interface Viewer {
 }
 
 type Row = typeof savedViews.$inferSelect
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 function canEdit(row: Row, viewer: Viewer): boolean {
   if (row.ownerId !== null) return row.ownerId === viewer.userId
@@ -77,13 +77,9 @@ function visibleTo(viewer: Viewer) {
 }
 
 /** Shared views first, then the caller's own, each in the order saved. */
-export function listViews(db: Db, viewer: Viewer): ViewRecord[] {
-  return db
-    .select()
-    .from(savedViews)
-    .where(visibleTo(viewer))
-    .orderBy(asc(savedViews.id))
-    .all()
+export async function listViews(ctx: PhiloTenantContext, viewer: Viewer): Promise<ViewRecord[]> {
+  const rows = await ctx.db.select().from(savedViews).where(visibleTo(viewer)).orderBy(asc(savedViews.id))
+  return rows
     .toSorted((a, b) => Number(b.ownerId === null) - Number(a.ownerId === null) || a.id - b.id)
     .map((row) => toRecord(row, viewer))
 }
@@ -121,9 +117,10 @@ function readShared(raw: unknown): Result<boolean, ViewError> {
   return ok(raw)
 }
 
-function countScope(db: Db | Tx, ownerId: number | null): number {
+async function countScope(db: Executor, ownerId: number | null): Promise<number> {
   const where = ownerId === null ? isNull(savedViews.ownerId) : eq(savedViews.ownerId, ownerId)
-  return db.select({ n: count() }).from(savedViews).where(where).get()?.n ?? 0
+  const [row] = await db.select({ n: count() }).from(savedViews).where(where)
+  return row?.n ?? 0
 }
 
 export interface ViewInput {
@@ -134,7 +131,7 @@ export interface ViewInput {
   shared?: unknown
 }
 
-export function createView(db: Db, input: ViewInput, viewer: Viewer): Result<ViewRecord, ViewError> {
+export async function createView(ctx: PhiloTenantContext, input: ViewInput, viewer: Viewer): Promise<Result<ViewRecord, ViewError>> {
   const name = readName(input.name)
   if (!name.ok) return name
   const query = readQuery(input.query)
@@ -144,9 +141,9 @@ export function createView(db: Db, input: ViewInput, viewer: Viewer): Result<Vie
   const shared = readShared(input.shared)
   if (!shared.ok) return shared
   const ownerId = shared.value ? null : viewer.userId
-  return db.transaction((tx) => {
-    if (countScope(tx, ownerId) >= MAX_VIEWS) return err('too_many_views')
-    const row = tx
+  return transaction(ctx, async (tx) => {
+    if ((await countScope(tx, ownerId)) >= MAX_VIEWS) return err('too_many_views')
+    const [row] = await tx
       .insert(savedViews)
       .values({
         name: name.value,
@@ -157,26 +154,29 @@ export function createView(db: Db, input: ViewInput, viewer: Viewer): Result<Vie
         createdBy: viewer.userId,
       })
       .returning()
-      .get()
-    return ok(toRecord(row, viewer))
+    return ok(toRecord(row!, viewer))
   })
 }
 
-function findVisible(db: Db | Tx, id: number, viewer: Viewer): Result<Row, ViewError> {
-  const row = db
+async function findVisible(db: Executor, id: number, viewer: Viewer): Promise<Result<Row, ViewError>> {
+  const [row] = await db
     .select()
     .from(savedViews)
     .where(and(eq(savedViews.id, id), visibleTo(viewer)))
-    .get()
   if (row === undefined) return err('view_not_found')
   if (!canEdit(row, viewer)) return err('view_forbidden')
   return ok(row)
 }
 
 /** Changes what is given and keeps the rest. Only the user who saved a view moves it between personal and shared. */
-export function updateView(db: Db, id: number, input: ViewInput, viewer: Viewer): Result<ViewRecord, ViewError> {
-  return db.transaction((tx) => {
-    const found = findVisible(tx, id, viewer)
+export async function updateView(
+  ctx: PhiloTenantContext,
+  id: number,
+  input: ViewInput,
+  viewer: Viewer,
+): Promise<Result<ViewRecord, ViewError>> {
+  return transaction(ctx, async (tx) => {
+    const found = await findVisible(tx, id, viewer)
     if (!found.ok) return found
     const row = found.value
     const patch: Partial<typeof savedViews.$inferInsert> = {}
@@ -203,21 +203,21 @@ export function updateView(db: Db, id: number, input: ViewInput, viewer: Viewer)
       if (shared.value !== (row.ownerId === null)) {
         if (row.createdBy !== viewer.userId) return err('view_forbidden')
         const ownerId = shared.value ? null : viewer.userId
-        if (countScope(tx, ownerId) >= MAX_VIEWS) return err('too_many_views')
+        if ((await countScope(tx, ownerId)) >= MAX_VIEWS) return err('too_many_views')
         patch.ownerId = ownerId
       }
     }
     const updated =
       Object.keys(patch).length === 0
         ? row
-        : tx.update(savedViews).set(patch).where(eq(savedViews.id, id)).returning().get()!
+        : (await tx.update(savedViews).set(patch).where(eq(savedViews.id, id)).returning())[0]!
     return ok(toRecord(updated, viewer))
   })
 }
 
-export function deleteView(db: Db, id: number, viewer: Viewer): Result<true, ViewError> {
-  const found = findVisible(db, id, viewer)
+export async function deleteView(ctx: PhiloTenantContext, id: number, viewer: Viewer): Promise<Result<true, ViewError>> {
+  const found = await findVisible(ctx.db, id, viewer)
   if (!found.ok) return found
-  db.delete(savedViews).where(eq(savedViews.id, id)).run()
+  await ctx.db.delete(savedViews).where(eq(savedViews.id, id))
   return ok(true)
 }

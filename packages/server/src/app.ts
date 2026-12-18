@@ -361,7 +361,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     }),
   )
   app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
-  app.route(`${API_PREFIX}/views`, createViewRoutes({ db: options.tenant.db }))
+  app.route(`${API_PREFIX}/views`, createViewRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/events`, createEventRoutes({ changes, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
@@ -431,7 +431,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     INTAKE_PREFIX,
     createIntakeRoutes(
       {
-        db: options.tenant.db,
+        tenant: options.tenant,
         onLeadCreated: options.onLeadCreated,
         changes,
         trustProxy: options.trustProxy,

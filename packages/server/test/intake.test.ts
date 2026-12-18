@@ -293,6 +293,17 @@ describe('idempotency', () => {
     expect(allLeads(testApp)).toHaveLength(1)
   })
 
+  it('files one lead when the same submission arrives twice at once', async () => {
+    const testApp = createTestApp()
+    const formKey = defaultFormKey(testApp)
+    const body = { name: 'Dana Rivers', email: 'dana@example.com', years_experience: 7 }
+
+    const answers = await Promise.all([submit(testApp, formKey, body), submit(testApp, formKey, body)])
+
+    expect(answers.map((res) => res.status)).toEqual([201, 201])
+    expect(allLeads(testApp)).toHaveLength(1)
+  })
+
   it('fires downstream notifications only for the first of the pair', async () => {
     const onLeadCreated = vi.fn()
     const testApp = createTestApp({ onLeadCreated })

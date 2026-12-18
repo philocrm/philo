@@ -2,7 +2,9 @@ import { asc, eq } from 'drizzle-orm'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { clientKey } from '../client-key.ts'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
+import { transaction } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeFeed } from '../events/feed.ts'
 import { intakeForms, leadEvents, leads, stages } from '../db/schema.ts'
 import { defaultFunnelId } from '../funnels/service.ts'
@@ -43,7 +45,8 @@ export const DEDUPE_WINDOW_MS = 10 * 60 * 1000
 const PREFLIGHT_MAX_AGE_SECONDS = 600
 
 export interface IntakeDeps {
-  db: Db
+  /** The tenant leads are filed in — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /**
    * Fired once the lead is committed, and nothing it does can change the answer
    * the form gets — DESIGN.md (Intake endpoint): a failing notification must not
@@ -146,17 +149,12 @@ function applyCors(c: Context, form: IntakeForm): boolean {
  * yet — there is no forms UI in the MVP — so without this an operator would have
  * to read the SQLite file to find the endpoint their own website should post to.
  */
-export function intakeUrls(db: Db, publicBaseUrl: string): string[] {
-  return db
-    .select({ formKey: intakeForms.formKey })
-    .from(intakeForms)
-    .orderBy(asc(intakeForms.id))
-    .all()
-    .map((form) => `${publicBaseUrl.replace(/\/+$/, '')}/api/intake/${form.formKey}`)
+export async function intakeUrls(db: Executor, publicBaseUrl: string): Promise<string[]> {
+  return (await db.select({ formKey: intakeForms.formKey }).from(intakeForms).orderBy(asc(intakeForms.id))).map((form) => `${publicBaseUrl.replace(/\/+$/, '')}/api/intake/${form.formKey}`)
 }
 
-function findForm(db: Db, formKey: string): IntakeForm | undefined {
-  const [form] = db
+async function findForm(db: Executor, formKey: string): Promise<IntakeForm | undefined> {
+  const [form] = await db
     .select({
       id: intakeForms.id,
       formKey: intakeForms.formKey,
@@ -167,7 +165,6 @@ function findForm(db: Db, formKey: string): IntakeForm | undefined {
     .from(intakeForms)
     .where(eq(intakeForms.formKey, formKey))
     .limit(1)
-    .all()
   return form
 }
 
@@ -209,18 +206,17 @@ function isSupportedContentType(c: Context): boolean {
  * undefined when the form's funnel has no stage to file the lead under, which
  * the last-stage rule in stages/service.ts keeps from happening.
  */
-function createLead(db: Db, form: IntakeForm, submission: Submission): CreatedLead | undefined {
-  return db.transaction((tx) => {
+async function createLead(ctx: PhiloTenantContext, form: IntakeForm, submission: Submission): Promise<CreatedLead | undefined> {
+  return transaction(ctx, async (tx) => {
     // The first stage of the form's own funnel — ADR-0009.
-    const funnelId = form.pipelineId ?? defaultFunnelId(db)
+    const funnelId = form.pipelineId ?? defaultFunnelId(tx)
     if (funnelId === undefined) return undefined
-    const [stage] = tx
+    const [stage] = await tx
       .select({ id: stages.id })
       .from(stages)
       .where(eq(stages.pipelineId, funnelId))
       .orderBy(asc(stages.position), asc(stages.id))
       .limit(1)
-      .all()
     if (stage === undefined) return undefined
 
     // Answers the form maps onto the funnel's typed fields are copied there,
@@ -230,7 +226,7 @@ function createLead(db: Db, form: IntakeForm, submission: Submission): CreatedLe
 
     // One instant for both, so a new lead's time in stage is exactly its age — ADR-0014.
     const now = new Date()
-    const [lead] = tx
+    const [lead] = await tx
       .insert(leads)
       .values({
         name: submission.name,
@@ -249,24 +245,21 @@ function createLead(db: Db, form: IntakeForm, submission: Submission): CreatedLe
         stageEnteredAt: now,
       })
       .returning({ id: leads.id })
-      .all()
     if (lead === undefined) throw new Error('intake insert returned no lead')
 
-    tx.insert(leadEvents)
-      .values({
+    await tx.insert(leadEvents).values({
         leadId: lead.id,
         type: 'created',
         payload: JSON.stringify({ via: 'intake', form: form.name, isSpam: submission.isSpam }),
         actor: `form:${form.formKey}`,
       })
-      .run()
 
     return { id: lead.id, formId: form.id, isSpam: submission.isSpam }
   })
 }
 
-function leadExists(db: Db, id: number): boolean {
-  return db.select({ id: leads.id }).from(leads).where(eq(leads.id, id)).limit(1).all().length > 0
+async function leadExists(db: Executor, id: number): Promise<boolean> {
+  return (await db.select({ id: leads.id }).from(leads).where(eq(leads.id, id)).limit(1)).length > 0
 }
 
 export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}): Hono<IntakeEnv> {
@@ -278,6 +271,9 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
     ...tuning.rateLimit,
   })
   const dedupe = new DedupeWindow(tuning.dedupeWindowMs ?? DEDUPE_WINDOW_MS)
+  // Submissions still being filed, by hash: a repeat waits for the first
+  // rather than filing a second lead while the first one's queries run.
+  const filing = new Map<string, Promise<unknown>>()
 
   // Before the body limit, not after, so a refusal from any layer below still
   // carries the CORS headers the form needs in order to read it. Without this a
@@ -285,7 +281,7 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
   // the form has nothing to tell them.
   const resolveForm: MiddlewareHandler<IntakeEnv> = async (c, next) => {
     const formKey = c.req.param('formKey')
-    const form = formKey === undefined ? undefined : findForm(deps.db, formKey)
+    const form = formKey === undefined ? undefined : await findForm(deps.tenant.db, formKey)
     if (form === undefined) return c.json({ error: 'not_found' }, 404)
     c.set('form', form)
     c.set('corsAllowed', applyCors(c, form))
@@ -339,16 +335,24 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
     // A repeat whose lead has since been deleted is a new submission: the person
     // is applying again, and swallowing it would lose them without a word.
     const hash = submissionHash(form.formKey, submission)
+    while (filing.has(hash)) await filing.get(hash)!.catch(() => undefined)
     const seen = dedupe.leadFor(hash)
-    if (seen !== undefined && leadExists(deps.db, seen)) return accepted(c)
+    if (seen !== undefined && (await leadExists(deps.tenant.db, seen))) return accepted(c)
 
-    const created = createLead(deps.db, form, submission)
+    const pending = createLead(deps.tenant, form, submission)
+    filing.set(hash, pending)
+    let created: CreatedLead | undefined
+    try {
+      created = await pending
+      if (created !== undefined) dedupe.record(hash, created.id)
+    } finally {
+      filing.delete(hash)
+    }
     if (created === undefined) return c.json({ error: 'no_stage_configured' }, 503)
-    dedupe.record(hash, created.id)
 
     if (!created.isSpam) {
       notifyLeadCreated(deps.onLeadCreated, created)
-      deps.changes.publishLead(deps.db, 'lead.created', created.id, `form:${form.formKey}`)
+      deps.changes.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
     }
     return accepted(c)
   })

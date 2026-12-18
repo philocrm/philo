@@ -118,11 +118,15 @@ export function bootServer(config: Config): BootedServer {
   return {
     app,
     changes: { listen: (listener) => changeFeed.listen(listener) },
-    onListening: () => onListening(config, db, emailDeps, changeFeed),
+    onListening: () => {
+      onListening(config, db, emailDeps, changeFeed).catch((error: unknown) => {
+        console.error('startup after listening failed', error)
+      })
+    },
   }
 }
 
-function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: ChangeFeed): void {
+async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: ChangeFeed): Promise<void> {
   console.log(`  public base url: ${config.publicBaseUrl}`)
   console.log(`  app url:         ${config.appUrl}`)
   console.log(
@@ -140,7 +144,7 @@ function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: Chan
   // every boot rather than once, so it survives a lost log — and it is an
   // identifier, not a credential: DESIGN.md (Intake endpoint) makes it public by
   // construction, since the form that posts to it lives in a visitor's browser.
-  for (const url of intakeUrls(db, config.publicBaseUrl)) {
+  for (const url of await intakeUrls(db, config.publicBaseUrl)) {
     console.log(`  intake form:     ${url}`)
   }
   console.log(`  honeypot field:  ${HONEYPOT_FIELD} (render it hidden; a filled one is filed as spam)`)
