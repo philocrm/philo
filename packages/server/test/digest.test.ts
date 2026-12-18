@@ -238,7 +238,7 @@ describe('settings', () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
     const userId = createPerson(testApp, { email: 'sam@example.com', role: 'user' })
-    const authorization = operatorAuth(testApp, userId)
+    const authorization = await operatorAuth(testApp, userId)
     const patch = (body: unknown) =>
       testApp.app.request('/api/v1/account', {
         method: 'PATCH',

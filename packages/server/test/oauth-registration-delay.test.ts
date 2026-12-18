@@ -162,7 +162,7 @@ describe('dynamic client registration budget', () => {
         throw new Error('registration did not return a client id')
       }
       // A grant, not a secret: the row is what makes this client ineligible for eviction.
-      issueTokens(testApp.db, {
+      await issueTokens(testApp.tenant, {
         clientId: connected.clientId,
         userId: admin.id,
         resource: null,

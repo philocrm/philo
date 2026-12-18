@@ -157,7 +157,7 @@ async function listeningApp(): Promise<{ server: TestApp; userAuth: string; fetc
   const server = createTestApp()
   await setupAdmin(server)
   const userId = createPerson(server, { email: 'person@example.com', name: 'Pat Example', role: 'user' })
-  const userAuth = operatorAuth(server, userId)
+  const userAuth = await operatorAuth(server, userId)
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
     publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,

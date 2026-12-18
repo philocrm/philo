@@ -153,7 +153,7 @@ describe('checklist items', () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
     const licence = await item(testApp, admin, 'licence')
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     const listed = await testApp.app.request(`/api/v1/funnels/${licence.funnelId}/checklist`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
     expect((await createItem(testApp, user, { key: 'x', question: 'X?' })).status).toBe(403)
@@ -274,7 +274,7 @@ describe('checklist results', () => {
     const admin = await setupAdmin(testApp)
     await item(testApp, admin, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     expect((await patchChecklist(testApp, user, id, { licence: { result: 'unknown' } })).status).toBe(200)
   })
 

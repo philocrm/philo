@@ -73,7 +73,7 @@ function authed(authorization: string, body: unknown): RequestInit {
 async function signedInUser(testApp: TestApp, email = 'user@example.com'): Promise<{ authorization: string; userId: number }> {
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email, role: 'user' })
-  return { authorization: operatorAuth(testApp, userId), userId }
+  return { authorization: await operatorAuth(testApp, userId), userId }
 }
 
 async function postSubscription(
@@ -170,7 +170,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     const refused = await postSubscription(testApp, first.authorization, 'https://first.example.com/device/extra')
     expect(refused.status).toBe(409)
     const secondId = createPerson(testApp, { email: 'second@example.com', role: 'user' })
-    const secondAuth = operatorAuth(testApp, secondId)
+    const secondAuth = await operatorAuth(testApp, secondId)
 
     const res = await postSubscription(testApp, secondAuth, 'https://second.example.com/device/0')
 
@@ -191,7 +191,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     let firstAuthorization = ''
     for (let account = 0; account < accounts; account += 1) {
       const userId = createPerson(testApp, { email: `person-${account}@example.com`, role: 'user' })
-      const authorization = operatorAuth(testApp, userId)
+      const authorization = await operatorAuth(testApp, userId)
       if (account === 0) firstAuthorization = authorization
       const room = Math.min(MAX_SUBSCRIPTIONS_PER_ACCOUNT, MAX_SUBSCRIPTIONS - account * MAX_SUBSCRIPTIONS_PER_ACCOUNT)
       await fillAccount(testApp, authorization, `person-${account}.example.com`, room)
@@ -207,7 +207,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     expect(replaced.status).toBe(201)
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
     const outsiderId = createPerson(testApp, { email: 'outsider@example.com', role: 'user' })
-    const outsider = operatorAuth(testApp, outsiderId)
+    const outsider = await operatorAuth(testApp, outsiderId)
     const extra = 'https://outsider.example.com/device/0'
     const ceiling = subscriptionIdCeiling(testApp)
 

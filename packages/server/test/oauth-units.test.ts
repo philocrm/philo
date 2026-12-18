@@ -78,8 +78,8 @@ describe('verifyPkce', () => {
   })
 })
 
-function client(testApp: TestApp, redirectUri = 'https://example.com/cb'): string {
-  const result = registerClient(testApp.db, { redirect_uris: [redirectUri] })
+async function client(testApp: TestApp, redirectUri = 'https://example.com/cb'): Promise<string> {
+  const result = await registerClient(testApp.tenant, { redirect_uris: [redirectUri] })
   if (!result.ok) throw new Error(`registration failed: ${result.error}`)
   return result.value.client_id
 }
@@ -88,8 +88,8 @@ describe('authorization codes', () => {
   it('is good for exactly one redemption', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const clientId = client(testApp)
-    const code = createAuthorizationCode(testApp.db, {
+    const clientId = await client(testApp)
+    const code = await createAuthorizationCode(testApp.tenant, {
       clientId,
       userId: 1,
       redirectUri: 'https://example.com/cb',
@@ -99,18 +99,18 @@ describe('authorization codes', () => {
       nonce: null,
     })
 
-    expect(redeemAuthorizationCode(testApp.db, code)?.clientId).toBe(clientId)
-    expect(redeemAuthorizationCode(testApp.db, code)).toBeUndefined()
+    expect((await redeemAuthorizationCode(testApp.tenant, code))?.clientId).toBe(clientId)
+    expect(await redeemAuthorizationCode(testApp.tenant, code)).toBeUndefined()
   })
 
   it('refuses one that has expired, and spends it anyway', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
     const issued = new Date(Date.now() - 60 * 60 * 1000)
-    const code = createAuthorizationCode(
-      testApp.db,
+    const code = await createAuthorizationCode(
+      testApp.tenant,
       {
-        clientId: client(testApp),
+        clientId: await client(testApp),
         userId: 1,
         redirectUri: 'https://example.com/cb',
         codeChallenge: 'challenge',
@@ -121,7 +121,7 @@ describe('authorization codes', () => {
       issued,
     )
 
-    expect(redeemAuthorizationCode(testApp.db, code)).toBeUndefined()
+    expect(await redeemAuthorizationCode(testApp.tenant, code)).toBeUndefined()
   })
 })
 
@@ -129,13 +129,13 @@ describe('access tokens', () => {
   it('ignores a credential that is not one of its own', async () => {
     const testApp = createTestApp()
     // An API key reaches this lookup too, and must not cost a query.
-    expect(resolveAccessToken(testApp.db, 'philo_someapikey')).toBeUndefined()
+    expect(await resolveAccessToken(testApp.tenant, 'philo_someapikey')).toBeUndefined()
   })
 
   it('drops a row that has expired rather than leaving it to accumulate', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const clientId = client(testApp)
+    const clientId = await client(testApp)
     const token = 'philo_at_expired'
     testApp.db
       .insert(accessTokens)
@@ -150,7 +150,7 @@ describe('access tokens', () => {
       })
       .run()
 
-    expect(resolveAccessToken(testApp.db, token)).toBeUndefined()
+    expect(await resolveAccessToken(testApp.tenant, token)).toBeUndefined()
     const hash = createHash('sha256').update(token).digest('hex')
     expect(testApp.db.select().from(accessTokens).all().filter((row) => row.tokenHash === hash)).toHaveLength(0)
   })
@@ -162,27 +162,27 @@ function registrations(testApp: TestApp) {
 }
 
 describe('deleteUnusedClients', () => {
-  it('never sweeps the first-party client, however old and unused', () => {
+  it('never sweeps the first-party client, however old and unused', async () => {
     const testApp = createTestApp()
-    deleteUnusedClients(testApp.db, new Date(Date.now() + 365 * UNUSED_CLIENT_TTL_MS))
-    expect(getClient(testApp.db, FIRST_PARTY_CLIENT_ID)).toBeDefined()
+    await deleteUnusedClients(testApp.tenant, new Date(Date.now() + 365 * UNUSED_CLIENT_TTL_MS))
+    expect(await getClient(testApp.tenant, FIRST_PARTY_CLIENT_ID)).toBeDefined()
   })
 
-  it('sweeps a stale registration that never finished a flow', () => {
+  it('sweeps a stale registration that never finished a flow', async () => {
     const testApp = createTestApp()
     const old = new Date(Date.now() - UNUSED_CLIENT_TTL_MS - 1000)
-    registerClient(testApp.db, { redirect_uris: ['https://example.com/cb'] }, old)
+    await registerClient(testApp.tenant, { redirect_uris: ['https://example.com/cb'] }, old)
 
-    deleteUnusedClients(testApp.db)
+    await deleteUnusedClients(testApp.tenant)
 
     expect(registrations(testApp)).toHaveLength(0)
   })
 
-  it('leaves a fresh registration alone', () => {
+  it('leaves a fresh registration alone', async () => {
     const testApp = createTestApp()
-    registerClient(testApp.db, { redirect_uris: ['https://example.com/cb'] })
+    await registerClient(testApp.tenant, { redirect_uris: ['https://example.com/cb'] })
 
-    deleteUnusedClients(testApp.db)
+    await deleteUnusedClients(testApp.tenant)
 
     expect(registrations(testApp)).toHaveLength(1)
   })
@@ -191,7 +191,7 @@ describe('deleteUnusedClients', () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
     const old = new Date(Date.now() - UNUSED_CLIENT_TTL_MS - 1000)
-    const result = registerClient(testApp.db, { redirect_uris: ['https://example.com/cb'] }, old)
+    const result = await registerClient(testApp.tenant, { redirect_uris: ['https://example.com/cb'] }, old)
     if (!result.ok) throw new Error('registration failed')
     testApp.db
       .insert(accessTokens)
@@ -206,7 +206,7 @@ describe('deleteUnusedClients', () => {
       })
       .run()
 
-    deleteUnusedClients(testApp.db)
+    await deleteUnusedClients(testApp.tenant)
 
     // A working connector must never be swept out from under the operator.
     expect(registrations(testApp)).toHaveLength(1)
@@ -229,20 +229,20 @@ describe('revokeToken', () => {
   it('revokes a refresh token held by the client presenting it', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const clientId = client(testApp)
-    const { refreshToken } = issueTokens(testApp.db, { clientId, userId: 1, resource: null, scope: 'mcp' })
+    const clientId = await client(testApp)
+    const { refreshToken } = await issueTokens(testApp.tenant, { clientId, userId: 1, resource: null, scope: 'mcp' })
 
-    revokeToken(testApp.db, refreshToken, 'someone-else')
-    expect(redeemRefreshToken(testApp.db, refreshToken, clientId)).toBeDefined()
+    await revokeToken(testApp.tenant, refreshToken, 'someone-else')
+    expect(await redeemRefreshToken(testApp.tenant, refreshToken, clientId)).toBeDefined()
   })
 
   it('cuts an access token off at once', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const clientId = client(testApp)
-    const { accessToken } = issueTokens(testApp.db, { clientId, userId: 1, resource: null, scope: 'mcp' })
+    const clientId = await client(testApp)
+    const { accessToken } = await issueTokens(testApp.tenant, { clientId, userId: 1, resource: null, scope: 'mcp' })
 
-    revokeToken(testApp.db, accessToken, clientId)
-    expect(resolveAccessToken(testApp.db, accessToken)).toBeUndefined()
+    await revokeToken(testApp.tenant, accessToken, clientId)
+    expect(await resolveAccessToken(testApp.tenant, accessToken)).toBeUndefined()
   })
 })

@@ -261,8 +261,8 @@ export function createPerson(
 }
 
 /** A fresh operator token for an existing account. */
-export function operatorAuth(testApp: TestApp, userId: number): string {
-  const { accessToken } = issueTokens(testApp.db, {
+export async function operatorAuth(testApp: TestApp, userId: number): Promise<string> {
+  const { accessToken } = await issueTokens(testApp.tenant, {
     clientId: FIRST_PARTY_CLIENT_ID,
     userId,
     resource: null,
@@ -281,6 +281,6 @@ export async function agentAuth(testApp: TestApp, userId: number): Promise<{ aut
     jsonPost({ redirect_uris: ['https://client.example.com/cb'], token_endpoint_auth_method: 'none' }),
   )
   const { client_id: clientId } = (await res.json()) as { client_id: string }
-  const { accessToken } = issueTokens(testApp.db, { clientId, userId, resource: null, scope: MCP_SCOPE })
+  const { accessToken } = await issueTokens(testApp.tenant, { clientId, userId, resource: null, scope: MCP_SCOPE })
   return { authorization: `Bearer ${accessToken}`, clientId }
 }

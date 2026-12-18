@@ -156,9 +156,9 @@ async function harness(tuning: LiveTuning = HELD): Promise<Harness> {
   return { testApp, changes, live, server, port, adminAuthorization, held }
 }
 
-function account(testApp: TestApp, email: string): { id: number; authorization: string } {
+async function account(testApp: TestApp, email: string): Promise<{ id: number; authorization: string }> {
   const id = createPerson(testApp, { email, role: 'user' })
-  return { id, authorization: operatorAuth(testApp, id) }
+  return { id, authorization: await operatorAuth(testApp, id) }
 }
 
 /** Opens a stream and keeps the socket when the server accepted it. */
@@ -194,8 +194,8 @@ function subscriptionCalls(h: Harness): number {
 describe('live stream ceilings', () => {
   it('refuses a non-admin past the per-user ceiling on either stream, and still serves everyone else', async () => {
     const h = await harness()
-    const owner = account(h.testApp, 'owner@example.com')
-    const other = account(h.testApp, 'other@example.com')
+    const owner = await account(h.testApp, 'owner@example.com')
+    const other = await account(h.testApp, 'other@example.com')
 
     await fill(h, EVENTS, owner.authorization, MAX_STREAMS_PER_USER - 1)
     await fill(h, LIVE, owner.authorization, 1)
@@ -225,9 +225,9 @@ describe('live stream ceilings', () => {
 
   it('charges a session, every API key, and an OAuth grant to the same user', async () => {
     const h = await harness()
-    const owner = account(h.testApp, 'owner@example.com')
-    const firstKey = createApiKey(h.testApp.db, owner.id, 'first').key
-    const secondKey = createApiKey(h.testApp.db, owner.id, 'second').key
+    const owner = await account(h.testApp, 'owner@example.com')
+    const firstKey = (await createApiKey(h.testApp.tenant, owner.id, 'first')).key
+    const secondKey = (await createApiKey(h.testApp.tenant, owner.id, 'second')).key
     const grant = await agentAuth(h.testApp, owner.id)
 
     await fill(h, EVENTS, `Bearer ${firstKey}`, MAX_STREAMS_PER_USER - 1)
@@ -244,7 +244,7 @@ describe('live stream ceilings', () => {
   it('refuses a user who is under their own ceiling once the process ceiling is full, including under a burst', async () => {
     const h = await harness()
     const admin = h.adminAuthorization
-    const users = [admin, ...['a', 'b', 'c'].map((name) => account(h.testApp, `${name}@example.com`).authorization)]
+    const users = [admin, ...(await Promise.all(['a', 'b', 'c'].map(async (name) => (await account(h.testApp, `${name}@example.com`)).authorization)))]
     const paths = [EVENTS, LIVE, EVENTS, LIVE]
 
     for (const [index, authorization] of users.entries()) {
@@ -255,7 +255,7 @@ describe('live stream ceilings', () => {
     expect(h.held).toHaveLength(MAX_STREAMS_PER_PROCESS - 1)
     expect(await connections(h.server)).toBe(MAX_STREAMS_PER_PROCESS - 1)
 
-    const fresh = account(h.testApp, 'fresh@example.com')
+    const fresh = await account(h.testApp, 'fresh@example.com')
     const burst = await Promise.all(
       Array.from({ length: 8 }, (_, index) => hold(h, index % 2 === 0 ? EVENTS : LIVE, fresh.authorization)),
     )
@@ -272,7 +272,7 @@ describe('live stream ceilings', () => {
 
   it('lets only the free slots through when many requests arrive together', async () => {
     const h = await harness()
-    const owner = account(h.testApp, 'owner@example.com')
+    const owner = await account(h.testApp, 'owner@example.com')
     await fill(h, EVENTS, owner.authorization, MAX_STREAMS_PER_USER - 1)
 
     const burst = await Promise.all(
@@ -291,7 +291,7 @@ describe('live stream ceilings', () => {
 
   it('frees a slot when the client disconnects, and not before the refusal', async () => {
     const h = await harness()
-    const owner = account(h.testApp, 'owner@example.com')
+    const owner = await account(h.testApp, 'owner@example.com')
     await fill(h, EVENTS, owner.authorization, MAX_STREAMS_PER_USER)
     expectRefused(await hold(h, LIVE, owner.authorization))
     expect(subscriptionCalls(h)).toBe(MAX_STREAMS_PER_USER)
@@ -308,7 +308,7 @@ describe('live stream ceilings', () => {
 
   it('frees a slot when the stream reaches its deadline', async () => {
     const h = await harness({ heartbeatMs: 60_000, maxDurationMs: 1_500 })
-    const owner = account(h.testApp, 'owner@example.com')
+    const owner = await account(h.testApp, 'owner@example.com')
     await fill(h, LIVE, owner.authorization, MAX_STREAMS_PER_USER)
     expectRefused(await hold(h, EVENTS, owner.authorization))
 
@@ -320,7 +320,7 @@ describe('live stream ceilings', () => {
 
   it('does not register a listener for HEAD, a missing credential, or a rejected funnel', async () => {
     const h = await harness()
-    const owner = account(h.testApp, 'owner@example.com')
+    const owner = await account(h.testApp, 'owner@example.com')
     await fill(h, EVENTS, owner.authorization, 1)
     const calls = subscriptionCalls(h)
 

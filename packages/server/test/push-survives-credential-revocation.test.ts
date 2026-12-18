@@ -142,13 +142,13 @@ async function accountWithStolenBearer(testApp: TestApp, admin: string, email: s
   const { user, inviteUrl } = (await invited.json()) as { user: { id: number }; inviteUrl: string }
   expect((await testApp.app.request(pathOf(inviteUrl), form({ name: 'Sam', password: CURRENT_PASSWORD }))).status).toBe(302)
 
-  const stolen = issueTokens(
-    testApp.db,
+  const stolen = await issueTokens(
+    testApp.tenant,
     { clientId: FIRST_PARTY_CLIENT_ID, userId: user.id, resource: null, scope: 'openid operator' },
     new Date(Date.now() - 5000),
   )
   const stolenBearer = `Bearer ${stolen.accessToken}`
-  const currentBearer = operatorAuth(testApp, user.id)
+  const currentBearer = await operatorAuth(testApp, user.id)
   return { userId: user.id, stolenBearer, currentBearer }
 }
 

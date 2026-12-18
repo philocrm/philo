@@ -18,6 +18,7 @@ import type { AuthGuards } from '../auth/routes.ts'
 import { waitOut } from '../auth/rate-limit.ts'
 import type { SessionUser } from '../auth/session.ts'
 import { clientKey } from '../client-key.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { Db } from '../db/index.ts'
 import {
   canonicalRedirectUri,
@@ -74,7 +75,8 @@ const MAX_SCOPE_LENGTH = 512
 const MAX_NAME_LENGTH = 200
 
 export interface OAuthDeps {
-  db: Db
+  /** The tenant whose clients and grants these are — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /** Externally reachable origin. The issuer, and what every advertised URL is built from. */
   publicBaseUrl: string
   trustProxy: boolean
@@ -128,11 +130,11 @@ type AuthorizeCheck =
  * Run identically for the `GET` that renders the page and the `POST` that acts
  * on it, so a form field edited in the browser buys nothing.
  */
-function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unknown>): AuthorizeCheck {
+async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unknown>): Promise<AuthorizeCheck> {
   const clientId = field(params, 'client_id')
   if (clientId === undefined) return { kind: 'refuse', message: 'The request did not name a client.' }
 
-  const client = getClient(deps.db, clientId)
+  const client = await getClient(deps.tenant, clientId)
   if (client === undefined) {
     return { kind: 'refuse', message: 'This application is not registered with Philo.' }
   }
@@ -285,7 +287,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       return oauthError(c, 400, 'invalid_request', 'The request was cancelled.')
     }
 
-    const result = registerClient(deps.db, body)
+    const result = await registerClient(deps.tenant, body)
     if (!result.ok) {
       if (result.error === 'too_many_clients') {
         return oauthError(
@@ -322,7 +324,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
   routes.use('/authorize', csrf({ origin: new URL(deps.publicBaseUrl).origin }))
 
   routes.get('/authorize', async (c) => {
-    const check = checkAuthorizeRequest(deps, c.req.query())
+    const check = await checkAuthorizeRequest(deps, c.req.query())
     if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message), 400)
     if (check.kind === 'redirect') {
       return redirectWithError(c, check.redirectUri, check.state, check.error, check.description)
@@ -330,7 +332,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     return c.html(
       renderConsentPage({
         ...check.request,
-        mode: dialogMode(deps.db, check.request.clientId),
+        mode: dialogMode(deps.tenant.db, check.request.clientId),
         clientName: check.client.clientName,
         clientUri: check.client.clientUri,
       }),
@@ -339,13 +341,13 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
 
   routes.post('/authorize', async (c) => {
     const body = await c.req.parseBody()
-    const check = checkAuthorizeRequest(deps, body)
+    const check = await checkAuthorizeRequest(deps, body)
     if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message), 400)
     if (check.kind === 'redirect') {
       return redirectWithError(c, check.redirectUri, check.state, check.error, check.description)
     }
     const { request } = check
-    const mode = dialogMode(deps.db, request.clientId)
+    const mode = dialogMode(deps.tenant.db, request.clientId)
 
     if (field(body, 'deny') !== undefined) {
       return redirectWithError(
@@ -365,7 +367,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       c.html(
         renderConsentPage({
           ...request,
-          mode: dialogMode(deps.db, request.clientId),
+          mode: dialogMode(deps.tenant.db, request.clientId),
           clientName: check.client.clientName,
           clientUri: check.client.clientUri,
           error: message,
@@ -373,8 +375,8 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
         }),
         status,
       )
-    const approve = (account: SessionUser) => {
-      const code = createAuthorizationCode(deps.db, {
+    const approve = async (account: SessionUser) => {
+      const code = await createAuthorizationCode(deps.tenant, {
         clientId: request.clientId,
         userId: account.id,
         redirectUri: request.redirectUri,
@@ -416,7 +418,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       }
       const rawName = field(body, 'name')?.trim()
       const name = rawName === undefined || rawName === '' ? null : rawName.slice(0, MAX_NAME_LENGTH)
-      const created = createFirstUser(deps.db, { email, passwordHash, name })
+      const created = createFirstUser(deps.tenant.db, { email, passwordHash, name })
       if (created === undefined) return refuse('This instance already has an account. Sign in instead.', 409)
       return approve(created)
     }
@@ -440,7 +442,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
 
     let account: SessionUser | undefined
     try {
-      account = await verifyCredentials(deps.db, email, password)
+      account = await verifyCredentials(deps.tenant.db, email, password)
     } finally {
       hashGate.release()
     }
@@ -453,7 +455,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
 
   routes.post('/token', async (c) => {
     const body = await c.req.parseBody()
-    const client = authenticateClient(deps.db, c, body)
+    const client = await authenticateClient(deps.tenant, c, body)
     if (client === undefined) {
       return oauthError(c, 401, 'invalid_client', 'Client authentication failed.')
     }
@@ -468,26 +470,26 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
   // forgetting it locally.
   routes.post('/revoke', async (c) => {
     const body = await c.req.parseBody()
-    const client = authenticateClient(deps.db, c, body)
+    const client = await authenticateClient(deps.tenant, c, body)
     if (client === undefined) {
       return oauthError(c, 401, 'invalid_client', 'Client authentication failed.')
     }
     const token = field(body, 'token')
     if (token === undefined) return oauthError(c, 400, 'invalid_request', 'token is required.')
-    revokeToken(deps.db, token, client.clientId)
+    await revokeToken(deps.tenant, token, client.clientId)
     return c.body(null, 200)
   })
 
   // OIDC Core §5.3. Only for a token granted `openid`: identity is what the
   // client asked to learn, and a token that never asked has no business here.
-  routes.on(['GET', 'POST'], '/userinfo', (c) => {
+  routes.on(['GET', 'POST'], '/userinfo', async (c) => {
     const token = bearerToken(c.req.header('authorization'))
-    const grant = token === undefined ? undefined : resolveAccessToken(deps.db, token)
+    const grant = token === undefined ? undefined : await resolveAccessToken(deps.tenant, token)
     if (grant === undefined || !hasScope(grant.scope, OPENID_SCOPE)) {
       c.header('WWW-Authenticate', 'Bearer realm="philo", error="invalid_token"')
       return c.json({ error: 'invalid_token' }, 401)
     }
-    const user = userClaims(deps.db, grant.userId)
+    const user = userClaims(deps.tenant.db, grant.userId)
     if (user === undefined) {
       c.header('WWW-Authenticate', 'Bearer realm="philo", error="invalid_token"')
       return c.json({ error: 'invalid_token' }, 401)
@@ -513,7 +515,7 @@ function userClaims(db: Db, userId: number): { sub: string; email: string; name?
 
 /** OIDC Core §2. Signed, never encrypted: it travels only in a TLS response to its own client. */
 async function idToken(deps: OAuthDeps, subject: GrantSubject, nonce: string | null): Promise<string | undefined> {
-  const claims = userClaims(deps.db, subject.userId)
+  const claims = userClaims(deps.tenant.db, subject.userId)
   if (claims === undefined) return undefined
   const { sub, ...rest } = claims
   const jwt = new SignJWT({ ...rest, ...(nonce === null ? {} : { nonce }) })
@@ -540,7 +542,7 @@ async function exchangeCode(
 
   // Redeeming consumes the code whether or not the rest of this succeeds, so a
   // failed exchange cannot be retried with a different verifier.
-  const grant = redeemAuthorizationCode(deps.db, code)
+  const grant = await redeemAuthorizationCode(deps.tenant, code)
   if (grant === undefined || grant.clientId !== client.clientId) {
     return oauthError(c, 400, 'invalid_grant', 'That authorization code is not valid.')
   }
@@ -558,7 +560,7 @@ async function exchangeCode(
     return oauthError(c, 400, 'invalid_target', 'That resource is not one this server issues tokens for.')
   }
   // Access can go between consent and exchange — ADR-0012.
-  if (userWithAccess(deps.db, grant.userId, ROLES_ON_ACCOUNTS) === undefined) {
+  if (userWithAccess(deps.tenant.db, grant.userId, ROLES_ON_ACCOUNTS) === undefined) {
     return oauthError(c, 400, 'invalid_grant', 'That authorization code is not valid.')
   }
 
@@ -568,12 +570,12 @@ async function exchangeCode(
     resource: grant.resource,
     scope: grant.scope,
   }
-  const tokens = issueTokens(deps.db, subject)
+  const tokens = await issueTokens(deps.tenant, subject)
   const id = hasScope(grant.scope, OPENID_SCOPE) ? await idToken(deps, subject, grant.nonce) : undefined
   return tokenResponse(c, tokens, id)
 }
 
-function exchangeRefreshToken(
+async function exchangeRefreshToken(
   deps: OAuthDeps,
   c: Context,
   client: RegisteredClient,
@@ -598,17 +600,17 @@ function exchangeRefreshToken(
 
   // The client is part of the lookup, so presenting someone else's token spends
   // nothing — see `redeemRefreshToken`.
-  const subject = redeemRefreshToken(deps.db, presented, client.clientId)
+  const subject = await redeemRefreshToken(deps.tenant, presented, client.clientId)
   if (subject === undefined) {
     return oauthError(c, 400, 'invalid_grant', 'That refresh token is not valid.')
   }
   // After the redemption, unlike the refusals above, and on purpose: a grant
   // whose account has lost access (ADR-0012) is dead, and spending it is the
   // right outcome rather than a cost.
-  if (userWithAccess(deps.db, subject.userId, ROLES_ON_ACCOUNTS) === undefined) {
+  if (userWithAccess(deps.tenant.db, subject.userId, ROLES_ON_ACCOUNTS) === undefined) {
     return oauthError(c, 400, 'invalid_grant', 'That refresh token is not valid.')
   }
-  return tokenResponse(c, issueTokens(deps.db, subject))
+  return tokenResponse(c, await issueTokens(deps.tenant, subject))
 }
 
 function tokenResponse(c: Context, tokens: IssuedTokens, signedIdToken?: string | undefined) {
@@ -628,16 +630,16 @@ function tokenResponse(c: Context, tokens: IssuedTokens, signedIdToken?: string 
  * `client_secret_basic` or `client_secret_post`; a public client presents only
  * its id, and PKCE is what stands in for the secret it does not have.
  */
-function authenticateClient(
-  db: Db,
+async function authenticateClient(
+  ctx: PhiloTenantContext,
   c: Context,
   body: Record<string, unknown>,
-): RegisteredClient | undefined {
+): Promise<RegisteredClient | undefined> {
   const basic = parseBasicAuth(c.req.header('authorization'))
   const clientId = basic?.clientId ?? field(body, 'client_id')
   if (clientId === undefined) return undefined
 
-  const client = getClient(db, clientId)
+  const client = await getClient(ctx, clientId)
   if (client === undefined) return undefined
 
   if (client.clientSecretHash === null) return client

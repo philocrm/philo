@@ -73,7 +73,7 @@ async function setup(options: { failOn?: () => boolean; retries?: number } = {})
     emailRetry: { maxAttempts: options.retries ?? 3 },
   })
   const admin = await setupAdmin(testApp)
-  const user = operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, createPerson(testApp))
   configureEmail(testApp)
   const stage = stageIds(testApp)[1]!
   const saved = await saveStageTemplate(testApp, admin, stage, {

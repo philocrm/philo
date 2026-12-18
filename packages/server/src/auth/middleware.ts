@@ -4,13 +4,15 @@ import type { Db } from '../db/index.ts'
 import { accessTokens, apiKeys, users } from '../db/schema.ts'
 import { FIRST_PARTY_CLIENT_ID } from '../oauth/first-party.ts'
 import { hashAccessToken, resolveAccessToken } from '../oauth/tokens.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { resolveApiKey } from './api-keys.ts'
 import { verifyExternalToken, type ExternalIdp, type ExternalRefusal } from './external-idp.ts'
 import { ROLES_ON_ACCOUNTS, userWithAccess, type AccessPolicy } from './access.ts'
 import type { Role, SessionUser } from './session.ts'
 
 export interface AuthDeps {
-  db: Db
+  /** The tenant the credential is resolved in — ADR-0027, ADR-0028. */
+  tenant: PhiloTenantContext
   /**
    * Reverse proxies in front of this process, from the config of the same name.
    * Only the throttles read it — a caller behind a proxy would otherwise share
@@ -112,10 +114,10 @@ export async function resolvePrincipal(deps: AuthDeps, token: string): Promise<P
 
 /** As `resolvePrincipal`, keeping the reason an external token was refused with 403. */
 async function resolveCredential(deps: AuthDeps, token: string): Promise<Principal | ExternalRefusal | undefined> {
-  const key = resolveApiKey(deps.db, token)
+  const key = await resolveApiKey(deps.tenant, token)
   if (key !== undefined) return withUser(deps, key.userId, `api_key:${key.id}`, { kind: 'api_key', id: key.id })
 
-  const grant = resolveAccessToken(deps.db, token)
+  const grant = await resolveAccessToken(deps.tenant, token)
   if (grant !== undefined) {
     // The PWA's grant is the person themself; any other client acts for them.
     const actor = grant.clientId === FIRST_PARTY_CLIENT_ID ? (`user:${grant.userId}` as const) : (`oauth:${grant.clientId}` as const)
@@ -123,7 +125,7 @@ async function resolveCredential(deps: AuthDeps, token: string): Promise<Princip
   }
 
   if (deps.externalIdp === undefined) return undefined
-  const external = await verifyExternalToken(deps.db, deps.externalIdp, token)
+  const external = await verifyExternalToken(deps.tenant.db, deps.externalIdp, token)
   if (external === undefined || 'refused' in external) return external
   return {
     user: external.user,
@@ -139,7 +141,7 @@ function withUser(
   actor: Principal['actor'],
   credential: Credential,
 ): Principal | undefined {
-  const user = userWithAccess(deps.db, userId, deps.access ?? ROLES_ON_ACCOUNTS)
+  const user = userWithAccess(deps.tenant.db, userId, deps.access ?? ROLES_ON_ACCOUNTS)
   return user === undefined ? undefined : { user, role: user.role, actor, credential }
 }
 

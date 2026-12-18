@@ -415,7 +415,7 @@ describe('GET /api/v1/leads/:id/events', () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
     const id = await busyLead(testApp, admin)
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     const page = await events(testApp, user, id)
     expect(page.status).toBe(200)
     expect(page.body.total).toBe(4)

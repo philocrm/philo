@@ -253,7 +253,7 @@ describe('other template emails', () => {
     const sender = recordingSender()
     const testApp = createTestApp({ createEmailSender: sender.factory })
     const admin = await setupAdmin(testApp)
-    const user = operatorAuth(testApp, createPerson(testApp))
+    const user = await operatorAuth(testApp, createPerson(testApp))
     configureEmail(testApp)
     const [, stage] = testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position)).all()
     const path = `${TEMPLATES}/stage_changed:${stage!.id}`

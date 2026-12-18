@@ -46,7 +46,7 @@ async function setup(options: { dmarcFails?: boolean; senderHourly?: number; max
   const sender = recordingSender()
   const testApp = createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
-  const user = operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, createPerson(testApp))
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,

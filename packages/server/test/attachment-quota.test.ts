@@ -64,10 +64,10 @@ async function setup() {
   const testApp = createTestApp()
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: 'worker@example.com', role: 'user' })
-  const authorization = operatorAuth(testApp, userId)
-  const apiKey = `Bearer ${createApiKey(testApp.db, userId, 'worker').key}`
+  const authorization = await operatorAuth(testApp, userId)
+  const apiKey = `Bearer ${(await createApiKey(testApp.tenant, userId, 'worker')).key}`
   const otherId = createPerson(testApp, { email: 'other@example.com', role: 'user' })
-  const other = operatorAuth(testApp, otherId)
+  const other = await operatorAuth(testApp, otherId)
   return { testApp, authorization, apiKey, other }
 }
 

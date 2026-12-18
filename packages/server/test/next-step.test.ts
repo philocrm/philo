@@ -130,7 +130,7 @@ describe('setting and clearing a next step', () => {
   it('any user sets it with a note, and the timeline records the dates but not the note', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const authorization = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const authorization = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     const id = await submit(testApp, 'Dana')
     const at = day(2)
 
@@ -321,7 +321,7 @@ describe('the time zone setting', () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_timezone' })
 
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     res = await testApp.app.request('/api/v1/settings/schedule', { headers: { authorization: user } })
     expect(res.status).toBe(403)
   })

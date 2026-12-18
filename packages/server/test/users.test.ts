@@ -127,7 +127,7 @@ describe('GET /api/v1/users', () => {
     createPerson(testApp, { email: 'nobody@example.com', name: 'Nobody', role: null })
     await invite(testApp, admin, { email: 'new@example.com', role: 'admin' })
 
-    const list = await people(testApp, operatorAuth(testApp, userId))
+    const list = await people(testApp, await operatorAuth(testApp, userId))
     expect(list.map(({ email, role, status }) => ({ email, role, status }))).toEqual([
       { email: ADMIN_EMAIL, role: 'admin', status: 'active' },
       { email: 'pat@example.com', role: 'user', status: 'active' },
@@ -252,7 +252,7 @@ describe('changing a person — PATCH /api/v1/users/:id', () => {
     const testApp = createTestApp()
     const { admin } = await adminAndId(testApp)
     const userId = createPerson(testApp)
-    const user = operatorAuth(testApp, userId)
+    const user = await operatorAuth(testApp, userId)
     expect((await testApp.app.request('/api/v1/webhooks', as(user))).status).toBe(403)
 
     const res = await testApp.app.request(`/api/v1/users/${userId}`, json('PATCH', { role: 'admin' }, admin))
@@ -311,16 +311,16 @@ describe('deactivation', () => {
   async function equipped(testApp: TestApp) {
     const { admin } = await adminAndId(testApp)
     const userId = createPerson(testApp)
-    const pwa = operatorAuth(testApp, userId)
-    const { refreshToken } = issueTokens(testApp.db, {
+    const pwa = await operatorAuth(testApp, userId)
+    const { refreshToken } = await issueTokens(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
       userId,
       resource: null,
       scope: 'openid operator',
     })
     const agent = await agentAuth(testApp, userId)
-    const key = createApiKey(testApp.db, userId, 'cron').key
-    createAuthorizationCode(testApp.db, {
+    const key = (await createApiKey(testApp.tenant, userId, 'cron')).key
+    await createAuthorizationCode(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
       userId,
       redirectUri: PWA_REDIRECT,
@@ -383,7 +383,7 @@ describe('deactivation', () => {
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })
-    const key = `Bearer ${createApiKey(testApp.db, user.id, 'cron').key}`
+    const key = `Bearer ${(await createApiKey(testApp.tenant, user.id, 'cron')).key}`
 
     await testApp.app.request(`/api/v1/users/${user.id}`, json('PATCH', { disabled: true }, admin))
     const refused = await signIn(testApp, 'sam@example.com', NEW_PASSWORD)
@@ -401,14 +401,14 @@ describe('reset links — POST /api/v1/users/:id/reset-link', () => {
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })
-    const pwa = operatorAuth(testApp, user.id)
-    const { refreshToken } = issueTokens(testApp.db, {
+    const pwa = await operatorAuth(testApp, user.id)
+    const { refreshToken } = await issueTokens(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
       userId: user.id,
       resource: null,
       scope: 'openid operator',
     })
-    const key = `Bearer ${createApiKey(testApp.db, user.id, 'cron').key}`
+    const key = `Bearer ${(await createApiKey(testApp.tenant, user.id, 'cron')).key}`
 
     const before = Date.now()
     const res = await testApp.app.request(`/api/v1/users/${user.id}/reset-link`, json('POST', {}, admin))
@@ -468,7 +468,7 @@ describe('your own account — /api/v1/account', () => {
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     await useLink(testApp, inviteUrl, { name: 'Sam', password: NEW_PASSWORD })
-    return { admin, userId: user.id, auth: operatorAuth(testApp, user.id) }
+    return { admin, userId: user.id, auth: await operatorAuth(testApp, user.id) }
   }
 
   it('reads and renames it', async () => {
@@ -506,10 +506,10 @@ describe('your own account — /api/v1/account', () => {
   it('changes the password with the current one, and signs out the other sessions', async () => {
     const testApp = createTestApp()
     const { userId } = await signedInPerson(testApp)
-    const here = issueTokens(testApp.db, { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' })
+    const here = await issueTokens(testApp.tenant, { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' })
     // Signed in a moment earlier on another device: a pair is told apart by when it was issued.
-    const elsewhere = issueTokens(
-      testApp.db,
+    const elsewhere = await issueTokens(
+      testApp.tenant,
       { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' },
       new Date(Date.now() - 5000),
     )

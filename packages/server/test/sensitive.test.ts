@@ -61,7 +61,7 @@ describe('flagging inbound mail', () => {
   it('flags a reply and an imported .eml, hiding nothing', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const user = operatorAuth(testApp, createPerson(testApp))
+    const user = await operatorAuth(testApp, createPerson(testApp))
     configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
     receiver = await startReceiver({
       tenant: testApp.tenant,

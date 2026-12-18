@@ -84,9 +84,9 @@ async function setup(approval: 'off' | 'agents' | 'everyone') {
   const testApp = createTestApp({ createEmailSender: sender.factory })
   const admin = await setupAdmin(testApp)
   const personId = createPerson(testApp)
-  const user = operatorAuth(testApp, personId)
+  const user = await operatorAuth(testApp, personId)
   const agent = (await agentAuth(testApp, personId)).authorization
-  const apiKey = `Bearer ${createApiKey(testApp.db, personId, 'worker').key}`
+  const apiKey = `Bearer ${(await createApiKey(testApp.tenant, personId, 'worker')).key}`
   configureEmail(testApp)
   const set = await testApp.app.request('/api/v1/funnels/1', request('PATCH', { approval }, admin))
   expect(set.status).toBe(200)

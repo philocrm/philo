@@ -42,7 +42,7 @@ async function setup(options: { dmarcFails?: boolean } = {}) {
   const testApp = createTestApp()
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: USER_EMAIL })
-  const user = operatorAuth(testApp, userId)
+  const user = await operatorAuth(testApp, userId)
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,

@@ -254,7 +254,7 @@ function signInConfig(options: AppOptions) {
  */
 export function createApp(options: AppOptions): Hono<AuthEnv> {
   const deps: AuthDeps = {
-    db: options.tenant.db,
+    tenant: options.tenant,
     trustProxy: options.trustProxy,
     externalIdp: options.externalIdp,
     access: options.access ?? accessPolicyOf(options.externalIdp),
@@ -337,7 +337,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     hostTokenResources: options.webHost?.tokenResources ?? [],
   }
   app.get(WEB_CONFIG_PATH, (c) => c.json(webConfig))
-  app.route(`${API_PREFIX}/api-keys`, createApiKeyRoutes({ db: options.tenant.db, externalIdp: options.externalIdp }))
+  app.route(`${API_PREFIX}/api-keys`, createApiKeyRoutes({ tenant: options.tenant, externalIdp: options.externalIdp }))
   app.route(
     `${API_PREFIX}/leads`,
     createLeadRoutes({
@@ -414,7 +414,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     app.route(
       '/oauth',
       createOAuthRoutes({
-        db: options.tenant.db,
+        tenant: options.tenant,
         publicBaseUrl: options.publicBaseUrl,
         mcpUrl: options.mcpUrl,
         trustProxy: options.trustProxy,

@@ -2,7 +2,8 @@ import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/share
 import { OAuthClientMetadataSchema } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { and, asc, eq, inArray, lt, ne, notExists, sql } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { accessTokens, authorizationCodes, oauthClients, refreshTokens } from '../db/schema.ts'
 import { FIRST_PARTY_CLIENT_ID } from './first-party.ts'
 
@@ -129,11 +130,11 @@ export type RegistrationError =
  * connector a month after it was set up, with nothing on screen saying why, and
  * the secret is 256 bits of CSPRNG output rather than anything guessable.
  */
-export function registerClient(
-  db: Db,
+export async function registerClient(
+  ctx: PhiloTenantContext,
   metadata: unknown,
   now = new Date(),
-): { ok: true; value: OAuthClientInformationFull } | { ok: false; error: RegistrationError } {
+): Promise<{ ok: true; value: OAuthClientInformationFull } | { ok: false; error: RegistrationError }> {
   const parsed = OAuthClientMetadataSchema.safeParse(metadata)
   if (!parsed.success) return { ok: false, error: 'invalid_client_metadata' }
 
@@ -150,22 +151,22 @@ export function registerClient(
   const authMethod = parsed.data.token_endpoint_auth_method ?? DEFAULT_AUTH_METHOD
   if (!AUTH_METHODS.has(authMethod)) return { ok: false, error: 'unsupported_auth_method' }
 
-  // Before the insert, so a stale registration frees the slot it is holding.
-  deleteUnusedClients(db, now)
-  if (countClients(db) >= MAX_REGISTERED_CLIENTS) {
-    evictOldestUnusedClients(db, MAX_REGISTERED_CLIENTS - 1)
-    // Only when every remaining slot holds a live grant, which no stranger can
-    // arrange — reaching one takes the operator's password.
-    if (countClients(db) >= MAX_REGISTERED_CLIENTS) return { ok: false, error: 'too_many_clients' }
-  }
-
   const clientId = randomUUID()
   const secret = authMethod === 'none' ? undefined : randomBytes(SECRET_BYTES).toString('base64url')
   const clientName = truncate(parsed.data.client_name, MAX_CLIENT_NAME_LENGTH)
   const clientUri = truncate(parsed.data.client_uri, MAX_CLIENT_URI_LENGTH)
 
-  db.insert(oauthClients)
-    .values({
+  // One transaction: the slot check and the insert must not interleave with another registration.
+  const registered = await transaction(ctx, async (tx) => {
+    // Before the insert, so a stale registration frees the slot it is holding.
+    await sweepUnusedClients(tx, now)
+    if ((await countClients(tx)) >= MAX_REGISTERED_CLIENTS) {
+      await evictOldestUnusedClients(tx, MAX_REGISTERED_CLIENTS - 1)
+      // Only when every remaining slot holds a live grant, which no stranger can
+      // arrange — reaching one takes the operator's password.
+      if ((await countClients(tx)) >= MAX_REGISTERED_CLIENTS) return false
+    }
+    await tx.insert(oauthClients).values({
       clientId,
       clientSecretHash: secret === undefined ? null : hashSecret(secret),
       clientName,
@@ -174,7 +175,9 @@ export function registerClient(
       tokenEndpointAuthMethod: authMethod,
       createdAt: now,
     })
-    .run()
+    return true
+  })
+  if (!registered) return { ok: false, error: 'too_many_clients' }
 
   const issuedAt = Math.floor(now.getTime() / 1000)
   return {
@@ -194,8 +197,9 @@ export function registerClient(
   }
 }
 
-export function getClient(db: Db, clientId: string): RegisteredClient | undefined {
-  const [row] = db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).limit(1).all()
+export async function getClient(ctx: PhiloTenantContext, clientId: string): Promise<RegisteredClient | undefined> {
+  const { db } = ctx
+  const [row] = await db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).limit(1)
   if (row === undefined) return undefined
   return {
     clientId: row.clientId,
@@ -243,8 +247,8 @@ export function clientSecretMatches(client: RegisteredClient, presented: string)
   return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
-function countClients(db: Db): number {
-  const [row] = db.select({ count: sql<number>`count(*)` }).from(oauthClients).all()
+async function countClients(db: Executor): Promise<number> {
+  const [row] = await db.select({ count: sql<number>`count(*)` }).from(oauthClients)
   return row?.count ?? 0
 }
 
@@ -254,7 +258,7 @@ function countClients(db: Db): number {
  * qualified by this, so none of it can reach a working connector. The PWA's own
  * row is never a candidate: it is configuration, not a registration.
  */
-function isUnused(db: Db) {
+function isUnused(db: Executor) {
   return and(
     ne(oauthClients.clientId, FIRST_PARTY_CLIENT_ID),
     notExists(
@@ -273,11 +277,13 @@ function isUnused(db: Db) {
 }
 
 /** Sweeps registrations that were never used and are past the grace period. */
-export function deleteUnusedClients(db: Db, now = new Date()): void {
+export async function deleteUnusedClients(ctx: PhiloTenantContext, now = new Date()): Promise<void> {
+  await sweepUnusedClients(ctx.db, now)
+}
+
+async function sweepUnusedClients(db: Executor, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - UNUSED_CLIENT_TTL_MS)
-  db.delete(oauthClients)
-    .where(and(lt(oauthClients.createdAt, cutoff), isUnused(db)))
-    .run()
+  await db.delete(oauthClients).where(and(lt(oauthClients.createdAt, cutoff), isUnused(db)))
 }
 
 /**
@@ -286,17 +292,16 @@ export function deleteUnusedClients(db: Db, now = new Date()): void {
  * holding a stranger's day-old registration costs the operator the ability to
  * connect anything at all.
  */
-function evictOldestUnusedClients(db: Db, target: number): void {
-  const surplus = countClients(db) - target
+async function evictOldestUnusedClients(db: Executor, target: number): Promise<void> {
+  const surplus = await countClients(db) - target
   if (surplus <= 0) return
-  const doomed = db
+  const doomed = (await db
     .select({ clientId: oauthClients.clientId })
     .from(oauthClients)
     .where(isUnused(db))
     .orderBy(asc(oauthClients.createdAt))
-    .limit(surplus)
-    .all()
+    .limit(surplus))
     .map((row) => row.clientId)
   if (doomed.length === 0) return
-  db.delete(oauthClients).where(inArray(oauthClients.clientId, doomed)).run()
+  await db.delete(oauthClients).where(inArray(oauthClients.clientId, doomed))
 }

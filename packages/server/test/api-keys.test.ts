@@ -120,95 +120,95 @@ function owner(testApp: TestApp, email = 'owner@example.com'): number {
 }
 
 describe('api key storage', () => {
-  it('stores a hash and a prefix, never the secret', () => {
+  it('stores a hash and a prefix, never the secret', async () => {
     const testApp = createTestApp()
-    const { key } = createApiKey(testApp.db, owner(testApp), 'Cron job')
+    const { key } = await createApiKey(testApp.tenant, owner(testApp), 'Cron job')
 
     const [row] = testApp.db.select().from(apiKeys).all()
     expect(row?.keyHash).toBe(hashApiKey(key))
     expect(JSON.stringify(row)).not.toContain(key.slice(API_KEY_PREFIX.length))
   })
 
-  it('resolves a live key and refuses anything else', () => {
+  it('resolves a live key and refuses anything else', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    const { key, record } = createApiKey(testApp.db, userId, 'Cron job')
+    const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
 
-    expect(resolveApiKey(testApp.db, key)).toEqual({ id: record.id, name: 'Cron job', userId })
-    expect(resolveApiKey(testApp.db, generateApiKey())).toBeUndefined()
+    expect(await resolveApiKey(testApp.tenant, key)).toEqual({ id: record.id, name: 'Cron job', userId })
+    expect(await resolveApiKey(testApp.tenant, generateApiKey())).toBeUndefined()
     // No prefix: rejected before it can even be looked up.
-    expect(resolveApiKey(testApp.db, 'not-a-philo-key')).toBeUndefined()
-    expect(resolveApiKey(testApp.db, '')).toBeUndefined()
+    expect(await resolveApiKey(testApp.tenant, 'not-a-philo-key')).toBeUndefined()
+    expect(await resolveApiKey(testApp.tenant, '')).toBeUndefined()
   })
 
-  it('stamps last use, then leaves it alone until the resolution has passed', () => {
+  it('stamps last use, then leaves it alone until the resolution has passed', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    const { key, record } = createApiKey(testApp.db, userId, 'Cron job')
+    const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
     const start = new Date('2026-08-01T10:00:00.000Z')
 
-    expect(listApiKeys(testApp.db, userId)[0]?.lastUsedAt).toBeNull()
+    expect((await listApiKeys(testApp.tenant, userId))[0]?.lastUsedAt).toBeNull()
 
-    resolveApiKey(testApp.db, key, start)
-    expect(listApiKeys(testApp.db, userId)[0]?.lastUsedAt).toEqual(start)
+    await resolveApiKey(testApp.tenant, key, start)
+    expect((await listApiKeys(testApp.tenant, userId))[0]?.lastUsedAt).toEqual(start)
 
     const soon = new Date(start.getTime() + API_KEY_LAST_USED_RESOLUTION_MS - 1)
-    resolveApiKey(testApp.db, key, soon)
-    expect(listApiKeys(testApp.db, userId)[0]?.lastUsedAt).toEqual(start)
+    await resolveApiKey(testApp.tenant, key, soon)
+    expect((await listApiKeys(testApp.tenant, userId))[0]?.lastUsedAt).toEqual(start)
 
     const later = new Date(start.getTime() + API_KEY_LAST_USED_RESOLUTION_MS)
-    resolveApiKey(testApp.db, key, later)
-    expect(listApiKeys(testApp.db, userId)[0]?.lastUsedAt).toEqual(later)
+    await resolveApiKey(testApp.tenant, key, later)
+    expect((await listApiKeys(testApp.tenant, userId))[0]?.lastUsedAt).toEqual(later)
 
     expect(record.lastUsedAt).toBeNull()
   })
 
-  it('revokes once, and says so when there is nothing left to revoke', () => {
+  it('revokes once, and says so when there is nothing left to revoke', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    const { key, record } = createApiKey(testApp.db, userId, 'Cron job')
+    const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
 
-    expect(revokeApiKey(testApp.db, userId, record.id)).toBe(true)
-    expect(revokeApiKey(testApp.db, userId, record.id)).toBe(false)
-    expect(resolveApiKey(testApp.db, key)).toBeUndefined()
+    expect(await revokeApiKey(testApp.tenant, userId, record.id)).toBe(true)
+    expect(await revokeApiKey(testApp.tenant, userId, record.id)).toBe(false)
+    expect(await resolveApiKey(testApp.tenant, key)).toBeUndefined()
   })
 
-  it('lists newest first', () => {
+  it('lists newest first', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    createApiKey(testApp.db, userId, 'First')
-    createApiKey(testApp.db, userId, 'Second')
+    await createApiKey(testApp.tenant, userId, 'First')
+    await createApiKey(testApp.tenant, userId, 'Second')
 
-    expect(listApiKeys(testApp.db, userId).map((row) => row.name)).toEqual(['Second', 'First'])
+    expect((await listApiKeys(testApp.tenant, userId)).map((row) => row.name)).toEqual(['Second', 'First'])
   })
 
-  it('keeps each user to their own keys', () => {
+  it('keeps each user to their own keys', async () => {
     const testApp = createTestApp()
     const mine = owner(testApp)
     const theirs = owner(testApp, 'someone@example.com')
-    const { record } = createApiKey(testApp.db, theirs, 'Theirs')
+    const { record } = await createApiKey(testApp.tenant, theirs, 'Theirs')
 
-    expect(listApiKeys(testApp.db, mine)).toEqual([])
-    expect(revokeApiKey(testApp.db, mine, record.id)).toBe(false)
-    expect(listApiKeys(testApp.db, theirs)).toHaveLength(1)
+    expect(await listApiKeys(testApp.tenant, mine)).toEqual([])
+    expect(await revokeApiKey(testApp.tenant, mine, record.id)).toBe(false)
+    expect(await listApiKeys(testApp.tenant, theirs)).toHaveLength(1)
   })
 
-  it('resolves a key nobody owns to nobody', () => {
+  it('resolves a key nobody owns to nobody', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    const { key, record } = createApiKey(testApp.db, userId, 'Orphan')
+    const { key, record } = await createApiKey(testApp.tenant, userId, 'Orphan')
     testApp.db.update(apiKeys).set({ userId: null }).where(eq(apiKeys.id, record.id)).run()
 
-    expect(resolveApiKey(testApp.db, key)).toBeUndefined()
+    expect(await resolveApiKey(testApp.tenant, key)).toBeUndefined()
   })
 
-  it('goes with its user', () => {
+  it('goes with its user', async () => {
     const testApp = createTestApp()
     const userId = owner(testApp)
-    const { key } = createApiKey(testApp.db, userId, 'Cron job')
+    const { key } = await createApiKey(testApp.tenant, userId, 'Cron job')
     testApp.db.delete(users).where(eq(users.id, userId)).run()
 
-    expect(resolveApiKey(testApp.db, key)).toBeUndefined()
+    expect(await resolveApiKey(testApp.tenant, key)).toBeUndefined()
     expect(testApp.db.select().from(apiKeys).all()).toHaveLength(0)
   })
 })

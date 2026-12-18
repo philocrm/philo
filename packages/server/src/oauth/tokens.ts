@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { and, eq, lt } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { accessTokens, authorizationCodes, refreshTokens } from '../db/schema.ts'
 import { FIRST_PARTY_CLIENT_ID } from './first-party.ts'
 
@@ -92,14 +93,15 @@ export interface IssuedTokens {
   scope: string
 }
 
-export function createAuthorizationCode(
-  db: Db,
+export async function createAuthorizationCode(
+  ctx: PhiloTenantContext,
   grant: AuthorizationCodeGrant,
   now = new Date(),
-): string {
-  deleteExpiredGrants(db, now)
+): Promise<string> {
+  const { db } = ctx
+  await deleteExpiredGrants(db, now)
   const code = generate(CODE_PREFIX)
-  db.insert(authorizationCodes)
+  await db.insert(authorizationCodes)
     .values({
       codeHash: hashToken(code),
       clientId: grant.clientId,
@@ -112,7 +114,6 @@ export function createAuthorizationCode(
       createdAt: now,
       expiresAt: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS),
     })
-    .run()
   return code
 }
 
@@ -123,16 +124,16 @@ export function createAuthorizationCode(
  * exactly one attempt — a replay finds nothing, which is what makes an
  * intercepted code worthless once the real client has used it.
  */
-export function redeemAuthorizationCode(
-  db: Db,
+export async function redeemAuthorizationCode(
+  ctx: PhiloTenantContext,
   code: string,
   now = new Date(),
-): AuthorizationCodeGrant | undefined {
-  const [row] = db
+): Promise<AuthorizationCodeGrant | undefined> {
+  const { db } = ctx
+  const [row] = await db
     .delete(authorizationCodes)
     .where(eq(authorizationCodes.codeHash, hashToken(code)))
     .returning()
-    .all()
   if (row === undefined) return undefined
   if (row.expiresAt.getTime() <= now.getTime()) return undefined
   return {
@@ -152,8 +153,8 @@ export function redeemAuthorizationCode(
  * issued alongside the caller's access token, and keeps that pair alone. Give
  * the pair its own link before changing either timestamp.
  */
-export function issueTokens(db: Db, subject: GrantSubject, now = new Date()): IssuedTokens {
-  deleteExpiredGrants(db, now)
+export async function issueTokens(ctx: PhiloTenantContext, subject: GrantSubject, now = new Date()): Promise<IssuedTokens> {
+  await deleteExpiredGrants(ctx.db, now)
   const accessToken = generate(ACCESS_PREFIX)
   const refreshToken = generate(REFRESH_PREFIX)
   const values = {
@@ -163,20 +164,19 @@ export function issueTokens(db: Db, subject: GrantSubject, now = new Date()): Is
     scope: subject.scope,
     createdAt: now,
   }
-  db.insert(accessTokens)
-    .values({
+  // The pair lands together or not at all.
+  await transaction(ctx, async (tx) => {
+    await tx.insert(accessTokens).values({
       ...values,
       tokenHash: hashToken(accessToken),
       expiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_MS),
     })
-    .run()
-  db.insert(refreshTokens)
-    .values({
+    await tx.insert(refreshTokens).values({
       ...values,
       tokenHash: hashToken(refreshToken),
       expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL_MS),
     })
-    .run()
+  })
   return { accessToken, refreshToken, expiresIn: Math.floor(ACCESS_TOKEN_TTL_MS / 1000), scope: subject.scope }
 }
 
@@ -197,18 +197,18 @@ export function issueTokens(db: Db, subject: GrantSubject, now = new Date()): Is
  * the thief does. Detecting the reuse and revoking the whole family is the
  * upgrade, and it is deliberately not here — see ADR-0005.
  */
-export function redeemRefreshToken(
-  db: Db,
+export async function redeemRefreshToken(
+  ctx: PhiloTenantContext,
   token: string,
   clientId: string,
   now = new Date(),
-): GrantSubject | undefined {
+): Promise<GrantSubject | undefined> {
+  const { db } = ctx
   if (!token.startsWith(REFRESH_PREFIX)) return undefined
-  const [row] = db
+  const [row] = await db
     .delete(refreshTokens)
     .where(and(eq(refreshTokens.tokenHash, hashToken(token)), eq(refreshTokens.clientId, clientId)))
     .returning()
-    .all()
   if (row === undefined) return undefined
   if (row.expiresAt.getTime() <= now.getTime()) return undefined
   return { clientId: row.clientId, userId: row.userId, resource: row.resource, scope: row.scope }
@@ -223,20 +223,20 @@ export interface AccessTokenPrincipal {
 }
 
 /** The grant behind a presented access token, or undefined. */
-export function resolveAccessToken(db: Db, token: string, now = new Date()): AccessTokenPrincipal | undefined {
+export async function resolveAccessToken(ctx: PhiloTenantContext, token: string, now = new Date()): Promise<AccessTokenPrincipal | undefined> {
+  const { db } = ctx
   // Cheap reject before touching the database: the bearer header is
   // attacker-controlled, and an API key reaches this function too.
   if (!token.startsWith(ACCESS_PREFIX)) return undefined
 
-  const [row] = db
+  const [row] = await db
     .select()
     .from(accessTokens)
     .where(eq(accessTokens.tokenHash, hashToken(token)))
     .limit(1)
-    .all()
   if (row === undefined) return undefined
   if (row.expiresAt.getTime() <= now.getTime()) {
-    db.delete(accessTokens).where(eq(accessTokens.tokenHash, row.tokenHash)).run()
+    await db.delete(accessTokens).where(eq(accessTokens.tokenHash, row.tokenHash))
     return undefined
   }
   return {
@@ -253,16 +253,15 @@ export function resolveAccessToken(db: Db, token: string, now = new Date()): Acc
  * hold is ignored rather than refused, as §2.2 requires, so revocation cannot
  * be used to probe which tokens exist.
  */
-export function revokeToken(db: Db, token: string, clientId: string): void {
+export async function revokeToken(ctx: PhiloTenantContext, token: string, clientId: string): Promise<void> {
+  const { db } = ctx
   const tokenHash = hashToken(token)
   if (token.startsWith(REFRESH_PREFIX)) {
-    db.delete(refreshTokens)
+    await db.delete(refreshTokens)
       .where(and(eq(refreshTokens.tokenHash, tokenHash), eq(refreshTokens.clientId, clientId)))
-      .run()
   } else if (token.startsWith(ACCESS_PREFIX)) {
-    db.delete(accessTokens)
+    await db.delete(accessTokens)
       .where(and(eq(accessTokens.tokenHash, tokenHash), eq(accessTokens.clientId, clientId)))
-      .run()
   }
 }
 
@@ -282,8 +281,8 @@ export function verifyPkce(codeChallenge: string, codeVerifier: string): boolean
  * Grants are minted rarely and the expiry indexes make this cheap, so issuing
  * one is a natural place to keep dead rows from accumulating forever.
  */
-export function deleteExpiredGrants(db: Db, now = new Date()): void {
-  db.delete(authorizationCodes).where(lt(authorizationCodes.expiresAt, now)).run()
-  db.delete(accessTokens).where(lt(accessTokens.expiresAt, now)).run()
-  db.delete(refreshTokens).where(lt(refreshTokens.expiresAt, now)).run()
+export async function deleteExpiredGrants(db: Executor, now = new Date()): Promise<void> {
+  await db.delete(authorizationCodes).where(lt(authorizationCodes.expiresAt, now))
+  await db.delete(accessTokens).where(lt(accessTokens.expiresAt, now))
+  await db.delete(refreshTokens).where(lt(refreshTokens.expiresAt, now))
 }

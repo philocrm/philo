@@ -238,7 +238,7 @@ describe('push subscription SSRF', () => {
       const { testApp, settled } = startApp()
 
       await setupAdmin(testApp)
-      const authorization = operatorAuth(testApp, createPerson(testApp))
+      const authorization = await operatorAuth(testApp, createPerson(testApp))
       // Settings are admin-only. This token is a signed-in non-admin.
       const settings = await testApp.app.request('/api/v1/settings/email', { headers: { authorization } })
       expect(settings.status).toBe(403)

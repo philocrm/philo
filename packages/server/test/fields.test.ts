@@ -194,7 +194,7 @@ describe('field definitions', () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
     const years = await field(testApp, admin, { key: 'years', label: 'Years', type: 'number' })
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
 
     const listed = await testApp.app.request(`/api/v1/funnels/${years.funnelId}/fields`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
@@ -418,7 +418,7 @@ describe('field values', () => {
     const admin = await setupAdmin(testApp)
     await standardFields(testApp, admin)
     const id = await submit(testApp, { email: 'dana@example.com' })
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     expect((await patchValues(testApp, user, id, { years: 2 })).status).toBe(200)
   })
 

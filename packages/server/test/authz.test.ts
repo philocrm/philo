@@ -40,7 +40,7 @@ function json(method: string, body: unknown, authorization: string): RequestInit
 async function twoPeople(testApp: TestApp): Promise<{ admin: string; user: string; userId: number }> {
   const admin = await setupAdmin(testApp)
   const userId = createPerson(testApp)
-  return { admin, user: operatorAuth(testApp, userId), userId }
+  return { admin, user: await operatorAuth(testApp, userId), userId }
 }
 
 /**
@@ -287,7 +287,7 @@ describe('roles on every credential', () => {
   it("gives a user's API key and connector token the user's role, no more", async () => {
     const testApp = createTestApp()
     const { userId } = await twoPeople(testApp)
-    const key = `Bearer ${createApiKey(testApp.db, userId, 'agent').key}`
+    const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
     const { authorization: connector } = await agentAuth(testApp, userId)
 
     for (const credential of [key, connector]) {
@@ -302,8 +302,8 @@ describe('roles on every credential', () => {
   it('takes a role change on the next request of every credential', async () => {
     const testApp = createTestApp()
     const { userId } = await twoPeople(testApp)
-    const pwa = operatorAuth(testApp, userId)
-    const key = `Bearer ${createApiKey(testApp.db, userId, 'agent').key}`
+    const pwa = await operatorAuth(testApp, userId)
+    const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
 
     testApp.db.update(users).set({ role: 'admin' }).where(eq(users.id, userId)).run()
     for (const credential of [pwa, key]) {
@@ -319,8 +319,8 @@ describe('roles on every credential', () => {
   it('refuses every credential of a deactivated or no-access account', async () => {
     const testApp = createTestApp()
     const { userId } = await twoPeople(testApp)
-    const pwa = operatorAuth(testApp, userId)
-    const key = `Bearer ${createApiKey(testApp.db, userId, 'agent').key}`
+    const pwa = await operatorAuth(testApp, userId)
+    const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
 
     testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId)).run()
     for (const credential of [pwa, key]) {
@@ -449,7 +449,7 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
     const testApp = createTestApp()
     const userId = await accountWithPassword(testApp)
     const { verifier, challenge } = pkcePair()
-    const code = createAuthorizationCode(testApp.db, {
+    const code = await createAuthorizationCode(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
       userId,
       redirectUri: PWA_REDIRECT,
@@ -481,7 +481,7 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
   it('at the token endpoint, for a refresh token', async () => {
     const testApp = createTestApp()
     const userId = await accountWithPassword(testApp)
-    const { refreshToken } = issueTokens(testApp.db, {
+    const { refreshToken } = await issueTokens(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
       userId,
       resource: null,
@@ -504,7 +504,7 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
   it('at /oauth/userinfo', async () => {
     const testApp = createTestApp()
     const userId = await accountWithPassword(testApp)
-    const authorization = operatorAuth(testApp, userId)
+    const authorization = await operatorAuth(testApp, userId)
     expect((await testApp.app.request('/oauth/userinfo', as(authorization))).status).toBe(200)
 
     testApp.db.update(users).set(change).where(eq(users.id, userId)).run()

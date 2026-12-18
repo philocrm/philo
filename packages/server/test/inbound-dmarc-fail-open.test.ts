@@ -79,7 +79,7 @@ async function setup(): Promise<{ testApp: TestApp; userId: number; leadId: numb
   const testApp = createTestApp()
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: STAFF })
-  const user = operatorAuth(testApp, userId)
+  const user = await operatorAuth(testApp, userId)
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,

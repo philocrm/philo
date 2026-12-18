@@ -71,7 +71,7 @@ async function setup(
   const sender = recordingSender()
   const testApp = createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
-  const user = operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, createPerson(testApp))
   configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
 
   // Both in-flight messages reach the check that sits after this await, or

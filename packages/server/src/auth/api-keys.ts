@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { apiKeys } from '../db/schema.ts'
 
 /** DESIGN.md (Auth and access). Also what makes a leaked key greppable. */
@@ -82,9 +82,10 @@ export interface CreatedApiKey {
   key: string
 }
 
-export function createApiKey(db: Db, userId: number, name: string, now = new Date()): CreatedApiKey {
+export async function createApiKey(ctx: PhiloTenantContext, userId: number, name: string, now = new Date()): Promise<CreatedApiKey> {
+  const { db } = ctx
   const key = generateApiKey()
-  const [row] = db
+  const [row] = await db
     .insert(apiKeys)
     .values({
       userId,
@@ -100,14 +101,14 @@ export function createApiKey(db: Db, userId: number, name: string, now = new Dat
       createdAt: apiKeys.createdAt,
       lastUsedAt: apiKeys.lastUsedAt,
     })
-    .all()
   if (row === undefined) throw new Error('api key insert returned no row')
   return { record: row, key }
 }
 
 /** One user's keys, newest first: the one just created is the one being looked for. */
-export function listApiKeys(db: Db, userId: number): ApiKeyRecord[] {
-  return db
+export async function listApiKeys(ctx: PhiloTenantContext, userId: number): Promise<ApiKeyRecord[]> {
+  const { db } = ctx
+  return await db
     .select({
       id: apiKeys.id,
       name: apiKeys.name,
@@ -118,20 +119,19 @@ export function listApiKeys(db: Db, userId: number): ApiKeyRecord[] {
     .from(apiKeys)
     .where(eq(apiKeys.userId, userId))
     .orderBy(desc(apiKeys.id))
-    .all()
 }
 
 /**
  * True when a row was actually removed, so a repeat revoke can answer 404.
  * Scoped to the user, so another user's key reads as not found.
  */
-export function revokeApiKey(db: Db, userId: number, id: number): boolean {
+export async function revokeApiKey(ctx: PhiloTenantContext, userId: number, id: number): Promise<boolean> {
+  const { db } = ctx
   return (
-    db
+    (await db
       .delete(apiKeys)
       .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId)))
-      .returning({ id: apiKeys.id })
-      .all().length > 0
+      .returning({ id: apiKeys.id })).length > 0
   )
 }
 
@@ -140,24 +140,24 @@ export function revokeApiKey(db: Db, userId: number, id: number): boolean {
  * so a revoked key stops resolving on the very next request — there is no
  * cached token to outlive it.
  */
-export function resolveApiKey(db: Db, key: string, now = new Date()): ApiKeyPrincipal | undefined {
+export async function resolveApiKey(ctx: PhiloTenantContext, key: string, now = new Date()): Promise<ApiKeyPrincipal | undefined> {
+  const { db } = ctx
   // Cheap reject before touching the database: anything without the prefix is
   // not one of ours, and the bearer header is attacker-controlled.
   if (!key.startsWith(API_KEY_PREFIX)) return undefined
 
-  const [row] = db
+  const [row] = await db
     .select({ id: apiKeys.id, name: apiKeys.name, userId: apiKeys.userId, lastUsedAt: apiKeys.lastUsedAt })
     .from(apiKeys)
     .where(eq(apiKeys.keyHash, hashApiKey(key)))
     .limit(1)
-    .all()
   // A key nobody owns acts for nobody — see the column's note in schema.ts.
   if (row === undefined || row.userId === null) return undefined
 
   const stale =
     row.lastUsedAt === null ||
     now.getTime() - row.lastUsedAt.getTime() >= API_KEY_LAST_USED_RESOLUTION_MS
-  if (stale) db.update(apiKeys).set({ lastUsedAt: now }).where(eq(apiKeys.id, row.id)).run()
+  if (stale) await db.update(apiKeys).set({ lastUsedAt: now }).where(eq(apiKeys.id, row.id))
 
   return { id: row.id, name: row.name, userId: row.userId }
 }

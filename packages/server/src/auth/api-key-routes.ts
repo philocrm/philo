@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import type { Db } from '../db/index.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { users } from '../db/schema.ts'
 import { readJsonBody } from '../json-body.ts'
 import {
@@ -15,7 +15,7 @@ import type { ExternalIdp } from './external-idp.ts'
 import { adminRequired, currentUser, principalRole, type AuthEnv } from './middleware.ts'
 
 export interface ApiKeyRoutesDeps {
-  db: Db
+  tenant: PhiloTenantContext
   /** For the admin-scope challenge when a key is refused — ADR-0012. */
   externalIdp?: ExternalIdp | undefined
 }
@@ -43,7 +43,7 @@ export function createApiKeyRoutes(deps: ApiKeyRoutesDeps): Hono<AuthEnv> {
 
   // Open to any credential acting for the user, agents included — ADR-0007.
   // Every key is the user's own: listed, minted and revoked for them alone.
-  routes.get('/', (c) => c.json({ keys: listApiKeys(deps.db, currentUser(c).id).map(toResponse) }))
+  routes.get('/', async (c) => c.json({ keys: (await listApiKeys(deps.tenant, currentUser(c).id)).map(toResponse) }))
 
   /**
    * The one response that carries the secret. It is not stored anywhere it
@@ -63,10 +63,11 @@ export function createApiKeyRoutes(deps: ApiKeyRoutesDeps): Hono<AuthEnv> {
     // an admin's agent with the user scope alone is refused, and is told which
     // scope to ask for.
     const userId = currentUser(c).id
-    const stored = deps.db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, userId)).all()[0]?.role
+    const [account] = await deps.tenant.db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, userId))
+    const stored = account?.role
     if (stored === 'admin' && principalRole(c) !== 'admin') return adminRequired(c, deps.externalIdp)
 
-    const created = createApiKey(deps.db, userId, name)
+    const created = await createApiKey(deps.tenant, userId, name)
     return c.json({ key: toResponse(created.record), secret: created.key }, 201)
   })
 
@@ -75,13 +76,13 @@ export function createApiKeyRoutes(deps: ApiKeyRoutesDeps): Hono<AuthEnv> {
    * finds out its list was stale, and there is nothing destructive about
    * saying so.
    */
-  routes.delete('/:id', (c) => {
+  routes.delete('/:id', async (c) => {
     const raw = c.req.param('id')
     if (!/^\d+$/.test(raw)) return c.json({ error: 'invalid_request' }, 400)
     const id = Number(raw)
     if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: 'invalid_request' }, 400)
 
-    if (!revokeApiKey(deps.db, currentUser(c).id, id)) return c.json({ error: 'not_found' }, 404)
+    if (!(await revokeApiKey(deps.tenant, currentUser(c).id, id))) return c.json({ error: 'not_found' }, 404)
     return c.json({ ok: true })
   })
 

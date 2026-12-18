@@ -175,13 +175,13 @@ async function withMcpClient<T>(
  * An API key for the instance's account, created if there is none yet. A key
  * acts with its user's authority (ADR-0007), so every key needs one.
  */
-function agentKey(testApp: TestApp): ReturnType<typeof createApiKey> {
+async function agentKey(testApp: TestApp): ReturnType<typeof createApiKey> {
   const [existing] = testApp.db.select({ id: users.id }).from(users).limit(1).all()
   const userId =
     existing?.id ??
     testApp.db.insert(users).values({ email: 'owner@example.com', passwordHash: 'unused', name: null, role: 'admin' }).returning({ id: users.id }).all()[0]?.id
   if (userId === undefined) throw new Error('no user to own the key')
-  return createApiKey(testApp.db, userId, 'Agent')
+  return await createApiKey(testApp.tenant, userId, 'Agent')
 }
 
 function firstStageId(testApp: TestApp): number {
@@ -242,11 +242,11 @@ describe('mcp transport', () => {
 
   it('stops accepting a key the moment it is revoked', async () => {
     const testApp = createTestApp()
-    const { key, record } = agentKey(testApp)
+    const { key, record } = await agentKey(testApp)
     const authorized = { authorization: `Bearer ${key}` }
 
     expect((await testApp.app.request('/mcp', jsonRpcPost(INITIALIZE, authorized))).status).toBe(200)
-    revokeApiKey(testApp.db, 1, record.id)
+    await revokeApiKey(testApp.tenant, 1, record.id)
 
     // Revocation is a row delete and this surface holds nothing between
     // requests, so there is no cached session for a key to outlive itself in.
@@ -277,7 +277,7 @@ describe('mcp transport', () => {
   it('forwards an operator token too, and the timeline records the person', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    const operator = operatorAuth(testApp, 1).replace(/^Bearer /, '')
+    const operator = (await operatorAuth(testApp, 1)).replace(/^Bearer /, '')
 
     await withMcpClient(testApp, operator, async (call) => {
       const created = await call('create_lead', { name: 'Pat', email: 'pat@example.com' })
@@ -289,7 +289,7 @@ describe('mcp transport', () => {
 
   it('answers GET with 405 rather than holding a stream open', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     const res = await testApp.app.request('/mcp', {
       headers: { authorization: `Bearer ${key}`, accept: 'text/event-stream' },
     })
@@ -300,7 +300,7 @@ describe('mcp transport', () => {
 
   it('bounds the request body', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     const oversized = {
       ...INITIALIZE,
       params: { ...INITIALIZE.params, padding: 'x'.repeat(MAX_MCP_BODY_BYTES) },
@@ -333,7 +333,7 @@ describe('mcp transport', () => {
 
   it('serves every MVP tool', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     const names = await withMcpClient(testApp, key, async (_call, client) => {
       const { tools } = await client.listTools()
@@ -347,7 +347,7 @@ describe('mcp transport', () => {
 describe('mcp lead tools', () => {
   it('searches, reads and advances a lead end to end', async () => {
     const testApp = createTestApp()
-    const { key, record } = agentKey(testApp)
+    const { key, record } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com', endorsements: 'Hazmat' })
     await submit(testApp, { name: 'Sam Cole', email: 'sam@example.com' })
 
@@ -383,7 +383,7 @@ describe('mcp lead tools', () => {
 
   it('logs a contact, then finds and reads it by the timers — ADR-0014', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
     await submit(testApp, { name: 'Sam Cole', email: 'sam@example.com' })
 
@@ -419,7 +419,7 @@ describe('mcp lead tools', () => {
 
   it('defines typed fields, fills them from intake, and filters by them — ADR-0014', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const funnels = await call('list_funnels')
@@ -462,7 +462,7 @@ describe('mcp lead tools', () => {
 
   it('defines a screening checklist, records results, and filters by them — ADR-0014', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -487,7 +487,7 @@ describe('mcp lead tools', () => {
 
   it('creates a rule disabled, previews it, and enables it against the count — ADR-0014', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -516,7 +516,7 @@ describe('mcp lead tools', () => {
 
   it('takes field and checklist conditions on a rule, and names the rules in refusals — ADR-0016', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const funnelId = ((await call('list_funnels')).data['funnels'] as { id: number }[])[0]!.id
@@ -557,7 +557,7 @@ describe('mcp lead tools', () => {
 
   it('reads the spam quarantine only when asked, and refuses a date it cannot parse', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
     await submit(testApp, { name: 'Bot', email: 'bot@example.com', [HONEYPOT_FIELD]: 'filled' })
 
@@ -577,7 +577,7 @@ describe('mcp lead tools', () => {
 
   it('reads a date-only createdBefore as the end of that day in the business time zone', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
     testApp.db.update(leads).set({ createdAt: new Date('2026-12-02T03:00:00.000Z') }).run()
 
@@ -600,7 +600,7 @@ describe('mcp lead tools', () => {
 
   it('refuses answers nested deeper than the search index can walk', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     let deep: Record<string, unknown> = { bottom: true }
     for (let level = 0; level < MAX_FIELD_DEPTH; level += 1) deep = { nested: deep }
 
@@ -615,7 +615,7 @@ describe('mcp lead tools', () => {
 
   it('reports a refused call as an error result rather than a protocol failure', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -632,7 +632,7 @@ describe('mcp lead tools', () => {
     const testApp = createTestApp({ onLeadCreated })
     await setupAdmin(testApp)
     configureEmail(testApp)
-    const { key, record } = agentKey(testApp)
+    const { key, record } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const created = await call('create_lead', {
@@ -690,7 +690,7 @@ describe('mcp lead tools', () => {
 
   it('refuses a lead nobody could answer', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const answer = await call('create_lead', { name: 'Dana Reed' })
@@ -703,7 +703,7 @@ describe('mcp lead tools', () => {
 
   it('files a lead under a named stage and refuses one that does not exist', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const stageList = await call('list_stages')
@@ -720,7 +720,7 @@ describe('mcp lead tools', () => {
 
   it('patches contact details, clearing only what is sent as null', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com', phone: '555-0100' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -741,7 +741,7 @@ describe('mcp lead tools', () => {
 
   it('merges details by key, and the timeline names keys but not values', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -758,7 +758,7 @@ describe('mcp lead tools', () => {
 
   it('attaches, fetches and removes a file', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
     const bytes = Buffer.from('%PDF-1.7 offer letter')
 
@@ -799,7 +799,7 @@ describe('mcp lead tools', () => {
 
   it('deletes a lead for good, and says so when it is already gone', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call, client) => {
@@ -819,7 +819,7 @@ describe('mcp lead tools', () => {
 
   it('does not let a note through that the timeline could not hold', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -839,7 +839,7 @@ describe('mcp stage tools', () => {
 
   it('creates, renames, reorders and deletes a stage end to end', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const created = await call('create_stage', { name: 'Road test', isTerminal: false })
@@ -864,7 +864,7 @@ describe('mcp stage tools', () => {
 
   it('sets and clears the field a stage asks for on entry — ADR-0024', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const funnelId = ((await call('list_funnels')).data['funnels'] as { id: number }[])[0]!.id
@@ -886,7 +886,7 @@ describe('mcp stage tools', () => {
 
   it('refuses a name the board could not show', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const blank = await call('create_stage', { name: '   ' })
@@ -904,7 +904,7 @@ describe('mcp stage tools', () => {
 
   it('refuses a partial order and moves nothing', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const before = (await call('list_stages')).data['stages'] as Stage[]
@@ -919,7 +919,7 @@ describe('mcp stage tools', () => {
 
   it('will not delete a stage holding a lead, or the last stage', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -941,7 +941,7 @@ describe('mcp stage tools', () => {
 describe('mcp funnel tools', () => {
   it('creates a funnel and works its stages, templates and leads by funnelId', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const created = await call('create_funnel', { name: 'Owner-operators' })
@@ -980,7 +980,7 @@ describe('mcp funnel tools', () => {
 describe('mcp webhook tools', () => {
   it('registers, lists and deletes a webhook, handing the secret over once', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const created = await call('create_webhook', { url: 'https://hooks.example.com/', events: ['lead.created'] })
@@ -1014,7 +1014,7 @@ describe('mcp webhook tools', () => {
 describe('mcp saved view tools — ADR-0024', () => {
   it('saves, changes, lists and deletes a view as the key’s user', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const created = await call('create_view', { name: 'Overdue', query: 'next:overdue', sort: 'nextStep', order: 'asc' })
@@ -1036,7 +1036,7 @@ describe('mcp saved view tools — ADR-0024', () => {
 describe('mcp email template tools', () => {
   it('edits a template and previews it without saving', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {
       const listed = await call('list_email_templates')
@@ -1066,7 +1066,7 @@ describe('mcp email template tools', () => {
 
   it('refuses source that does not compile, and says what is wrong with it', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     const before = (await getEmailTemplate(testApp.tenant, 1, 'new_lead_notify'))?.body
 
     await withMcpClient(testApp, key, async (call) => {
@@ -1085,7 +1085,7 @@ describe('mcp email template tools', () => {
 
   it('previews against a real lead when one is named', async () => {
     const testApp = createTestApp()
-    const { key } = agentKey(testApp)
+    const { key } = await agentKey(testApp)
     await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com' })
 
     await withMcpClient(testApp, key, async (call) => {
@@ -1105,14 +1105,14 @@ describe('mcp email template tools', () => {
 
 describe('roles — ADR-0012', () => {
   /** A user-role account's API key. */
-  function userKey(testApp: TestApp): string {
-    agentKey(testApp) // the instance's admin comes first
+  async function userKey(testApp: TestApp): Promise<string> {
+    await agentKey(testApp) // the instance's admin comes first
     const [row] = testApp.db
       .insert(users)
       .values({ email: 'worker@example.com', passwordHash: 'unused', name: 'Worker', role: 'user' })
       .returning({ id: users.id })
       .all()
-    return createApiKey(testApp.db, row!.id, 'Worker agent').key
+    return (await createApiKey(testApp.tenant, row!.id, 'Worker agent')).key
   }
 
   /** Arguments every tool's schema accepts, so a call reaches the API. */
@@ -1190,7 +1190,7 @@ describe('roles — ADR-0012', () => {
 
   it('lists a user only the tools a user can call', async () => {
     const testApp = createTestApp()
-    const names = await withMcpClient(testApp, userKey(testApp), async (_call, client) =>
+    const names = await withMcpClient(testApp, await userKey(testApp), async (_call, client) =>
       (await client.listTools()).tools.map((tool) => tool.name).toSorted(),
     )
     expect(names).toEqual(TOOL_NAMES.filter((name) => !ADMIN_TOOLS.has(name)))
@@ -1198,7 +1198,7 @@ describe('roles — ADR-0012', () => {
 
   it("refuses a user's call to an admin tool by name", async () => {
     const testApp = createTestApp()
-    const result = await withMcpClient(testApp, userKey(testApp), async (_call, client) =>
+    const result = await withMcpClient(testApp, await userKey(testApp), async (_call, client) =>
       client.callTool({ name: 'list_webhooks', arguments: {} }).catch((error: unknown) => ({ thrown: error })),
     )
     // Unknown to this server: either an error result or a protocol error, never data.
@@ -1211,7 +1211,7 @@ describe('roles — ADR-0012', () => {
     // would see if the role changed between tools/list and the call. Every
     // admin tool must come back as the API's 403 and no other tool may.
     const testApp = createTestApp()
-    const key = userKey(testApp)
+    const key = await userKey(testApp)
     const philo = createPhiloClient({
       baseUrl: TEST_PUBLIC_BASE_URL,
       fetch: (input, init) => testApp.app.request(input, init),
@@ -1239,7 +1239,7 @@ describe('roles — ADR-0012', () => {
 
   it('lists an admin every tool', async () => {
     const testApp = createTestApp()
-    const names = await withMcpClient(testApp, agentKey(testApp).key, async (_call, client) =>
+    const names = await withMcpClient(testApp, (await agentKey(testApp)).key, async (_call, client) =>
       (await client.listTools()).tools.map((tool) => tool.name).toSorted(),
     )
     expect(names).toEqual(TOOL_NAMES)
@@ -1247,7 +1247,7 @@ describe('roles — ADR-0012', () => {
 
   it('refuses a key whose account has no access, as the API does', async () => {
     const testApp = createTestApp()
-    const key = userKey(testApp)
+    const key = await userKey(testApp)
     testApp.db.update(users).set({ role: null }).where(eq(users.email, 'worker@example.com')).run()
     const res = await testApp.app.request('/mcp', jsonRpcPost(INITIALIZE, { authorization: `Bearer ${key}` }))
     expect(res.status).toBe(401)

@@ -177,7 +177,7 @@ describe('rule configuration', () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
     const r = await rule(testApp, admin)
-    const user = operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
     const listed = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
     expect((await createRule(testApp, user, { condition: 'time_in_stage' })).status).toBe(403)

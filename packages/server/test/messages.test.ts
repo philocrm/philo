@@ -44,7 +44,7 @@ async function setup(options: { failOn?: () => boolean } = {}) {
   const sender = recordingSender(options.failOn === undefined ? {} : { failOn: options.failOn })
   const testApp = createTestApp({ createEmailSender: sender.factory, emailRetry: { maxAttempts: 2 } })
   await setupAdmin(testApp)
-  const user = operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, createPerson(testApp))
   configureEmail(testApp)
   const leadId = await createLead(testApp, user)
   return { testApp, sender, user, leadId }

@@ -59,8 +59,8 @@ async function setup() {
   const testApp = createTestApp()
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: 'worker@example.com', role: 'user' })
-  const authorization = operatorAuth(testApp, userId)
-  const key = createApiKey(testApp.db, userId, 'worker').key
+  const authorization = await operatorAuth(testApp, userId)
+  const key = (await createApiKey(testApp.tenant, userId, 'worker')).key
   return { testApp, authorization, key }
 }
 
@@ -278,8 +278,8 @@ async function setupGated(held: (url: string) => boolean) {
   const gated = createGatedApp(held)
   await setupAdmin(gated.testApp)
   const userId = createPerson(gated.testApp, { email: 'worker@example.com', role: 'user' })
-  const authorization = operatorAuth(gated.testApp, userId)
-  const key = createApiKey(gated.testApp.db, userId, 'worker').key
+  const authorization = await operatorAuth(gated.testApp, userId)
+  const key = (await createApiKey(gated.testApp.tenant, userId, 'worker')).key
   return { ...gated, authorization, key }
 }
 

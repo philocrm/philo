@@ -164,8 +164,8 @@ describe('cancelled delay must not check or change an account password', () => {
     const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
     const authorization = await setupAdmin(testApp)
     const userId = testApp.db.select({ id: users.id }).from(users).all()[0]!.id
-    const elsewhere = issueTokens(
-      testApp.db,
+    const elsewhere = await issueTokens(
+      testApp.tenant,
       { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' },
       new Date(Date.now() - 5000),
     )
@@ -319,7 +319,7 @@ describe('cancelled delay must not check or change an account password', () => {
     expect(issued.status).toBe(200)
     const { resetUrl } = (await issued.json()) as { resetUrl: string }
     const linkPath = new URL(resetUrl).pathname
-    const session = operatorAuth(testApp, userId)
+    const session = await operatorAuth(testApp, userId)
 
     await withServer(testApp, async (baseUrl) => {
       await disconnectDuringDelay(`${baseUrl}${linkPath}`, formInit({ password: NEXT_PASSWORD }))

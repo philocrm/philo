@@ -38,13 +38,13 @@ function createTestApp(skills?: Skills): TestApp {
   return { ...server, app: app as unknown as TestApp['app'] }
 }
 
-function keyFor(testApp: TestApp, role: 'admin' | 'user'): string {
+async function keyFor(testApp: TestApp, role: 'admin' | 'user'): Promise<string> {
   const [row] = testApp.db
     .insert(users)
     .values({ email: `${role}@example.com`, passwordHash: 'unused', name: null, role })
     .returning({ id: users.id })
     .all()
-  return createApiKey(testApp.db, row!.id, 'Agent').key
+  return (await createApiKey(testApp.tenant, row!.id, 'Agent')).key
 }
 
 /** A real client over a real socket: 2025-11-25 by `initialize`, or 2026-07-28 by `server/discover`. */
@@ -138,7 +138,7 @@ describe('serving skills over MCP — ADR-0025', () => {
   for (const era of ['legacy', 'modern'] as const) {
     it(`lists, gets and reads them, digests checked (${era})`, async () => {
       const testApp = createTestApp()
-      const key = keyFor(testApp, 'admin')
+      const key = await keyFor(testApp, 'admin')
       await withClient(testApp, key, era, async (client) => {
         const skills = new SkillsClient(client)
         expect(skills.supported).toBe(true)
@@ -163,7 +163,7 @@ describe('serving skills over MCP — ADR-0025', () => {
 
   it('answers tools on the 2026-07-28 revision as on 2025-11-25', async () => {
     const testApp = createTestApp()
-    const key = keyFor(testApp, 'admin')
+    const key = await keyFor(testApp, 'admin')
     const names = async (era: 'legacy' | 'modern') =>
       withClient(testApp, key, era, async (client) => (await client.listTools()).tools.map((t) => t.name).toSorted())
     expect(await names('modern')).toEqual(await names('legacy'))
@@ -177,8 +177,8 @@ describe('serving skills over MCP — ADR-0025', () => {
 
   it('serves a user the same skills, and still no admin tools', async () => {
     const testApp = createTestApp()
-    keyFor(testApp, 'admin')
-    const key = keyFor(testApp, 'user')
+    await keyFor(testApp, 'admin')
+    const key = await keyFor(testApp, 'user')
     await withClient(testApp, key, 'modern', async (client) => {
       const listing = await new SkillsClient(client).list()
       expect(listing.skills.map((s) => s.frontmatter['name']).toSorted()).toEqual(SKILL_NAMES)
@@ -189,7 +189,7 @@ describe('serving skills over MCP — ADR-0025', () => {
 
   it('refuses an unknown skill with invalid params', async () => {
     const testApp = createTestApp()
-    const key = keyFor(testApp, 'admin')
+    const key = await keyFor(testApp, 'admin')
     await withClient(testApp, key, 'modern', async (client) => {
       await expect(new SkillsClient(client).get('skill://philo/nope/SKILL.md')).rejects.toMatchObject({ code: -32602 })
     })
@@ -199,7 +199,7 @@ describe('serving skills over MCP — ADR-0025', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const testApp = createTestApp(Promise.reject(new Error('unreadable')))
-      const key = keyFor(testApp, 'admin')
+      const key = await keyFor(testApp, 'admin')
       await withClient(testApp, key, 'modern', async (client) => {
         expect(new SkillsClient(client).supported).toBe(false)
         expect((await client.listTools()).tools.length).toBeGreaterThan(50)

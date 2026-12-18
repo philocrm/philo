@@ -22,7 +22,7 @@ async function people() {
   const admin = await setupAdmin(testApp)
   const danaId = createPerson(testApp, { email: 'dana@example.com' })
   const leeId = createPerson(testApp, { email: 'lee@example.com' })
-  return { testApp, admin, dana: operatorAuth(testApp, danaId), danaId, lee: operatorAuth(testApp, leeId), leeId }
+  return { testApp, admin, dana: await operatorAuth(testApp, danaId), danaId, lee: await operatorAuth(testApp, leeId), leeId }
 }
 
 function call(testApp: TestApp, authorization: string, method: string, path: string, body?: unknown) {
