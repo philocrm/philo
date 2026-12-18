@@ -170,7 +170,7 @@ describe('a token with neither role scope', () => {
 
   it('never binds an account from the built-in IdP era', async () => {
     const testApp = app()
-    createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+    await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const res = await testApp.app.request('/api/v1/leads', await bearer({ email: ADMIN_EMAIL }))
     expect(res.status).toBe(403)
     expect(rowOf(testApp)?.externalSubject).toBeNull()
@@ -234,7 +234,7 @@ describe('one account per subject', () => {
 
   it('binds an account from the built-in IdP era by its verified email', async () => {
     const testApp = app()
-    createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+    await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const { status, body } = await principal(testApp, { email: ADMIN_EMAIL, scope: USER_SCOPE })
     expect(status).toBe(200)
     expect(body.user?.id).toBe(1)
@@ -280,7 +280,7 @@ describe('the cached role', () => {
     const { body } = await principal(testApp, { scope: USER_SCOPE })
     expect(body.role).toBe('user')
     expect(rowOf(testApp)?.role).toBe('user')
-    expect(activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
+    expect(await activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
   })
 
   it('is never demoted by an agent token holding only the user scope', async () => {
@@ -295,7 +295,7 @@ describe('the cached role', () => {
 
     expect(rowOf(testApp)?.role).toBe('admin')
     expect((await testApp.app.request('/api/v1/webhooks', keyAuth(secret))).status).toBe(200)
-    expect(activeAdmins(testApp.db, { rolesFromIdp: true }).map((row) => row.id)).toEqual([1])
+    expect((await activeAdmins(testApp.db, { rolesFromIdp: true })).map((row) => row.id)).toEqual([1])
   })
 
   it('is raised to admin by any token holding the admin scope, an agent\'s included', async () => {
@@ -344,7 +344,7 @@ describe('the 30-day confirmation', () => {
     const secret = await mintKey(testApp, { scope: ADMIN_SCOPE })
     testApp.db.update(users).set({ roleConfirmedAt: new Date(Date.now() - EXTERNAL_ROLE_MAX_AGE_MS - DAY_MS) }).run()
     expect((await testApp.app.request('/api/v1/leads', keyAuth(secret))).status).toBe(401)
-    expect(activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
+    expect(await activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
 
     // A lapsed account still signs in with a token that holds a scope.
     expect((await principal(testApp, { scope: `${USER_SCOPE} ${ADMIN_SCOPE}` })).status).toBe(200)
@@ -409,7 +409,7 @@ describe('minting an API key', () => {
 describe('a deactivated account never bound', () => {
   it('is refused without being bound, so the refusal changes nothing', async () => {
     const testApp = app()
-    createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+    await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     testApp.db.update(users).set({ disabledAt: new Date() }).run()
     const before = rowOf(testApp)
 

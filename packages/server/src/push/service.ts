@@ -1,6 +1,5 @@
 import https from 'node:https'
 import webpush, { WebPushError, type RequestDetails } from 'web-push'
-import type { Db } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { activeAdmins, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
@@ -142,8 +141,8 @@ export function buildReplyNotification(lead: LeadRecord, appUrl: string): Declar
  * The earliest account, as fallback contact for the VAPID `sub` claim. Only
  * consulted for a non-https base URL — see `vapidSubject`.
  */
-function firstAdminEmail(db: Db, policy: AccessPolicy): string | undefined {
-  return activeAdmins(db, policy)[0]?.email
+async function firstAdminEmail(db: Executor, policy: AccessPolicy): Promise<string | undefined> {
+  return (await activeAdmins(db, policy))[0]?.email
 }
 
 function realSend(keys: VapidKeys, subject: string): SendPush {
@@ -284,7 +283,7 @@ async function sendLeadPush(
     const subscriptions = await deliverableSubscriptions(db, policy)
     if (subscriptions.length === 0) return
 
-    const send = deps.send ?? buildSender(deps)
+    const send = deps.send ?? (await buildSender(deps))
     if (send === undefined) return
 
     const payload = JSON.stringify(build(lead, deps.appUrl))
@@ -323,7 +322,7 @@ export async function sendPushToUsers(
     await sweepLapsedSubscriptions(db, policy)
     const subscriptions = await deliverableSubscriptions(db, policy, new Date(), userIds)
     if (subscriptions.length === 0) return
-    const send = deps.send ?? buildSender(deps)
+    const send = deps.send ?? (await buildSender(deps))
     if (send === undefined) return
     const payload = JSON.stringify({
       web_push: DECLARATIVE_WEB_PUSH_VERSION,
@@ -347,8 +346,8 @@ export async function sendPushToUsers(
 }
 
 /** Undefined when there is no usable VAPID subject, which is a send that cannot be signed. */
-function buildSender(deps: PushDeps): SendPush | undefined {
-  const subject = vapidSubject(deps.appUrl, firstAdminEmail(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS))
+async function buildSender(deps: PushDeps): Promise<SendPush | undefined> {
+  const subject = vapidSubject(deps.appUrl, await firstAdminEmail(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS))
   if (subject === undefined) {
     console.warn(
       'push: no VAPID contact could be determined, so no notification was sent. ' +

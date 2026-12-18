@@ -234,7 +234,7 @@ export async function setupAdmin(
   email = ADMIN_EMAIL,
   password = ADMIN_PASSWORD,
 ): Promise<string> {
-  const user = createFirstUser(testApp.db, { email, passwordHash: await hashPassword(password), name: 'Admin' })
+  const user = await createFirstUser(testApp.tenant, { email, passwordHash: await hashPassword(password), name: 'Admin' })
   if (user === undefined) throw new Error('setup failed: an account already exists')
   return operatorAuth(testApp, user.id)
 }

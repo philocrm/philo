@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
 import { users } from '../db/schema.ts'
 import type { ExternalIdpConfig } from '../config.ts'
 import type { Role, SessionUser } from './session.ts'
@@ -85,34 +85,30 @@ export function sessionUserOf(
 }
 
 /** The person behind an account id — a grant, a key, a code — or undefined when it has no access. */
-export function userWithAccess(
-  db: Db,
+export async function userWithAccess(
+  db: Executor,
   userId: number,
   policy: AccessPolicy,
   now: Date = new Date(),
-): SessionUser | undefined {
-  const [row] = db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, userId)).all()
+): Promise<SessionUser | undefined> {
+  const [row] = await db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, userId))
   return sessionUserOf(row, policy, now)
 }
 
 /** Accounts with access as an admin, earliest first: "active admins" in ADR-0012. */
-export function activeAdmins(db: Db, policy: AccessPolicy, now: Date = new Date()): AccountRow[] {
-  return db
+export async function activeAdmins(db: Executor, policy: AccessPolicy, now: Date = new Date()): Promise<AccountRow[]> {
+  return (await db
     .select(ACCOUNT_COLUMNS)
     .from(users)
     .where(and(eq(users.role, 'admin'), isNull(users.disabledAt)))
-    .orderBy(asc(users.id))
-    .all()
+    .orderBy(asc(users.id)))
     .filter((row) => hasAccess(row, policy, now))
 }
 
 /** Ids of every account with access — whose devices a push may reach. */
-export function accountIdsWithAccess(db: Db, policy: AccessPolicy, now: Date = new Date()): Set<number> {
+export async function accountIdsWithAccess(db: Executor, policy: AccessPolicy, now: Date = new Date()): Promise<Set<number>> {
   return new Set(
-    db
-      .select(ACCOUNT_COLUMNS)
-      .from(users)
-      .all()
+    (await db.select(ACCOUNT_COLUMNS).from(users))
       .filter((row) => hasAccess(row, policy, now))
       .map((row) => row.id),
   )
@@ -123,13 +119,12 @@ export function accountIdsWithAccess(db: Db, policy: AccessPolicy, now: Date = n
  * the window: active, so it is the lapse and not a deactivation that took
  * their access. Empty unless roles come from the IdP.
  */
-export function lapsedAccountIds(db: Db, policy: AccessPolicy, now: Date = new Date()): number[] {
+export async function lapsedAccountIds(db: Executor, policy: AccessPolicy, now: Date = new Date()): Promise<number[]> {
   if (!policy.rolesFromIdp) return []
-  return db
+  return (await db
     .select(ACCOUNT_COLUMNS)
     .from(users)
-    .where(isNull(users.disabledAt))
-    .all()
+    .where(isNull(users.disabledAt)))
     .filter((row) => row.role !== null && !hasAccess(row, policy, now))
     .map((row) => row.id)
 }

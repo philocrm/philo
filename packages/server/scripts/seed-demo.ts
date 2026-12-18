@@ -238,7 +238,7 @@ async function main(): Promise<void> {
       process.exitCode = 1
       return
     }
-    const admin = createFirstUser(db, { email: ADMIN_EMAIL, passwordHash: await hashPassword(ADMIN_PASSWORD), name: 'Demo Admin' })
+    const admin = await createFirstUser(tenant, { email: ADMIN_EMAIL, passwordHash: await hashPassword(ADMIN_PASSWORD), name: 'Demo Admin' })
     if (admin === undefined) throw new Error('could not create the admin')
     const actor = `user:${admin.id}`
     db.insert(users).values({ email: 'sam.dispatch@example.com', passwordHash: '!', name: 'Sam Dispatcher', role: 'user', roleConfirmedAt: new Date() }).run()

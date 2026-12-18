@@ -118,10 +118,10 @@ export async function saveSubscription(
   ctx: PhiloTenantContext,
   userId: number,
   input: PushSubscriptionInput,
-  held: (tx: Pick<Db, 'select'>) => boolean,
+  held: (tx: Executor) => Promise<boolean>,
 ): Promise<Result<void, 'too_many_subscriptions' | 'credential_revoked'>> {
   return transaction(ctx, async (tx) => {
-    if (!held(tx)) return err('credential_revoked')
+    if (!(await held(tx))) return err('credential_revoked')
     const [existing] = await tx
       .select({ userId: pushSubscriptions.userId })
       .from(pushSubscriptions)
@@ -193,7 +193,7 @@ export async function deliverableSubscriptions(
   /** Only these accounts' devices, still among those with access. */
   only?: ReadonlySet<number>,
 ): Promise<StoredSubscription[]> {
-  const allowed = accountIdsWithAccess(db, policy, now)
+  const allowed = await accountIdsWithAccess(db, policy, now)
   if (only !== undefined) for (const id of allowed) if (!only.has(id)) allowed.delete(id)
   const rows = await db
     .select({
@@ -217,7 +217,7 @@ export async function deliverableSubscriptions(
  * happens when roles live on the account.
  */
 export async function sweepLapsedSubscriptions(db: Db, policy: AccessPolicy, now = new Date()): Promise<number> {
-  const lapsed = lapsedAccountIds(db, policy, now)
+  const lapsed = await lapsedAccountIds(db, policy, now)
   if (lapsed.length === 0) return 0
   return (await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.userId, lapsed))).changes
 }

@@ -383,7 +383,7 @@ describe('external IdP', () => {
 
   it('binds an account from the built-in IdP era by its verified email, once', async () => {
     const testApp = createTestApp({ externalIdp: idp })
-    createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+    await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const jwt = await token({ azp: PWA_CLIENT, email: ADMIN_EMAIL, email_verified: true })
     expect(await (await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))).json()).toMatchObject({
       user: { id: 1, email: ADMIN_EMAIL },
@@ -412,7 +412,7 @@ describe('external IdP', () => {
 
     it('binds an account from the built-in IdP era by the email userinfo verifies', async () => {
       const testApp = createTestApp({ externalIdp: idp })
-      createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+      await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
       userinfo({ sub: 'external-sub', email: ADMIN_EMAIL, email_verified: true })
 
       const res = await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token(BARE)}`))
@@ -426,7 +426,7 @@ describe('external IdP', () => {
       ['an account with no role', { role: null }],
     ] as const)('binds %s by the email userinfo verifies, and still refuses it', async (_label, change) => {
       const testApp = createTestApp({ externalIdp: idp })
-      createFirstUser(testApp.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+      await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
       testApp.db.update(users).set(change).run()
       userinfo({ sub: 'external-sub', email: ADMIN_EMAIL, email_verified: true })
 
@@ -508,7 +508,7 @@ describe('external IdP', () => {
         ['binds an account from the built-in IdP era once', true],
       ])('same subject: %s and lets both in', async (_label, builtin) => {
         const current = createTestApp({ externalIdp: idp })
-        if (builtin) createFirstUser(current.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+        if (builtin) await createFirstUser(current.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
         slowUserinfo({ 'external-sub': builtin ? ADMIN_EMAIL : 'owner@example.com' })
 
         expect(await both(current, await token(BARE), await token(BARE))).toEqual([200, 200])
@@ -523,7 +523,7 @@ describe('external IdP', () => {
         ['bind', true],
       ])('a different subject that loses the %s race is still refused', async (_label, builtin) => {
         const current = createTestApp({ externalIdp: idp })
-        if (builtin) createFirstUser(current.db, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
+        if (builtin) await createFirstUser(current.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
         // On the bind path both vouch for the one unbound address.
         slowUserinfo(builtin
           ? { 'external-sub': ADMIN_EMAIL, 'someone-else': ADMIN_EMAIL }

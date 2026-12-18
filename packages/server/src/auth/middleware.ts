@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
 import { accessTokens, apiKeys, users } from '../db/schema.ts'
 import { FIRST_PARTY_CLIENT_ID } from '../oauth/first-party.ts'
 import { hashAccessToken, resolveAccessToken } from '../oauth/tokens.ts'
@@ -56,27 +56,29 @@ export type Credential =
  * change, reset or deactivation landing in between revoked the credential, and
  * nothing it writes may outlive that. Call it inside the write's transaction.
  */
-export function credentialHeld(db: Pick<Db, 'select'>, principal: Principal): boolean {
+export async function credentialHeld(db: Executor, principal: Principal): Promise<boolean> {
   const userId = principal.user.id
-  const [account] = db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, userId)).all()
+  const [account] = await db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, userId))
   if (account === undefined || account.disabledAt !== null) return false
   const { credential } = principal
   switch (credential.kind) {
     case 'api_key':
       return (
-        db
-          .select({ id: apiKeys.id })
-          .from(apiKeys)
-          .where(and(eq(apiKeys.id, credential.id), eq(apiKeys.userId, userId)))
-          .all().length > 0
+        (
+          await db
+            .select({ id: apiKeys.id })
+            .from(apiKeys)
+            .where(and(eq(apiKeys.id, credential.id), eq(apiKeys.userId, userId)))
+        ).length > 0
       )
     case 'access_token':
       return (
-        db
-          .select({ userId: accessTokens.userId })
-          .from(accessTokens)
-          .where(and(eq(accessTokens.tokenHash, credential.tokenHash), eq(accessTokens.userId, userId)))
-          .all().length > 0
+        (
+          await db
+            .select({ userId: accessTokens.userId })
+            .from(accessTokens)
+            .where(and(eq(accessTokens.tokenHash, credential.tokenHash), eq(accessTokens.userId, userId)))
+        ).length > 0
       )
     case 'external':
       return true
@@ -125,7 +127,7 @@ async function resolveCredential(deps: AuthDeps, token: string): Promise<Princip
   }
 
   if (deps.externalIdp === undefined) return undefined
-  const external = await verifyExternalToken(deps.tenant.db, deps.externalIdp, token)
+  const external = await verifyExternalToken(deps.tenant, deps.externalIdp, token)
   if (external === undefined || 'refused' in external) return external
   return {
     user: external.user,
@@ -135,13 +137,13 @@ async function resolveCredential(deps: AuthDeps, token: string): Promise<Princip
   }
 }
 
-function withUser(
+async function withUser(
   deps: AuthDeps,
   userId: number,
   actor: Principal['actor'],
   credential: Credential,
-): Principal | undefined {
-  const user = userWithAccess(deps.tenant.db, userId, deps.access ?? ROLES_ON_ACCOUNTS)
+): Promise<Principal | undefined> {
+  const user = await userWithAccess(deps.tenant.db, userId, deps.access ?? ROLES_ON_ACCOUNTS)
   return user === undefined ? undefined : { user, role: user.role, actor, credential }
 }
 

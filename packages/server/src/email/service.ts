@@ -79,9 +79,9 @@ async function readTemplates(db: Executor, funnelId: number): Promise<Map<string
  * works a funnel is configuration, and the admins are who would set it. Read
  * at send time, so it cannot drift out of date the way a copy would.
  */
-function operatorRecipients(deps: EmailDeps, funnel: FunnelEmailSettings | undefined): string[] {
+async function operatorRecipients(deps: EmailDeps, funnel: FunnelEmailSettings | undefined): Promise<string[]> {
   if (funnel !== undefined && funnel.notifyRecipients.length > 0) return funnel.notifyRecipients
-  return activeAdmins(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS).map((row) => row.email)
+  return (await activeAdmins(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS)).map((row) => row.email)
 }
 
 /**
@@ -200,14 +200,14 @@ export function ackReplyTo(config: EmailSettings): string {
   return config.replyTo === '' ? config.fromAddress : config.replyTo
 }
 
-function plansFor(
+async function plansFor(
   deps: EmailDeps,
   lead: LeadDetail,
   config: EmailSettings,
   funnel: FunnelEmailSettings | undefined,
-): SendPlan[] {
+): Promise<SendPlan[]> {
   return [
-    { trigger: 'new_lead_notify', to: deliverable(operatorRecipients(deps, funnel)) },
+    { trigger: 'new_lead_notify', to: deliverable(await operatorRecipients(deps, funnel)) },
     {
       trigger: 'new_lead_ack',
       // A lead reachable only by phone gets no acknowledgment, which is not a
@@ -324,7 +324,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
     })
     const send = (deps.createSender ?? smtpSender)(config)
 
-    for (const plan of plansFor(deps, lead, config, funnel)) {
+    for (const plan of await plansFor(deps, lead, config, funnel)) {
       let outcome: SendOutcome
       try {
         outcome = await sendOne(send, lead, context, templates, plan)

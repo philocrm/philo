@@ -18,8 +18,8 @@ import type { AuthGuards } from '../auth/routes.ts'
 import { waitOut } from '../auth/rate-limit.ts'
 import type { SessionUser } from '../auth/session.ts'
 import { clientKey } from '../client-key.ts'
+import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { Db } from '../db/index.ts'
 import {
   canonicalRedirectUri,
   getClient,
@@ -227,9 +227,9 @@ function resourceMatches(deps: Pick<OAuthDeps, 'publicBaseUrl' | 'mcpUrl'>, reso
  * that account is made — ADR-0006. A third-party client on an empty instance
  * sees the consent page, whose sign-in cannot succeed until setup is done.
  */
-function dialogMode(db: Db, clientId: string): ConsentPage['mode'] {
+async function dialogMode(db: Executor, clientId: string): Promise<ConsentPage['mode']> {
   if (clientId !== FIRST_PARTY_CLIENT_ID) return 'consent'
-  return hasAnyUser(db) ? 'signin' : 'setup'
+  return (await hasAnyUser(db)) ? 'signin' : 'setup'
 }
 
 /**
@@ -332,7 +332,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     return c.html(
       renderConsentPage({
         ...check.request,
-        mode: dialogMode(deps.tenant.db, check.request.clientId),
+        mode: await dialogMode(deps.tenant.db, check.request.clientId),
         clientName: check.client.clientName,
         clientUri: check.client.clientUri,
       }),
@@ -347,7 +347,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       return redirectWithError(c, check.redirectUri, check.state, check.error, check.description)
     }
     const { request } = check
-    const mode = dialogMode(deps.tenant.db, request.clientId)
+    const mode = await dialogMode(deps.tenant.db, request.clientId)
 
     if (field(body, 'deny') !== undefined) {
       return redirectWithError(
@@ -363,11 +363,11 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     const password = validatePassword(field(body, 'password'))
     const { throttle, hashGate } = deps.guards
 
-    const refuse = (message: string, status: 400 | 401 | 409 | 429) =>
+    const refuse = async (message: string, status: 400 | 401 | 409 | 429) =>
       c.html(
         renderConsentPage({
           ...request,
-          mode: dialogMode(deps.tenant.db, request.clientId),
+          mode: await dialogMode(deps.tenant.db, request.clientId),
           clientName: check.client.clientName,
           clientUri: check.client.clientUri,
           error: message,
@@ -418,7 +418,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       }
       const rawName = field(body, 'name')?.trim()
       const name = rawName === undefined || rawName === '' ? null : rawName.slice(0, MAX_NAME_LENGTH)
-      const created = createFirstUser(deps.tenant.db, { email, passwordHash, name })
+      const created = await createFirstUser(deps.tenant, { email, passwordHash, name })
       if (created === undefined) return refuse('This instance already has an account. Sign in instead.', 409)
       return approve(created)
     }
@@ -489,7 +489,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       c.header('WWW-Authenticate', 'Bearer realm="philo", error="invalid_token"')
       return c.json({ error: 'invalid_token' }, 401)
     }
-    const user = userClaims(deps.tenant.db, grant.userId)
+    const user = await userClaims(deps.tenant.db, grant.userId)
     if (user === undefined) {
       c.header('WWW-Authenticate', 'Bearer realm="philo", error="invalid_token"')
       return c.json({ error: 'invalid_token' }, 401)
@@ -507,15 +507,15 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
  * ADR-0012's one predicate, so a deactivated or role-less account is never
  * vouched for. The built-in IdP only runs with roles on the account.
  */
-function userClaims(db: Db, userId: number): { sub: string; email: string; name?: string } | undefined {
-  const user = userWithAccess(db, userId, ROLES_ON_ACCOUNTS)
+async function userClaims(db: Executor, userId: number): Promise<{ sub: string; email: string; name?: string } | undefined> {
+  const user = await userWithAccess(db, userId, ROLES_ON_ACCOUNTS)
   if (user === undefined) return undefined
   return { sub: String(userId), email: user.email, ...(user.name === null ? {} : { name: user.name }) }
 }
 
 /** OIDC Core §2. Signed, never encrypted: it travels only in a TLS response to its own client. */
 async function idToken(deps: OAuthDeps, subject: GrantSubject, nonce: string | null): Promise<string | undefined> {
-  const claims = userClaims(deps.tenant.db, subject.userId)
+  const claims = await userClaims(deps.tenant.db, subject.userId)
   if (claims === undefined) return undefined
   const { sub, ...rest } = claims
   const jwt = new SignJWT({ ...rest, ...(nonce === null ? {} : { nonce }) })
@@ -560,7 +560,7 @@ async function exchangeCode(
     return oauthError(c, 400, 'invalid_target', 'That resource is not one this server issues tokens for.')
   }
   // Access can go between consent and exchange — ADR-0012.
-  if (userWithAccess(deps.tenant.db, grant.userId, ROLES_ON_ACCOUNTS) === undefined) {
+  if ((await userWithAccess(deps.tenant.db, grant.userId, ROLES_ON_ACCOUNTS)) === undefined) {
     return oauthError(c, 400, 'invalid_grant', 'That authorization code is not valid.')
   }
 
@@ -607,7 +607,7 @@ async function exchangeRefreshToken(
   // After the redemption, unlike the refusals above, and on purpose: a grant
   // whose account has lost access (ADR-0012) is dead, and spending it is the
   // right outcome rather than a cost.
-  if (userWithAccess(deps.tenant.db, subject.userId, ROLES_ON_ACCOUNTS) === undefined) {
+  if ((await userWithAccess(deps.tenant.db, subject.userId, ROLES_ON_ACCOUNTS)) === undefined) {
     return oauthError(c, 400, 'invalid_grant', 'That refresh token is not valid.')
   }
   return tokenResponse(c, await issueTokens(deps.tenant, subject))

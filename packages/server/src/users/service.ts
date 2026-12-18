@@ -136,7 +136,7 @@ export function updatePerson(
     const deactivating = patch.disabled === true && row.disabledAt === null
     const losesAdmin = (deactivating || (roleChanges && patch.role !== 'admin')) && row.role === 'admin'
     if (losesAdmin && hasAccess(row, mode.policy, now)) {
-      const others = activeAdmins(tx, mode.policy, now).filter((admin) => admin.id !== id)
+      const others = (await activeAdmins(tx, mode.policy, now)).filter((admin) => admin.id !== id)
       if (others.length === 0) return err('last_admin')
     }
 

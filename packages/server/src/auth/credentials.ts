@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
 import { users } from '../db/schema.ts'
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from './password.ts'
 import { ACCOUNT_COLUMNS, ROLES_ON_ACCOUNTS, sessionUserOf } from './access.ts'
 import type { SessionUser } from './session.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 /** RFC 5321's practical ceiling; also stops a giant string reaching the database. */
 const MAX_EMAIL_LENGTH = 254
@@ -41,16 +42,15 @@ export function validatePassword(raw: unknown): string | undefined {
  * expensive in memory, and both callers are reachable without credentials.
  */
 export async function verifyCredentials(
-  db: Db,
+  db: Executor,
   email: string,
   password: string,
 ): Promise<SessionUser | undefined> {
-  const [found] = db
+  const [found] = await db
     .select({ ...ACCOUNT_COLUMNS, passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.email, email))
     .limit(1)
-    .all()
 
   // Verify even when there is no such account, against a hash that cannot
   // match, so a missing account and a wrong password take the same time.
@@ -78,14 +78,13 @@ function unmatchableHash(): Promise<string> {
   return unmatchable
 }
 
-export function hasAnyUser(db: Db): boolean {
-  return db.select({ id: users.id }).from(users).limit(1).all().length > 0
+export async function hasAnyUser(db: Executor): Promise<boolean> {
+  return (await db.select({ id: users.id }).from(users).limit(1)).length > 0
 }
 
 /**
  * First-boot setup: the instance's first account, created only while there is
- * none, and an admin — ADR-0012. Hash before calling — better-sqlite3 is synchronous, so awaiting inside
- * the transaction would hold it open across the whole hash.
+ * none, and an admin — ADR-0012. Hash before calling, so the transaction is not held open across the whole hash.
  *
  * The existence check and the insert share a transaction, so two racing setups
  * cannot both find an empty table and both create an account.
@@ -96,17 +95,16 @@ export function hasAnyUser(db: Db): boolean {
  * closes at the first success and exists only while the instance holds no
  * data, so the worst case is deleting an empty database and starting over.
  */
-export function createFirstUser(
-  db: Db,
+export async function createFirstUser(
+  ctx: PhiloTenantContext,
   account: { email: string; passwordHash: string; name: string | null },
-): SessionUser | undefined {
-  return db.transaction((tx) => {
-    if (tx.select({ id: users.id }).from(users).limit(1).all().length > 0) return undefined
-    const [user] = tx
+): Promise<SessionUser | undefined> {
+  return transaction(ctx, async (tx) => {
+    if ((await tx.select({ id: users.id }).from(users).limit(1)).length > 0) return undefined
+    const [user] = await tx
       .insert(users)
       .values({ ...account, role: 'admin', roleConfirmedAt: new Date() })
       .returning(ACCOUNT_COLUMNS)
-      .all()
     return sessionUserOf(user, ROLES_ON_ACCOUNTS)
   })
 }
