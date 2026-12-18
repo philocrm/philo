@@ -1,6 +1,6 @@
 import { eq, isNull } from 'drizzle-orm'
 import type { Db } from './index.ts'
-import type { Executor } from './transaction.ts'
+import { transaction, type Executor } from './transaction.ts'
 import { emailTemplates, intakeForms, pipelines, settings, stages } from './schema.ts'
 
 export const DEFAULT_PIPELINE_NAME = 'Default'
@@ -83,7 +83,7 @@ export const SEEDED_AT_KEY = 'seeded_at'
  *
  * Synchronous, like the migrations it follows: this is the SQLite backend
  * bringing its own file to a usable state while it opens, before any request
- * can run (ADR-0028). A Postgres backend seeds in its own opener.
+ * can run (ADR-0028). The Postgres opener runs `seedAsync`, the same seeds.
  */
 export function seed(db: Db): void {
   db.transaction((tx) => {
@@ -109,5 +109,20 @@ export function seed(db: Db): void {
     tx.update(intakeForms).set({ pipelineId: pipeline.id }).where(isNull(intakeForms.pipelineId)).run()
 
     tx.insert(settings).values({ key: SEEDED_AT_KEY, value: new Date().toISOString() }).run()
+  })
+}
+
+/** `seed` for a backend whose queries are async — the Postgres opener (ADR-0027). */
+export async function seedAsync(db: Db): Promise<void> {
+  await transaction({ db }, async (tx) => {
+    const seeded = await tx.select({ key: settings.key }).from(settings).where(eq(settings.key, SEEDED_AT_KEY)).limit(1)
+    if (seeded.length > 0) return
+
+    const [pipeline] = await tx.insert(pipelines).values({ name: DEFAULT_PIPELINE_NAME }).returning({ id: pipelines.id })
+    if (pipeline === undefined) throw new Error('Failed to seed the default pipeline')
+    await insertFunnelDefaults(tx, pipeline.id)
+    // Migration 0001 inserted the form before there was a funnel to put it in.
+    await tx.update(intakeForms).set({ pipelineId: pipeline.id }).where(isNull(intakeForms.pipelineId))
+    await tx.insert(settings).values({ key: SEEDED_AT_KEY, value: new Date().toISOString() })
   })
 }

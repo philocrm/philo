@@ -96,8 +96,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -382,7 +382,7 @@ describe('settings test-send', () => {
   it('refuses the stored mailbox credential when the peer omits STARTTLS', async () => {
     const peer = await startPeer('strip-starttls')
     try {
-      const testApp = createTestApp()
+      const testApp = await createTestApp()
       const authorization = await setupAdmin(testApp)
       await storedSettings(testApp, peer.port)
 
@@ -402,7 +402,7 @@ describe('template test-send', () => {
   it('refuses the rendered draft when the peer omits STARTTLS', async () => {
     const peer = await startPeer('strip-starttls')
     try {
-      const testApp = createTestApp()
+      const testApp = await createTestApp()
       const authorization = await setupAdmin(testApp)
       await storedSettings(testApp, peer.port)
 
@@ -425,7 +425,7 @@ describe('new-lead notification', () => {
   it('does not deliver the lead contact details when the peer omits STARTTLS', async () => {
     const peer = await startPeer('strip-starttls')
     try {
-      const testApp = createTestApp()
+      const testApp = await createTestApp()
       await setupAdmin(testApp)
       await storedSettings(testApp, peer.port)
       const leadId = await submitLead(testApp, {
@@ -439,11 +439,10 @@ describe('new-lead notification', () => {
         leadId,
       )
 
-      const sent = testApp.db
+      const sent = (await testApp.db
         .select({ type: leadEvents.type })
         .from(leadEvents)
-        .where(eq(leadEvents.leadId, leadId))
-        .all()
+        .where(eq(leadEvents.leadId, leadId)))
         .filter((event) => event.type === 'email_sent')
       expect(sent).toEqual([])
       const cleartext = peer.captured().cleartext
@@ -462,7 +461,7 @@ async function submitLead(testApp: TestApp, body: Record<string, unknown>): Prom
     body: JSON.stringify(body),
   })
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).all().toReversed()
+  const [lead] = (await testApp.db.select({ id: leads.id }).from(leads)).toReversed()
   if (lead === undefined) throw new Error('intake created no lead')
   return lead.id
 }

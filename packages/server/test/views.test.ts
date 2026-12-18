@@ -4,7 +4,7 @@ import { savedViews, users } from '../src/db/schema.ts'
 import { MAX_VIEWS } from '../src/views/service.ts'
 import { cleanupTestApps, createPerson, createTestApp, jsonPost, operatorAuth, setupAdmin, type TestApp } from './support/app.ts'
 
-afterEach(() => cleanupTestApps())
+afterEach(cleanupTestApps)
 
 interface View {
   id: number
@@ -18,10 +18,10 @@ interface View {
 }
 
 async function people() {
-  const testApp = createTestApp()
+  const testApp = await createTestApp()
   const admin = await setupAdmin(testApp)
-  const danaId = createPerson(testApp, { email: 'dana@example.com' })
-  const leeId = createPerson(testApp, { email: 'lee@example.com' })
+  const danaId = await createPerson(testApp, { email: 'dana@example.com' })
+  const leeId = await createPerson(testApp, { email: 'lee@example.com' })
   return { testApp, admin, dana: await operatorAuth(testApp, danaId), danaId, lee: await operatorAuth(testApp, leeId), leeId }
 }
 
@@ -137,17 +137,15 @@ describe('saved views — ADR-0024', () => {
 
   it('caps personal views per user and shared views per instance', async () => {
     const { testApp, dana, lee, danaId } = await people()
-    testApp.db
+    await testApp.db
       .insert(savedViews)
       .values(Array.from({ length: MAX_VIEWS }, (_, i) => ({ name: `v${i}`, query: '', ownerId: danaId, createdBy: danaId })))
-      .run()
     expect((await create(testApp, dana, { name: 'One more' })).body.error).toBe('too_many_views')
     // Lee's own allowance is untouched.
     expect((await create(testApp, lee, { name: 'Mine' })).status).toBe(201)
-    testApp.db
+    await testApp.db
       .insert(savedViews)
       .values(Array.from({ length: MAX_VIEWS }, (_, i) => ({ name: `s${i}`, query: '', ownerId: null, createdBy: danaId })))
-      .run()
     const shared = await create(testApp, lee, { name: 'Team', shared: true })
     expect(shared.status).toBe(409)
     expect(shared.body.error).toBe('too_many_views')
@@ -157,9 +155,9 @@ describe('saved views — ADR-0024', () => {
     const { testApp, dana, danaId, lee } = await people()
     await create(testApp, dana, { name: 'Private' })
     await create(testApp, dana, { name: 'Team', shared: true })
-    testApp.db.delete(users).where(eq(users.id, danaId)).run()
+    await testApp.db.delete(users).where(eq(users.id, danaId))
     const remaining = await list(testApp, lee)
     expect(remaining).toEqual([expect.objectContaining({ name: 'Team', createdBy: null, canEdit: false })])
-    expect(testApp.db.select().from(savedViews).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(savedViews)).toHaveLength(1)
   })
 })

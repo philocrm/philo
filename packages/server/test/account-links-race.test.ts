@@ -19,14 +19,14 @@ vi.mock('../src/auth/password.ts', async (importOriginal) => {
   }
 })
 
-afterEach(() => {
+afterEach(async () => {
   whileHashing.hook = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
 })
 
 describe('a link used while its account is deactivated', () => {
   it('is refused and left unused', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const res = await testApp.app.request(
       '/api/v1/users',
@@ -35,8 +35,8 @@ describe('a link used while its account is deactivated', () => {
     expect(res.status).toBe(201)
     const { user, inviteUrl } = (await res.json()) as { user: { id: number }; inviteUrl: string }
 
-    whileHashing.hook = () => {
-      testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, user.id)).run()
+    whileHashing.hook = async () => {
+      await testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, user.id))
     }
     const used = await testApp.app.request(new URL(inviteUrl).pathname, {
       method: 'POST',
@@ -44,7 +44,7 @@ describe('a link used while its account is deactivated', () => {
       body: new URLSearchParams({ password: 'a-brand-new-long-password' }).toString(),
     })
     expect(used.status).toBe(410)
-    const [link] = testApp.db.select().from(accountLinks).where(eq(accountLinks.userId, user.id)).all()
+    const [link] = await testApp.db.select().from(accountLinks).where(eq(accountLinks.userId, user.id))
     expect(link!.usedAt).toBeNull()
   })
 })

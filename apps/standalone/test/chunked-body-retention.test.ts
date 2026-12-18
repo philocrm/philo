@@ -29,8 +29,8 @@ const SMALL_CHUNKS = 12_000
 
 const EARLY_REJECTION = new Set([400, 411, 413, 415])
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 function gc(): void {
@@ -123,11 +123,11 @@ async function withListener<T>(
   }
 }
 
-function rows(
+async function rows(
   db: TestApp['db'],
   table: typeof leads | typeof leadAttachments | typeof oauthClients | typeof users,
-): number {
-  const [row] = db.select({ c: count() }).from(table).all()
+): Promise<number> {
+  const [row] = await db.select({ c: count() }).from(table)
   return row?.c ?? 0
 }
 
@@ -154,9 +154,9 @@ function expectBoundedHold(
 }
 
 async function listeningApp(): Promise<{ server: TestApp; userAuth: string; fetch: (request: Request) => Response | Promise<Response> }> {
-  const server = createTestApp()
+  const server = await createTestApp()
   await setupAdmin(server)
-  const userId = createPerson(server, { email: 'person@example.com', name: 'Pat Example', role: 'user' })
+  const userId = await createPerson(server, { email: 'person@example.com', name: 'Pat Example', role: 'user' })
   const userAuth = await operatorAuth(server, userId)
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
@@ -179,7 +179,7 @@ describe('chunked body retention', () => {
     })
     expect(created.status).toBe(201)
     const { lead } = (await created.json()) as { lead: { id: number } }
-    const before = rows(server.db, leadAttachments)
+    const before = await rows(server.db, leadAttachments)
 
     await withListener(fetch, async (port) => {
       const held = await holdChunkedPost(
@@ -189,13 +189,13 @@ describe('chunked body retention', () => {
         { authorization: userAuth, 'content-type': 'application/octet-stream' },
         false,
       )
-      expectBoundedHold('attachment upload', held, LARGE_CHUNKS, rows(server.db, leadAttachments) - before)
+      expectBoundedHold('attachment upload', held, LARGE_CHUNKS, await rows(server.db, leadAttachments) - before)
     })
   })
 
   it('does not retain a one-byte-chunk agent request', async () => {
     const { server, userAuth, fetch } = await listeningApp()
-    const before = rows(server.db, leads)
+    const before = await rows(server.db, leads)
     await withListener(fetch, async (port) => {
       const probe = await holdChunkedPost(
         port,
@@ -222,13 +222,13 @@ describe('chunked body retention', () => {
         },
         false,
       )
-      expectBoundedHold('agent request', held, LARGE_CHUNKS, rows(server.db, leads) - before)
+      expectBoundedHold('agent request', held, LARGE_CHUNKS, await rows(server.db, leads) - before)
     })
   })
 
   it('does not retain a one-byte-chunk anonymous API body', async () => {
     const { server, fetch } = await listeningApp()
-    const before = rows(server.db, leads)
+    const before = await rows(server.db, leads)
     await withListener(fetch, async (port) => {
       const held = await holdChunkedPost(
         port,
@@ -237,13 +237,13 @@ describe('chunked body retention', () => {
         { 'content-type': 'application/json' },
         false,
       )
-      expectBoundedHold('API body', held, SMALL_CHUNKS, rows(server.db, leads) - before)
+      expectBoundedHold('API body', held, SMALL_CHUNKS, await rows(server.db, leads) - before)
     })
   })
 
   it('does not retain a one-byte-chunk intake submission', async () => {
     const { server, fetch } = await listeningApp()
-    const before = rows(server.db, leads)
+    const before = await rows(server.db, leads)
     await withListener(fetch, async (port) => {
       const held = await holdChunkedPost(
         port,
@@ -252,13 +252,13 @@ describe('chunked body retention', () => {
         { 'content-type': 'application/json' },
         false,
       )
-      expectBoundedHold('intake', held, SMALL_CHUNKS, rows(server.db, leads) - before)
+      expectBoundedHold('intake', held, SMALL_CHUNKS, await rows(server.db, leads) - before)
     })
   })
 
   it('does not retain a one-byte-chunk OAuth registration', async () => {
     const { server, fetch } = await listeningApp()
-    const before = rows(server.db, oauthClients)
+    const before = await rows(server.db, oauthClients)
     await withListener(fetch, async (port) => {
       const held = await holdChunkedPost(
         port,
@@ -267,13 +267,13 @@ describe('chunked body retention', () => {
         { 'content-type': 'application/json' },
         false,
       )
-      expectBoundedHold('OAuth registration', held, SMALL_CHUNKS, rows(server.db, oauthClients) - before)
+      expectBoundedHold('OAuth registration', held, SMALL_CHUNKS, await rows(server.db, oauthClients) - before)
     })
   })
 
   it('does not retain a one-byte-chunk account-link submission', async () => {
     const { server, fetch } = await listeningApp()
-    const before = rows(server.db, users)
+    const before = await rows(server.db, users)
     await withListener(fetch, async (port) => {
       const held = await holdChunkedPost(
         port,
@@ -282,7 +282,7 @@ describe('chunked body retention', () => {
         { 'content-type': 'application/x-www-form-urlencoded', origin: TEST_PUBLIC_BASE_URL },
         false,
       )
-      expectBoundedHold('account link', held, SMALL_CHUNKS, rows(server.db, users) - before)
+      expectBoundedHold('account link', held, SMALL_CHUNKS, await rows(server.db, users) - before)
     })
   })
 
@@ -295,7 +295,7 @@ describe('chunked body retention', () => {
     })
     expect(created.status).toBe(201)
     const { lead } = (await created.json()) as { lead: { id: number } }
-    const before = rows(server.db, leadAttachments)
+    const before = await rows(server.db, leadAttachments)
     const chunks = 64
 
     await withListener(fetch, async (port) => {
@@ -317,13 +317,13 @@ describe('chunked body retention', () => {
         })
         socket.on('error', reject)
       })
-      const stored = rows(server.db, leadAttachments) - before
+      const stored = await rows(server.db, leadAttachments) - before
       if (EARLY_REJECTION.has(done.status)) {
         expect(stored).toBe(0)
       } else {
         expect(done.status).toBe(201)
         expect(stored).toBe(1)
-        const [file] = server.db.select().from(leadAttachments).all()
+        const [file] = await server.db.select().from(leadAttachments)
         expect(file?.size).toBe(chunks)
       }
       done.socket.destroy()

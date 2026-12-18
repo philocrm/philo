@@ -11,9 +11,11 @@ import {
   createTestApp,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   type TestApp,
 } from './support/app.ts'
+import { DB_KIND } from '../src/db/kind.ts'
 
 /**
  * Approving a draft must send the subject and body the person reviewed, and
@@ -52,8 +54,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -75,15 +77,11 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 async function setup(approval: 'off' | 'agents' | 'everyone') {
   const sender = recordingSender()
-  const testApp = createTestApp({ createEmailSender: sender.factory })
+  const testApp = await createTestApp({ createEmailSender: sender.factory })
   const admin = await setupAdmin(testApp)
-  const personId = createPerson(testApp)
+  const personId = await createPerson(testApp)
   const user = await operatorAuth(testApp, personId)
   const agent = (await agentAuth(testApp, personId)).authorization
   const apiKey = `Bearer ${(await createApiKey(testApp.tenant, personId, 'worker')).key}`
@@ -120,7 +118,7 @@ async function messageOf(res: Response): Promise<StoredDraft> {
 }
 
 async function draftRow(testApp: TestApp, id: number) {
-  const [row] = testApp.db.select().from(leadMessages).where(eq(leadMessages.id, id)).all()
+  const [row] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.id, id))
   return row
 }
 
@@ -393,7 +391,9 @@ describe('draft approval is bound to the text that was reviewed', () => {
     expect(sender.sent).toEqual([])
   })
 
-  it('does not send a body written after the draft was read', async () => {
+  // The write is slipped in by hooking better-sqlite3's statements, which
+  // Postgres has none of; the check under test is the same SQL on both.
+  it.skipIf(DB_KIND === 'postgres')('does not send a body written after the draft was read', async () => {
     const { testApp, sender, user, agent, leadId } = await setup('agents')
     const drafted = await messageOf(
       await compose(testApp, agent, leadId, { subject: REVIEWED_SUBJECT, body: REVIEWED_BODY }),

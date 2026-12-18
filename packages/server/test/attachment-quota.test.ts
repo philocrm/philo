@@ -2,11 +2,13 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import http from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { count, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApiKey } from '../src/auth/api-keys.ts'
 import { BLOB_DIRNAME } from '../src/blobs/fs-store.ts'
 import { drainBlobDeletions } from '../src/blobs/upkeep.ts'
 import { DB_FILENAME } from '../src/db/index.ts'
+import { leadEvents } from '../src/db/schema.ts'
 import { MAX_ATTACHMENT_BYTES } from '../src/leads/attachments.ts'
 import {
   ATTACHMENT_BUSY_ERROR,
@@ -17,13 +19,9 @@ import {
 } from './attachment-quota.ts'
 import { cleanupTestApps, createPerson, createTestApp, operatorAuth, setupAdmin, withServer, type TestApp } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
-
-interface CountRow {
-  n: number
-}
 
 /** The files in the blob store — ADR-0027 — as the filesystem holds them. */
 function blobFiles(testApp: TestApp): string[] {
@@ -42,11 +40,9 @@ function blobCount(testApp: TestApp): number {
   return blobFiles(testApp).length
 }
 
-function addedEvents(testApp: TestApp): number {
-  const row = testApp.db.$client
-    .prepare(`SELECT count(*) AS n FROM lead_events WHERE type = 'attachment_added'`)
-    .get() as CountRow
-  return row.n
+async function addedEvents(testApp: TestApp): Promise<number> {
+  const [row] = await testApp.db.select({ n: count() }).from(leadEvents).where(eq(leadEvents.type, 'attachment_added'))
+  return row?.n ?? 0
 }
 
 /** Bytes the CRM actually stores: the SQLite database, WAL included, and the blob store. */
@@ -61,12 +57,12 @@ function diskBytes(testApp: TestApp): number {
 }
 
 async function setup() {
-  const testApp = createTestApp()
+  const testApp = await createTestApp()
   await setupAdmin(testApp)
-  const userId = createPerson(testApp, { email: 'worker@example.com', role: 'user' })
+  const userId = await createPerson(testApp, { email: 'worker@example.com', role: 'user' })
   const authorization = await operatorAuth(testApp, userId)
   const apiKey = `Bearer ${(await createApiKey(testApp.tenant, userId, 'worker')).key}`
-  const otherId = createPerson(testApp, { email: 'other@example.com', role: 'user' })
+  const otherId = await createPerson(testApp, { email: 'other@example.com', role: 'user' })
   const other = await operatorAuth(testApp, otherId)
   return { testApp, authorization, apiKey, other }
 }
@@ -243,7 +239,7 @@ describe('lead attachment quotas', () => {
     const id = await createLead(testApp, authorization, 'a@example.com')
     await expectRefusedUnread(testApp, authorization, id, MAX_ATTACHMENT_BYTES + 1, 'attachment_too_large')
     expect(blobCount(testApp)).toBe(0)
-    expect(addedEvents(testApp)).toBe(0)
+    expect(await addedEvents(testApp)).toBe(0)
   })
 
   it('stores a file in the CRM database, then refuses once the lead cap is reached', async () => {
@@ -261,13 +257,13 @@ describe('lead attachment quotas', () => {
     expect(storedBytes(testApp)).toBe(MAX_LEAD_ATTACHMENT_BYTES)
 
     const disk = diskBytes(testApp)
-    const events = addedEvents(testApp)
+    const events = await addedEvents(testApp)
     const third = await upload(testApp, authorization, id, new Uint8Array([1]), 'three.bin')
     expect(third.status).toBe(413)
     await expect(third.json()).resolves.toEqual({ error: ATTACHMENT_QUOTA_ERROR })
     expect(storedBytes(testApp)).toBe(MAX_LEAD_ATTACHMENT_BYTES)
     expect(blobCount(testApp)).toBe(2)
-    expect(addedEvents(testApp)).toBe(events)
+    expect(await addedEvents(testApp)).toBe(events)
     expect(diskBytes(testApp)).toBe(disk)
     // A full-size file that cannot fit is refused from Content-Length, before the body arrives.
     await expectRefusedUnread(testApp, authorization, id, MAX_ATTACHMENT_BYTES, ATTACHMENT_QUOTA_ERROR)
@@ -289,12 +285,12 @@ describe('lead attachment quotas', () => {
     await fill(testApp, authorization, id, MAX_LEAD_ATTACHMENT_BYTES - 1, 'pad')
     expect(storedBytes(testApp)).toBe(MAX_LEAD_ATTACHMENT_BYTES)
     const disk = diskBytes(testApp)
-    const events = addedEvents(testApp)
+    const events = await addedEvents(testApp)
     const res = await uploadChunked(testApp, authorization, id, new Uint8Array([8]), 'over.bin')
     expect(res.status).toBe(413)
     await expect(res.json()).resolves.toEqual({ error: ATTACHMENT_QUOTA_ERROR })
     expect(storedBytes(testApp)).toBe(MAX_LEAD_ATTACHMENT_BYTES)
-    expect(addedEvents(testApp)).toBe(events)
+    expect(await addedEvents(testApp)).toBe(events)
     expect(diskBytes(testApp)).toBe(disk)
   }, 60_000)
 
@@ -310,12 +306,12 @@ describe('lead attachment quotas', () => {
 
     // Lead B is under its own cap; the instance is not. Another user hits the same cap.
     const disk = diskBytes(testApp)
-    const events = addedEvents(testApp)
+    const events = await addedEvents(testApp)
     const overflow = await upload(testApp, other, leadB, new Uint8Array([1]), 'c.bin')
     expect(overflow.status).toBe(413)
     await expect(overflow.json()).resolves.toEqual({ error: ATTACHMENT_QUOTA_ERROR })
     expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES)
-    expect(addedEvents(testApp)).toBe(events)
+    expect(await addedEvents(testApp)).toBe(events)
     expect(diskBytes(testApp)).toBe(disk)
     await expectRefusedUnread(testApp, other, leadB, MAX_ATTACHMENT_BYTES, ATTACHMENT_QUOTA_ERROR)
 
@@ -374,7 +370,7 @@ describe('lead attachment quotas', () => {
       await expect(refused.json()).resolves.toEqual({ error: ATTACHMENT_QUOTA_ERROR })
       expect(storedBytes(testApp)).toBe(MAX_LEAD_ATTACHMENT_BYTES)
       expect(blobCount(testApp)).toBe(2)
-      expect(addedEvents(testApp)).toBe(2)
+      expect(await addedEvents(testApp)).toBe(2)
     } finally {
       gate.resolve()
       await Promise.allSettled([first, second])
@@ -416,7 +412,7 @@ describe('lead attachment quotas', () => {
       await expect(refused.json()).resolves.toEqual({ error: ATTACHMENT_QUOTA_ERROR })
       expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES)
       expect(blobCount(testApp)).toBe(3)
-      expect(addedEvents(testApp)).toBe(3)
+      expect(await addedEvents(testApp)).toBe(3)
     } finally {
       gate.resolve()
       await Promise.allSettled([first, second])
@@ -546,7 +542,7 @@ describe('lead attachment upload slots and refusals', () => {
     expect(res.status).toBe(413)
     await expect(res.json()).resolves.toEqual({ error: 'attachment_too_large' })
     expect(blobCount(testApp)).toBe(0)
-    expect(addedEvents(testApp)).toBe(0)
+    expect(await addedEvents(testApp)).toBe(0)
   }, 60_000)
 
   it('refuses a chunked body past the room the lead has left, though under the per-file cap', async () => {

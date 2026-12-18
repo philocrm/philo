@@ -25,16 +25,16 @@ import {
 } from '../../../packages/server/test/support/app.ts'
 import { createMcpApp, MAX_MCP_BODY_BYTES, SMALL_MCP_BODY_BYTES } from '../src/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 /**
  * Standalone's wiring: the MCP app and the API in one process, MCP reaching
  * the API through the server's own request handling.
  */
-function createTestApp(): TestApp {
-  const server = createServerTestApp()
+async function createTestApp(): Promise<TestApp> {
+  const server = await createServerTestApp()
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
     publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,
@@ -56,9 +56,9 @@ function storedBytes(testApp: TestApp): number {
 }
 
 async function setup() {
-  const testApp = createTestApp()
+  const testApp = await createTestApp()
   await setupAdmin(testApp)
-  const userId = createPerson(testApp, { email: 'worker@example.com', role: 'user' })
+  const userId = await createPerson(testApp, { email: 'worker@example.com', role: 'user' })
   const authorization = await operatorAuth(testApp, userId)
   const key = (await createApiKey(testApp.tenant, userId, 'worker')).key
   return { testApp, authorization, key }
@@ -124,7 +124,7 @@ async function withMcp<T>(
   })
 }
 
-describe('attachment uploads through MCP', () => {
+describe('attachment uploads through MCP', async () => {
   it('refuses add_lead_attachment once the instance cap is reached and stores nothing', async () => {
     const { testApp, authorization, key } = await setup()
     const leadA = await createLead(testApp, authorization, 'a@example.com')
@@ -225,8 +225,10 @@ describe('attachment uploads through MCP', () => {
  * held at `gate` until it opens. The token check is never held, so a body is
  * read before its call waits.
  */
-function createGatedApp(held: (url: string) => boolean): { testApp: TestApp; waiting: () => number; open: () => void } {
-  const server = createServerTestApp()
+async function createGatedApp(
+  held: (url: string) => boolean,
+): Promise<{ testApp: TestApp; waiting: () => number; open: () => void }> {
+  const server = await createServerTestApp()
   const gate = deferred()
   let waiting = 0
   const mcp = createMcpApp({
@@ -275,9 +277,9 @@ async function expectAnswered(res: Response): Promise<{ isError?: boolean }> {
 }
 
 async function setupGated(held: (url: string) => boolean) {
-  const gated = createGatedApp(held)
+  const gated = await createGatedApp(held)
   await setupAdmin(gated.testApp)
-  const userId = createPerson(gated.testApp, { email: 'worker@example.com', role: 'user' })
+  const userId = await createPerson(gated.testApp, { email: 'worker@example.com', role: 'user' })
   const authorization = await operatorAuth(gated.testApp, userId)
   const key = (await createApiKey(gated.testApp.tenant, userId, 'worker')).key
   return { ...gated, authorization, key }

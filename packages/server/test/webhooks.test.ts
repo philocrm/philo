@@ -15,7 +15,7 @@ beforeEach(() => {
 const servers: Server[] = []
 
 afterEach(async () => {
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
   await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))))
 })
@@ -60,7 +60,7 @@ const resolveHost = async (host: string) => (host === 'metadata.example.com' ? [
 
 async function harness(retryDelaysMs: number[] = [1, 1]): Promise<Harness> {
   const feed = new ChangeFeed()
-  const testApp = createTestApp({ changeFeed: feed, webhookTuning: { resolve: resolveHost } })
+  const testApp = await createTestApp({ changeFeed: feed, webhookTuning: { resolve: resolveHost } })
   startWebhookDelivery(testApp.tenant, feed, { resolve: resolveHost, retryDelaysMs })
   const authorization = await setupAdmin(testApp)
   const api = (path: string, init: RequestInit = {}) =>
@@ -360,8 +360,8 @@ describe('delivery', () => {
     const h = await harness([100])
     await register(h, { url: at(), events: ['lead.message'] })
     await submit(h.testApp, 'dana@example.com')
-    const [lead] = h.testApp.db.select().from(leads).all()
-    const [row] = h.testApp.db
+    const [lead] = await h.testApp.db.select().from(leads)
+    const [row] = await h.testApp.db
       .insert(leadMessages)
       .values({
         leadId: lead!.id,
@@ -377,7 +377,6 @@ describe('delivery', () => {
         sentAt: new Date(),
       })
       .returning({ id: leadMessages.id })
-      .all()
     await h.feed.publishMessage(h.testApp.db, row!.id)
     await settle(() => received.length > 0)
     const body = JSON.parse(received[0]!.body) as { type: string; data: Record<string, unknown> }

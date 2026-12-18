@@ -11,8 +11,8 @@ import {
 let testApp: TestApp
 let app: TestApp['app']
 
-beforeEach(() => {
-  testApp = createTestApp()
+beforeEach(async () => {
+  testApp = await createTestApp()
   app = testApp.app
 })
 
@@ -42,7 +42,7 @@ describe('GET /llms.txt', () => {
   })
 
   it('builds its URLs from the public base url and the MCP url', async () => {
-    const configured = createTestApp({
+    const configured = await createTestApp({
       publicBaseUrl: 'https://philo.example.com',
       mcpUrl: 'https://agents.example.com/mcp',
     })

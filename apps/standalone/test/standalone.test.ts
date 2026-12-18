@@ -18,8 +18,8 @@ import { CALLBACK_PATH, pwaContentSecurityPolicies, pwaContentSecurityPolicy } f
 
 const webDirs: string[] = []
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   for (const dir of webDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -44,8 +44,8 @@ function createWebDir({ withPwaFiles = true } = {}): string {
   return dir
 }
 
-function standalone(options: { withPwaFiles?: boolean; issuer?: string | undefined } = {}) {
-  const server = createTestApp()
+async function standalone(options: { withPwaFiles?: boolean; issuer?: string | undefined } = {}) {
+  const server = await createTestApp()
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
     publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,
@@ -61,7 +61,7 @@ function standalone(options: { withPwaFiles?: boolean; issuer?: string | undefin
 
 describe('routing', () => {
   it('sends the API to the server', async () => {
-    const { server, app } = standalone()
+    const { server, app } = await standalone()
     const authorization = await setupAdmin(server)
     const res = await app.request('/api/v1/stages', { headers: { authorization } })
     expect(res.status).toBe(200)
@@ -69,7 +69,7 @@ describe('routing', () => {
   })
 
   it('answers an unknown API path in JSON, never with the app shell', async () => {
-    const { app } = standalone()
+    const { app } = await standalone()
     // /api/v1 is guarded before it is routed, so a stranger gets 401 there.
     for (const [path, status] of [['/api/v1/nope', 401], ['/api/intake', 404], ['/oauth/nope', 404], ['/.well-known/nonsense', 404]] as const) {
       const res = await app.request(path)
@@ -79,7 +79,7 @@ describe('routing', () => {
   })
 
   it('sends MCP to the MCP app, which points a client at discovery', async () => {
-    const { app } = standalone()
+    const { app } = await standalone()
     const res = await app.request('/mcp', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -95,13 +95,13 @@ describe('routing', () => {
   })
 
   it('keeps the server’s own protected-resource metadata at the bare path', async () => {
-    const { app } = standalone()
+    const { app } = await standalone()
     const res = await app.request('/.well-known/oauth-protected-resource')
     expect(await res.json()).toMatchObject({ resource: TEST_PUBLIC_BASE_URL })
   })
 
   it('leaves the IdP dialog uncached, as the server marked it', async () => {
-    const { app } = standalone()
+    const { app } = await standalone()
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: 'philo-web',
@@ -118,26 +118,26 @@ describe('routing', () => {
 
 describe('static PWA', () => {
   it('serves index.html at the root', async () => {
-    const res = await standalone().app.request('/')
+    const res = await (await standalone()).app.request('/')
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/html')
     await expect(res.text()).resolves.toContain('Philo')
   })
 
   it('serves built assets', async () => {
-    const res = await standalone().app.request('/app.js')
+    const res = await (await standalone()).app.request('/app.js')
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('javascript')
   })
 
   it.each(['/leads/42', '/auth/callback'])('falls back to index.html for the client-side route %s', async (path) => {
-    const res = await standalone().app.request(path)
+    const res = await (await standalone()).app.request(path)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/html')
   })
 
   it('serves the service worker as a script and the manifest as a manifest', async () => {
-    const { app } = standalone()
+    const { app } = await standalone()
     expect((await app.request('/sw.js')).headers.get('content-type')).toContain('javascript')
     expect((await app.request('/manifest.webmanifest')).headers.get('content-type')).toContain(
       'application/manifest+json',
@@ -149,7 +149,7 @@ describe('static PWA', () => {
     async (path) => {
       // HTML where a script, a manifest or an icon was asked for fails inside
       // the browser, where nothing reports it.
-      const res = await standalone({ withPwaFiles: false }).app.request(path)
+      const res = await (await standalone({ withPwaFiles: false })).app.request(path)
       expect(res.status).toBe(404)
       expect(res.headers.get('content-type')).not.toContain('text/html')
     },
@@ -158,18 +158,18 @@ describe('static PWA', () => {
 
 describe('caching', () => {
   it.each(['/', '/leads/42'])('never caches the app shell at %s', async (path) => {
-    const res = await standalone().app.request(path)
+    const res = await (await standalone()).app.request(path)
     expect(res.headers.get('cache-control')).toBe('no-cache')
   })
 
   it('caches content-hashed assets forever', async () => {
-    const res = await standalone().app.request('/assets/index-abc123.js')
+    const res = await (await standalone()).app.request('/assets/index-abc123.js')
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
   })
 
   it('caches a ranged read of a hashed asset too', async () => {
-    const res = await standalone().app.request('/assets/index-abc123.js', { headers: { range: 'bytes=0-3' } })
+    const res = await (await standalone()).app.request('/assets/index-abc123.js', { headers: { range: 'bytes=0-3' } })
     expect(res.status).toBe(206)
     expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
   })
@@ -177,27 +177,27 @@ describe('caching', () => {
   it('never caches a missing asset as if it were the asset', async () => {
     // A 404 here is a deploy still in flight; cached for a year it would
     // outlive the deploy that fixes it.
-    const res = await standalone().app.request('/assets/not-built-yet-abc123.js')
+    const res = await (await standalone()).app.request('/assets/not-built-yet-abc123.js')
     expect(res.status).toBe(404)
     expect(res.headers.get('cache-control')).toBe('no-store')
   })
 
   it('does not mark unhashed root files immutable', async () => {
-    const res = await standalone().app.request('/app.js')
+    const res = await (await standalone()).app.request('/app.js')
     expect(res.headers.get('cache-control')).toBeNull()
   })
 
   // An operator's fix to a broken host script must land on the next load,
   // not when a heuristic freshness runs out (ADR-0013).
   it('makes a mounted host script revalidate', async () => {
-    const res = await standalone().app.request('/host/chrome.js')
+    const res = await (await standalone()).app.request('/host/chrome.js')
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('no-cache')
   })
 
   // A cached service worker is a deploy that never lands.
   it.each(['/sw.js', '/manifest.webmanifest'])('makes %s revalidate', async (path) => {
-    const res = await standalone().app.request(path)
+    const res = await (await standalone()).app.request(path)
     expect(res.headers.get('cache-control')).toBe('no-cache')
   })
 })
@@ -328,7 +328,7 @@ describe('security headers', () => {
   it.each(['/', '/leads/42', '/auth/callback/x', '/auth', '/sw.js', '/manifest.webmanifest', '/app.js', '/assets/index-abc123.js'])(
     'sets the PWA headers on %s',
     async (path) => {
-      const res = await standalone().app.request(path)
+      const res = await (await standalone()).app.request(path)
       expect(res.status, path).toBe(200)
       expect(res.headers.get('content-security-policy')).toBe(pwaContentSecurityPolicy())
       expect(res.headers.get('x-content-type-options')).toBe('nosniff')
@@ -337,13 +337,13 @@ describe('security headers', () => {
   )
 
   it('sets them on a PWA 404 too', async () => {
-    const res = await standalone().app.request('/assets/not-built-yet-abc123.js')
+    const res = await (await standalone()).app.request('/assets/not-built-yet-abc123.js')
     expect(res.status).toBe(404)
     expect(res.headers.get('content-security-policy')).toBe(pwaContentSecurityPolicy())
   })
 
   it('serves the policy it was given', async () => {
-    const server = createTestApp()
+    const server = await createTestApp()
     const mcp = createMcpApp({
       apiBaseUrl: TEST_PUBLIC_BASE_URL,
       publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,
@@ -358,7 +358,7 @@ describe('security headers', () => {
   it.each([undefined, 'https://id.example.com'])(
     'serves /auth/callback framable by the PWA alone, and nothing else (issuer: %s)',
     async (issuer) => {
-      const { app } = standalone({ issuer })
+      const { app } = await standalone({ issuer })
       const { shell, callback } = pwaContentSecurityPolicies({ issuer })
       const res = await app.request('/auth/callback?code=abc&state=xyz')
       expect(res.status).toBe(200)
@@ -385,7 +385,7 @@ describe('security headers', () => {
     ['/llms.txt', 'GET'],
     ['/mcp', 'POST'],
   ])('leaves %s to the server’s own headers', async (path, method) => {
-    const res = await standalone().app.request(path, { method })
+    const res = await (await standalone()).app.request(path, { method })
     for (const header of PWA_HEADERS) expect(res.headers.get(header), `${path} ${header}`).toBeNull()
   })
 
@@ -397,7 +397,7 @@ describe('security headers', () => {
       code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
       code_challenge_method: 'S256',
     })
-    const { server, app } = standalone()
+    const { server, app } = await standalone()
     const direct = await server.app.request(`/oauth/authorize?${params}`)
     const res = await app.request(`/oauth/authorize?${params}`)
     expect(res.status).toBe(200)
@@ -405,7 +405,7 @@ describe('security headers', () => {
   })
 
   it('keeps the email preview frame’s own policy, which lets a template’s styles render', async () => {
-    const { server, app } = standalone()
+    const { server, app } = await standalone()
     const direct = await server.app.request('/api/email-preview')
     const res = await app.request('/api/email-preview')
     expect(res.status).toBe(200)
@@ -416,7 +416,7 @@ describe('security headers', () => {
   })
 
   it('keeps the attachment download’s own sandbox policy', async () => {
-    const { server, app } = standalone()
+    const { server, app } = await standalone()
     const authorization = await setupAdmin(server)
     const intake = await app.request(`/api/intake/${defaultFormKey(server)}`, {
       method: 'POST',
@@ -424,7 +424,7 @@ describe('security headers', () => {
       body: JSON.stringify({ name: 'Dana Rivers', email: 'dana@example.com' }),
     })
     expect(intake.status).toBe(201)
-    const [lead] = server.db.select({ id: leads.id }).from(leads).all()
+    const [lead] = await server.db.select({ id: leads.id }).from(leads)
     const uploaded = await app.request(`/api/v1/leads/${lead!.id}/attachments?filename=cv.html`, {
       method: 'POST',
       headers: { 'content-type': 'text/html', authorization },
@@ -444,8 +444,8 @@ describe('security headers', () => {
     const SITE_ORIGIN = 'https://www.example.com'
 
     it('answers a preflight exactly as the server does', async () => {
-      const { server, app } = standalone()
-      const formKey = createIntakeForm(server, 'careers-key', [SITE_ORIGIN])
+      const { server, app } = await standalone()
+      const formKey = await createIntakeForm(server, 'careers-key', [SITE_ORIGIN])
       const init = {
         method: 'OPTIONS',
         headers: {
@@ -463,8 +463,8 @@ describe('security headers', () => {
     })
 
     it('answers a submission exactly as the server does', async () => {
-      const { server, app } = standalone()
-      const formKey = createIntakeForm(server, 'careers-key', [SITE_ORIGIN])
+      const { server, app } = await standalone()
+      const formKey = await createIntakeForm(server, 'careers-key', [SITE_ORIGIN])
       const post = (body: unknown) => ({
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: SITE_ORIGIN },

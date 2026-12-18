@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
+import { count } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { conversionEventId, startConversionDelivery } from '../src/conversions/dispatch.ts'
 import { isConsent, normalizeEmail, normalizePhone } from '../src/conversions/hashing.ts'
 import { META_GRAPH_VERSION, metaProvider } from '../src/conversions/meta.ts'
+import { conversionSends } from '../src/db/schema.ts'
 import { ChangeFeed } from '../src/events/feed.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -11,8 +13,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -56,7 +58,7 @@ async function harness(
 ): Promise<Harness> {
   const feed = new ChangeFeed()
   const { calls, fetch } = platform(statuses)
-  const testApp = createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
+  const testApp = await createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
   startConversionDelivery(testApp.tenant, feed, {
     fetch,
     batchWindowMs: tuning.batchWindowMs ?? 1,
@@ -599,10 +601,10 @@ describe('send each lead once (ADR-0023, #149)', () => {
     const leadId = await submit(h, { email: 'a@example.com', meta_lead_id: LEAD_ID })
     await settle(() => h.calls.length > 0)
     await pause(20)
-    const rows = () => h.testApp.db.$client.prepare('SELECT count(*) AS n FROM conversion_sends').get() as { n: number }
-    expect(rows().n).toBe(1)
+    const rows = async () => (await h.testApp.db.select({ n: count() }).from(conversionSends))[0]?.n
+    expect(await rows()).toBe(1)
     await h.api(`/leads/${leadId}`, { method: 'DELETE' })
-    expect(rows().n).toBe(0)
+    expect(await rows()).toBe(0)
   })
 })
 

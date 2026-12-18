@@ -31,8 +31,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const NEW_PASSWORD = 'a-brand-new-long-password'
@@ -113,18 +113,18 @@ async function signIn(testApp: TestApp, email: string, password: string): Promis
 
 async function adminAndId(testApp: TestApp): Promise<{ admin: string; adminId: number }> {
   const admin = await setupAdmin(testApp)
-  const adminId = testApp.db.select({ id: users.id }).from(users).all()[0]!.id
+  const adminId = (await testApp.db.select({ id: users.id }).from(users))[0]!.id
   return { admin, adminId }
 }
 
 describe('GET /api/v1/users', () => {
   it('lists every person, with role and status, to a user', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
-    const userId = createPerson(testApp, { email: 'pat@example.com', name: 'Pat' })
-    const disabledId = createPerson(testApp, { email: 'gone@example.com', name: 'Gone' })
-    testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, disabledId)).run()
-    createPerson(testApp, { email: 'nobody@example.com', name: 'Nobody', role: null })
+    const userId = await createPerson(testApp, { email: 'pat@example.com', name: 'Pat' })
+    const disabledId = await createPerson(testApp, { email: 'gone@example.com', name: 'Gone' })
+    await testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, disabledId))
+    await createPerson(testApp, { email: 'nobody@example.com', name: 'Nobody', role: null })
     await invite(testApp, admin, { email: 'new@example.com', role: 'admin' })
 
     const list = await people(testApp, await operatorAuth(testApp, userId))
@@ -139,7 +139,7 @@ describe('GET /api/v1/users', () => {
   })
 
   it('says what this instance manages itself', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const res = await testApp.app.request('/api/v1/users', as(admin))
     expect(await res.json()).toMatchObject({ invites: true, rolesManagedByIdp: false })
@@ -148,7 +148,7 @@ describe('GET /api/v1/users', () => {
 
 describe('inviting someone — POST /api/v1/users', () => {
   it('creates an invited account whose link sets a name and password, then signs in', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
 
     const before = Date.now()
@@ -180,14 +180,14 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 
   it('stores only a hash of the link, and the link works once', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { inviteUrl } = await invite(testApp, admin)
     const token = pathOf(inviteUrl).split('/').at(-1)!
 
-    const [row] = testApp.db.select().from(accountLinks).all()
+    const [row] = await testApp.db.select().from(accountLinks)
     expect(row!.tokenHash).toBe(createHash('sha256').update(token).digest('hex'))
-    expect(JSON.stringify(testApp.db.select().from(accountLinks).all())).not.toContain(token)
+    expect(JSON.stringify(await testApp.db.select().from(accountLinks))).not.toContain(token)
 
     expect((await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })).status).toBe(302)
     const again = await useLink(testApp, inviteUrl, { password: 'somebody-else-entirely' })
@@ -199,10 +199,10 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 
   it('refuses an expired link', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { inviteUrl } = await invite(testApp, admin)
-    testApp.db.update(accountLinks).set({ expiresAt: new Date(Date.now() - 1000) }).run()
+    await testApp.db.update(accountLinks).set({ expiresAt: new Date(Date.now() - 1000) })
 
     expect((await testApp.app.request(pathOf(inviteUrl))).status).toBe(410)
     expect((await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })).status).toBe(410)
@@ -210,7 +210,7 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 
   it('refuses a short password on the link page without spending the link', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { inviteUrl } = await invite(testApp, admin)
     expect((await useLink(testApp, inviteUrl, { password: 'short' })).status).toBe(400)
@@ -218,7 +218,7 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 
   it('refuses an address already in use, and a bad role or email', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const taken = await testApp.app.request('/api/v1/users', json('POST', { email: ADMIN_EMAIL, role: 'user' }, admin))
     expect(taken.status).toBe(409)
@@ -230,7 +230,7 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 
   it('re-issues an invite, voiding the old link, only while the account is still invited', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const first = await invite(testApp, admin)
 
@@ -247,11 +247,11 @@ describe('inviting someone — POST /api/v1/users', () => {
   })
 })
 
-describe('changing a person — PATCH /api/v1/users/:id', () => {
+describe('changing a person — PATCH /api/v1/users/:id', async () => {
   it('changes a role, effective on the next request', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
-    const userId = createPerson(testApp)
+    const userId = await createPerson(testApp)
     const user = await operatorAuth(testApp, userId)
     expect((await testApp.app.request('/api/v1/webhooks', as(user))).status).toBe(403)
 
@@ -262,9 +262,9 @@ describe('changing a person — PATCH /api/v1/users/:id', () => {
   })
 
   it('refuses changing yourself', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, adminId } = await adminAndId(testApp)
-    createPerson(testApp, { role: 'admin' })
+    await createPerson(testApp, { role: 'admin' })
     for (const patch of [{ role: 'user' }, { disabled: true }]) {
       const res = await testApp.app.request(`/api/v1/users/${adminId}`, json('PATCH', patch, admin))
       expect(res.status).toBe(409)
@@ -273,23 +273,23 @@ describe('changing a person — PATCH /api/v1/users/:id', () => {
   })
 
   it('never leaves the instance without an admin who has access', async () => {
-    const testApp = createTestApp()
-    const onlyAdmin = createPerson(testApp, { email: 'only@example.com', role: 'admin' })
-    const other = createPerson(testApp, { email: 'other@example.com', role: 'user' })
+    const testApp = await createTestApp()
+    const onlyAdmin = await createPerson(testApp, { email: 'only@example.com', role: 'admin' })
+    const other = await createPerson(testApp, { email: 'other@example.com', role: 'user' })
     const mode = { policy: ROLES_ON_ACCOUNTS, builtIn: true }
     for (const patch of [{ role: 'user' as const }, { disabled: true }]) {
       expect(await updatePerson(testApp.tenant, mode, other, onlyAdmin, patch)).toEqual({ ok: false, error: 'last_admin' })
     }
-    expect(testApp.db.select().from(users).where(eq(users.id, onlyAdmin)).all()[0]).toMatchObject({
+    expect((await testApp.db.select().from(users).where(eq(users.id, onlyAdmin)))[0]).toMatchObject({
       role: 'admin',
       disabledAt: null,
     })
   })
 
   it('answers 404 for nobody and 400 for a bad body', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
-    const userId = createPerson(testApp)
+    const userId = await createPerson(testApp)
     expect((await testApp.app.request('/api/v1/users/999', json('PATCH', { role: 'user' }, admin))).status).toBe(404)
     const bad = await testApp.app.request(`/api/v1/users/${userId}`, json('PATCH', { role: 'owner' }, admin))
     expect(bad.status).toBe(400)
@@ -298,19 +298,19 @@ describe('changing a person — PATCH /api/v1/users/:id', () => {
   })
 })
 
-const countFor = (testApp: TestApp, userId: number) => ({
-  apiKeys: testApp.db.select().from(apiKeys).where(eq(apiKeys.userId, userId)).all().length,
-  accessTokens: testApp.db.select().from(accessTokens).where(eq(accessTokens.userId, userId)).all().length,
-  refreshTokens: testApp.db.select().from(refreshTokens).where(eq(refreshTokens.userId, userId)).all().length,
-  codes: testApp.db.select().from(authorizationCodes).where(eq(authorizationCodes.userId, userId)).all().length,
-  push: testApp.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).all().length,
+const countFor = async (testApp: TestApp, userId: number) => ({
+  apiKeys: (await testApp.db.select().from(apiKeys).where(eq(apiKeys.userId, userId))).length,
+  accessTokens: (await testApp.db.select().from(accessTokens).where(eq(accessTokens.userId, userId))).length,
+  refreshTokens: (await testApp.db.select().from(refreshTokens).where(eq(refreshTokens.userId, userId))).length,
+  codes: (await testApp.db.select().from(authorizationCodes).where(eq(authorizationCodes.userId, userId))).length,
+  push: (await testApp.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))).length,
 })
 
 describe('deactivation', () => {
   /** A user holding one of every credential, and a lead event of theirs. */
   async function equipped(testApp: TestApp) {
     const { admin } = await adminAndId(testApp)
-    const userId = createPerson(testApp)
+    const userId = await createPerson(testApp)
     const pwa = await operatorAuth(testApp, userId)
     const { refreshToken } = await issueTokens(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
@@ -329,10 +329,9 @@ describe('deactivation', () => {
       scope: 'openid operator',
       nonce: null,
     })
-    testApp.db
+    await testApp.db
       .insert(pushSubscriptions)
       .values({ userId, endpoint: 'https://push.example.com/1', p256dh: 'p', auth: 'a' })
-      .run()
     const lead = await testApp.app.request('/api/v1/leads', json('POST', { name: 'A lead', email: 'lead@example.com' }, pwa))
     expect(lead.status).toBe(201)
     return { admin, userId, pwa, refreshToken, agent: agent.authorization, key: `Bearer ${key}` }
@@ -340,16 +339,16 @@ describe('deactivation', () => {
 
 
   it('revokes every credential and keeps what the account did', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, userId, pwa, refreshToken, agent, key } = await equipped(testApp)
-    const eventsBefore = testApp.db.select().from(leadEvents).all()
+    const eventsBefore = await testApp.db.select().from(leadEvents)
     expect(eventsBefore.some((event) => event.actor === `user:${userId}`)).toBe(true)
 
     const res = await testApp.app.request(`/api/v1/users/${userId}`, json('PATCH', { disabled: true }, admin))
     expect(res.status).toBe(200)
     expect(((await res.json()) as { user: PersonBody }).user.status).toBe('disabled')
 
-    expect(countFor(testApp, userId)).toEqual({ apiKeys: 0, accessTokens: 0, refreshTokens: 0, codes: 0, push: 0 })
+    expect(await countFor(testApp, userId)).toEqual({ apiKeys: 0, accessTokens: 0, refreshTokens: 0, codes: 0, push: 0 })
     for (const credential of [pwa, agent, key]) {
       expect((await testApp.app.request('/api/v1/leads', as(credential))).status).toBe(401)
     }
@@ -358,11 +357,11 @@ describe('deactivation', () => {
       form({ grant_type: 'refresh_token', client_id: FIRST_PARTY_CLIENT_ID, refresh_token: refreshToken }),
     )
     expect(refreshed.status).toBe(400)
-    expect(testApp.db.select().from(leadEvents).all()).toEqual(eventsBefore)
+    expect(await testApp.db.select().from(leadEvents)).toEqual(eventsBefore)
   })
 
   it('voids pending links, and reactivating restores sign-in but no credential', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     expect((await testApp.app.request(`/api/v1/users/${user.id}`, json('PATCH', { disabled: true }, admin))).status).toBe(200)
@@ -379,7 +378,7 @@ describe('deactivation', () => {
   })
 
   it('refuses sign-in while deactivated and does not bring keys back', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })
@@ -397,7 +396,7 @@ describe('deactivation', () => {
 
 describe('reset links — POST /api/v1/users/:id/reset-link', () => {
   it('sets a new password, revokes OAuth grants, and leaves API keys', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     await useLink(testApp, inviteUrl, { password: NEW_PASSWORD })
@@ -434,7 +433,7 @@ describe('reset links — POST /api/v1/users/:id/reset-link', () => {
   })
 
   it('ends an invitation when used instead of the invite: the account is active and cannot be re-invited', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     const { user, inviteUrl } = await invite(testApp, admin)
     const res = await testApp.app.request(`/api/v1/users/${user.id}/reset-link`, json('POST', {}, admin))
@@ -451,12 +450,12 @@ describe('reset links — POST /api/v1/users/:id/reset-link', () => {
   })
 
   it('refuses your own account and a deactivated one', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, adminId } = await adminAndId(testApp)
     const self = await testApp.app.request(`/api/v1/users/${adminId}/reset-link`, json('POST', {}, admin))
     expect(await self.json()).toEqual({ error: 'cannot_change_self' })
-    const userId = createPerson(testApp)
-    testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId)).run()
+    const userId = await createPerson(testApp)
+    await testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId))
     const disabled = await testApp.app.request(`/api/v1/users/${userId}/reset-link`, json('POST', {}, admin))
     expect(disabled.status).toBe(409)
     expect(await disabled.json()).toEqual({ error: 'account_disabled' })
@@ -472,7 +471,7 @@ describe('your own account — /api/v1/account', () => {
   }
 
   it('reads and renames it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { auth, userId } = await signedInPerson(testApp)
     const res = await testApp.app.request('/api/v1/account', as(auth))
     expect(await res.json()).toEqual({
@@ -484,7 +483,7 @@ describe('your own account — /api/v1/account', () => {
   })
 
   it('changes the email only with the current password', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { auth } = await signedInPerson(testApp)
     const without = await testApp.app.request('/api/v1/account', json('PATCH', { email: 'new@example.com' }, auth))
     expect(without.status).toBe(400)
@@ -504,7 +503,7 @@ describe('your own account — /api/v1/account', () => {
   })
 
   it('changes the password with the current one, and signs out the other sessions', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { userId } = await signedInPerson(testApp)
     const here = await issueTokens(testApp.tenant, { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' })
     // Signed in a moment earlier on another device: a pair is told apart by when it was issued.
@@ -545,7 +544,7 @@ describe('your own account — /api/v1/account', () => {
   })
 
   it('voids a pending reset link when the password changes', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, auth, userId } = await signedInPerson(testApp)
     const issued = await testApp.app.request(`/api/v1/users/${userId}/reset-link`, json('POST', {}, admin))
     const { resetUrl } = (await issued.json()) as { resetUrl: string }
@@ -564,7 +563,7 @@ describe('your own account — /api/v1/account', () => {
 
 describe('the first-boot admin', () => {
   it('can be found by the list and has no pending invite', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await adminAndId(testApp)
     expect((await people(testApp, admin))[0]).toMatchObject({ email: ADMIN_EMAIL, status: 'active' })
     expect(await signIn(testApp, ADMIN_EMAIL, ADMIN_PASSWORD)).toMatchObject({ code: true })

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { leadEvents, leads, stages } from '../src/db/schema.ts'
+import { intakeForms, leadEvents, leads, stages } from '../src/db/schema.ts'
 import { HONEYPOT_FIELD } from '../src/intake/payload.ts'
 import { MAX_INTAKE_BODY_BYTES } from '../src/intake/routes.ts'
 import {
@@ -12,8 +12,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const SITE_ORIGIN = 'https://careers.example.com'
@@ -42,13 +42,13 @@ async function submit(testApp: TestApp, formKey: string, body: unknown): Promise
   return testApp.app.request(intakeUrl(formKey), jsonSubmission(body))
 }
 
-function allLeads(testApp: TestApp) {
-  return testApp.db.select().from(leads).all()
+async function allLeads(testApp: TestApp) {
+  return await testApp.db.select().from(leads)
 }
 
 describe('POST /api/intake/{form_key}', () => {
   it('creates a lead from a JSON submission', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await submit(testApp, defaultFormKey(testApp), {
       name: 'Dana Rivers',
       email: 'Dana@Example.com',
@@ -58,7 +58,7 @@ describe('POST /api/intake/{form_key}', () => {
 
     expect(res.status).toBe(201)
     expect(await res.json()).toEqual({ ok: true })
-    expect(allLeads(testApp)).toMatchObject([
+    expect(await allLeads(testApp)).toMatchObject([
       {
         name: 'Dana Rivers',
         email: 'dana@example.com',
@@ -70,20 +70,20 @@ describe('POST /api/intake/{form_key}', () => {
   })
 
   it('creates a lead from a plain HTML form post', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(
       intakeUrl(defaultFormKey(testApp)),
       formSubmission('first_name=Dana&last_name=Rivers&phone=555-0100&endorsements=hazmat'),
     )
 
     expect(res.status).toBe(201)
-    expect(allLeads(testApp)).toMatchObject([
+    expect(await allLeads(testApp)).toMatchObject([
       { name: 'Dana Rivers', email: null, phone: '555-0100', fields: JSON.stringify({ endorsements: 'hazmat' }) },
     ])
   })
 
   it('stores a field named __proto__ rather than dropping it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(intakeUrl(defaultFormKey(testApp)), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -91,52 +91,52 @@ describe('POST /api/intake/{form_key}', () => {
     })
 
     expect(res.status).toBe(201)
-    expect(allLeads(testApp)).toMatchObject([{ fields: '{"__proto__":{"admin":true}}' }])
+    expect(await allLeads(testApp)).toMatchObject([{ fields: '{"__proto__":{"admin":true}}' }])
   })
 
   it('files the lead against the form and its first stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
 
-    const [first] = testApp.db.select().from(stages).orderBy(stages.position).limit(1).all()
-    expect(allLeads(testApp)).toMatchObject([{ source: 'Default', formId: 1, currentStageId: first!.id }])
+    const [first] = await testApp.db.select().from(stages).orderBy(stages.position).limit(1)
+    expect(await allLeads(testApp)).toMatchObject([{ source: 'Default', formId: 1, currentStageId: first!.id }])
   })
 
   it('records a created event naming the form as the actor', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { email: 'dana@example.com' })
 
-    const [lead] = allLeads(testApp)
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, lead!.id)).all()
+    const [lead] = await allLeads(testApp)
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, lead!.id))
     expect(events).toMatchObject([{ type: 'created', actor: `form:${formKey}` }])
   })
 
   it('never caches a submission', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
     expect(res.headers.get('Cache-Control')).toBe('no-store')
   })
 
   it('rejects a submission with neither email nor phone', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await submit(testApp, defaultFormKey(testApp), { name: 'Dana Rivers' })
 
     expect(res.status).toBe(422)
     expect(await res.json()).toEqual({ error: 'email_or_phone_required' })
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('404s an unknown form key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await submit(testApp, 'not-a-real-key', { email: 'dana@example.com' })
 
     expect(res.status).toBe(404)
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('415s a content type no form can send', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(intakeUrl(defaultFormKey(testApp)), {
       method: 'POST',
       headers: { 'content-type': 'text/plain' },
@@ -144,11 +144,11 @@ describe('POST /api/intake/{form_key}', () => {
     })
 
     expect(res.status).toBe(415)
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('400s a malformed JSON body', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(intakeUrl(defaultFormKey(testApp)), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -156,23 +156,23 @@ describe('POST /api/intake/{form_key}', () => {
     })
 
     expect(res.status).toBe(400)
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('400s a payload nested past what the search index can walk', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     let nested: unknown = 'bottom'
     for (let i = 0; i < 12; i += 1) nested = { deeper: nested }
     const res = await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com', nested })
 
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'payload_too_deep' })
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('413s a body over the size cap, with headers the form can read', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(
       intakeUrl(formKey),
       jsonSubmission(
@@ -184,12 +184,12 @@ describe('POST /api/intake/{form_key}', () => {
     expect(res.status).toBe(413)
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(SITE_ORIGIN)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 
   it('guards the whole subtree, not just the key segment', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(
       `${intakeUrl(formKey)}/anything`,
       jsonSubmission({ email: 'dana@example.com' }, { origin: SITE_ORIGIN }),
@@ -203,7 +203,7 @@ describe('POST /api/intake/{form_key}', () => {
   })
 
   it('never lets a cache pin the 404 for a rotated key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await submit(testApp, 'not-a-real-key', { email: 'dana@example.com' })
 
     expect(res.status).toBe(404)
@@ -211,18 +211,18 @@ describe('POST /api/intake/{form_key}', () => {
   })
 
   it('503s rather than crashing when no stage is left to file under', async () => {
-    const testApp = createTestApp()
-    testApp.db.delete(stages).run()
+    const testApp = await createTestApp()
+    await testApp.db.delete(stages)
     const res = await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
 
     expect(res.status).toBe(503)
-    expect(allLeads(testApp)).toHaveLength(0)
+    expect(await allLeads(testApp)).toHaveLength(0)
   })
 })
 
 describe('honeypot', () => {
   it('accepts a filled honeypot as spam, indistinguishably', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     const clean = await submit(testApp, formKey, { email: 'dana@example.com' })
     const trapped = await submit(testApp, formKey, {
@@ -232,7 +232,7 @@ describe('honeypot', () => {
 
     expect(trapped.status).toBe(clean.status)
     expect(await trapped.json()).toEqual(await clean.json())
-    expect(allLeads(testApp)).toMatchObject([
+    expect(await allLeads(testApp)).toMatchObject([
       { email: 'dana@example.com', isSpam: false },
       { email: 'bot@example.com', isSpam: true },
     ])
@@ -240,7 +240,7 @@ describe('honeypot', () => {
 
   it('does not fire downstream notifications for spam', async () => {
     const onLeadCreated = vi.fn()
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { email: 'bot@example.com', [HONEYPOT_FIELD]: 'x' })
     expect(onLeadCreated).not.toHaveBeenCalled()
@@ -252,11 +252,11 @@ describe('honeypot', () => {
   it('still returns 201 when a downstream notification rejects', async () => {
     const onLeadCreated = vi.fn(() => Promise.reject(new Error('push endpoint is gone')) as unknown as void)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const res = await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
 
     expect(res.status).toBe(201)
-    expect(allLeads(testApp)).toHaveLength(1)
+    expect(await allLeads(testApp)).toHaveLength(1)
     // The rejection is handled a microtask later than the response.
     await Promise.resolve()
     expect(error).toHaveBeenCalled()
@@ -268,11 +268,11 @@ describe('honeypot', () => {
       throw new Error('smtp is down')
     })
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const res = await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
 
     expect(res.status).toBe(201)
-    expect(allLeads(testApp)).toHaveLength(1)
+    expect(await allLeads(testApp)).toHaveLength(1)
     expect(error).toHaveBeenCalled()
     error.mockRestore()
   })
@@ -280,7 +280,7 @@ describe('honeypot', () => {
 
 describe('idempotency', () => {
   it('answers a repeated submission without creating a second lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     const body = { name: 'Dana Rivers', email: 'dana@example.com', years_experience: 7 }
 
@@ -290,23 +290,23 @@ describe('idempotency', () => {
     expect(first.status).toBe(201)
     expect(second.status).toBe(201)
     expect(await second.json()).toEqual({ ok: true })
-    expect(allLeads(testApp)).toHaveLength(1)
+    expect(await allLeads(testApp)).toHaveLength(1)
   })
 
   it('files one lead when the same submission arrives twice at once', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     const body = { name: 'Dana Rivers', email: 'dana@example.com', years_experience: 7 }
 
     const answers = await Promise.all([submit(testApp, formKey, body), submit(testApp, formKey, body)])
 
     expect(answers.map((res) => res.status)).toEqual([201, 201])
-    expect(allLeads(testApp)).toHaveLength(1)
+    expect(await allLeads(testApp)).toHaveLength(1)
   })
 
   it('fires downstream notifications only for the first of the pair', async () => {
     const onLeadCreated = vi.fn()
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { email: 'dana@example.com' })
     await submit(testApp, formKey, { email: 'dana@example.com' })
@@ -315,7 +315,7 @@ describe('idempotency', () => {
   })
 
   it('matches across encodings, since the answers are what is compared', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { name: 'Dana Rivers', phone: '555-0100' })
     const second = await testApp.app.request(
@@ -324,41 +324,41 @@ describe('idempotency', () => {
     )
 
     expect(second.status).toBe(201)
-    expect(allLeads(testApp)).toHaveLength(1)
+    expect(await allLeads(testApp)).toHaveLength(1)
   })
 
   it('lets a genuinely different submission through', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { email: 'dana@example.com' })
     await submit(testApp, formKey, { email: 'sam@example.com' })
 
-    expect(allLeads(testApp)).toHaveLength(2)
+    expect(await allLeads(testApp)).toHaveLength(2)
   })
 
   it('does not dedupe one form against another', async () => {
-    const testApp = createTestApp()
-    const other = createIntakeForm(testApp, 'second-form-key', ['*'])
+    const testApp = await createTestApp()
+    const other = await createIntakeForm(testApp, 'second-form-key', ['*'])
     await submit(testApp, defaultFormKey(testApp), { email: 'dana@example.com' })
     await submit(testApp, other, { email: 'dana@example.com' })
 
-    expect(allLeads(testApp)).toHaveLength(2)
+    expect(await allLeads(testApp)).toHaveLength(2)
   })
 
   it('forgets a submission once the window closes', async () => {
-    const testApp = createTestApp({ intakeTuning: { dedupeWindowMs: 0 } })
+    const testApp = await createTestApp({ intakeTuning: { dedupeWindowMs: 0 } })
     const formKey = defaultFormKey(testApp)
     await submit(testApp, formKey, { email: 'dana@example.com' })
     await submit(testApp, formKey, { email: 'dana@example.com' })
 
-    expect(allLeads(testApp)).toHaveLength(2)
+    expect(await allLeads(testApp)).toHaveLength(2)
   })
 })
 
 describe('CORS', () => {
   it('echoes an allowed origin', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(
       intakeUrl(formKey),
       jsonSubmission({ email: 'dana@example.com' }, { origin: SITE_ORIGIN }),
@@ -370,8 +370,8 @@ describe('CORS', () => {
   })
 
   it('accepts the submission from a disallowed origin but sends no CORS headers', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(
       intakeUrl(formKey),
       jsonSubmission({ email: 'dana@example.com' }, { origin: 'https://elsewhere.example.com' }),
@@ -381,7 +381,7 @@ describe('CORS', () => {
   })
 
   it('honours a wildcard by echoing the caller rather than a star', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(
       intakeUrl(defaultFormKey(testApp)),
       jsonSubmission({ email: 'dana@example.com' }, { origin: SITE_ORIGIN }),
@@ -391,8 +391,8 @@ describe('CORS', () => {
   })
 
   it('allows nothing cross-origin for a form with an empty allowlist', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [])
     const res = await testApp.app.request(
       intakeUrl(formKey),
       jsonSubmission({ email: 'dana@example.com' }, { origin: SITE_ORIGIN }),
@@ -402,8 +402,8 @@ describe('CORS', () => {
   })
 
   it('answers a preflight from an allowed origin', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(intakeUrl(formKey), {
       method: 'OPTIONS',
       headers: { origin: SITE_ORIGIN, 'access-control-request-method': 'POST' },
@@ -416,8 +416,8 @@ describe('CORS', () => {
   })
 
   it('withholds the preflight answer from a disallowed origin', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     const res = await testApp.app.request(intakeUrl(formKey), {
       method: 'OPTIONS',
       headers: { origin: 'https://elsewhere.example.com', 'access-control-request-method': 'POST' },
@@ -429,7 +429,7 @@ describe('CORS', () => {
   })
 
   it('404s a preflight for an unknown form key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(intakeUrl('not-a-real-key'), {
       method: 'OPTIONS',
       headers: { origin: SITE_ORIGIN },
@@ -439,11 +439,9 @@ describe('CORS', () => {
   })
 
   it('treats an unparseable allowlist as allowing nothing', async () => {
-    const testApp = createTestApp()
-    const formKey = createIntakeForm(testApp, 'careers-key', [])
-    testApp.db.$client
-      .prepare('UPDATE intake_forms SET allowed_origins = ? WHERE form_key = ?')
-      .run('not json', formKey)
+    const testApp = await createTestApp()
+    const formKey = await createIntakeForm(testApp, 'careers-key', [])
+    await testApp.db.update(intakeForms).set({ allowedOrigins: 'not json' }).where(eq(intakeForms.formKey, formKey))
     const res = await testApp.app.request(
       intakeUrl(formKey),
       jsonSubmission({ email: 'dana@example.com' }, { origin: SITE_ORIGIN }),
@@ -456,7 +454,7 @@ describe('CORS', () => {
 
 describe('rate limit', () => {
   it('refuses past the burst and says when to come back', async () => {
-    const testApp = createTestApp({ intakeTuning: { rateLimit: { capacity: 2, refillPerSecond: 1 } } })
+    const testApp = await createTestApp({ intakeTuning: { rateLimit: { capacity: 2, refillPerSecond: 1 } } })
     const formKey = defaultFormKey(testApp)
 
     expect((await submit(testApp, formKey, { email: 'a@example.com' })).status).toBe(201)
@@ -465,12 +463,12 @@ describe('rate limit', () => {
     const refused = await submit(testApp, formKey, { email: 'c@example.com' })
     expect(refused.status).toBe(429)
     expect(refused.headers.get('Retry-After')).toBe('1')
-    expect(allLeads(testApp)).toHaveLength(2)
+    expect(await allLeads(testApp)).toHaveLength(2)
   })
 
   it('still carries CORS headers, so the form can read the refusal', async () => {
-    const testApp = createTestApp({ intakeTuning: { rateLimit: { capacity: 1, refillPerSecond: 1 } } })
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp({ intakeTuning: { rateLimit: { capacity: 1, refillPerSecond: 1 } } })
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     await testApp.app.request(intakeUrl(formKey), jsonSubmission({ email: 'a@example.com' }, { origin: SITE_ORIGIN }))
     const refused = await testApp.app.request(
       intakeUrl(formKey),
@@ -482,8 +480,8 @@ describe('rate limit', () => {
   })
 
   it('does not charge preflights against the submission budget', async () => {
-    const testApp = createTestApp({ intakeTuning: { rateLimit: { capacity: 1, refillPerSecond: 1 } } })
-    const formKey = createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
+    const testApp = await createTestApp({ intakeTuning: { rateLimit: { capacity: 1, refillPerSecond: 1 } } })
+    const formKey = await createIntakeForm(testApp, 'careers-key', [SITE_ORIGIN])
     for (let i = 0; i < 5; i += 1) {
       await testApp.app.request(intakeUrl(formKey), { method: 'OPTIONS', headers: { origin: SITE_ORIGIN } })
     }
@@ -513,7 +511,7 @@ describe('rate limit behind a reverse proxy', () => {
   }
 
   it('gives each forwarded caller its own budget', async () => {
-    const testApp = createTestApp({ trustProxy: true, intakeTuning: ONE_SUBMISSION })
+    const testApp = await createTestApp({ trustProxy: true, intakeTuning: ONE_SUBMISSION })
     const formKey = defaultFormKey(testApp)
 
     await withServer(testApp, async (baseUrl) => {
@@ -525,7 +523,7 @@ describe('rate limit behind a reverse proxy', () => {
   })
 
   it('does not let a forged prefix buy a fresh budget', async () => {
-    const testApp = createTestApp({ trustProxy: true, intakeTuning: ONE_SUBMISSION })
+    const testApp = await createTestApp({ trustProxy: true, intakeTuning: ONE_SUBMISSION })
     const formKey = defaultFormKey(testApp)
 
     await withServer(testApp, async (baseUrl) => {
@@ -536,7 +534,7 @@ describe('rate limit behind a reverse proxy', () => {
   })
 
   it('ignores the header when the operator has not said a proxy is there', async () => {
-    const testApp = createTestApp({ intakeTuning: ONE_SUBMISSION })
+    const testApp = await createTestApp({ intakeTuning: ONE_SUBMISSION })
     const formKey = defaultFormKey(testApp)
 
     await withServer(testApp, async (baseUrl) => {
@@ -547,12 +545,12 @@ describe('rate limit behind a reverse proxy', () => {
 })
 
 describe('the seeded default form', () => {
-  it('exists on a fresh instance with an unguessable key', () => {
-    const testApp = createTestApp()
+  it('exists on a fresh instance with an unguessable key', async () => {
+    const testApp = await createTestApp()
     expect(defaultFormKey(testApp)).toMatch(/^[0-9a-f]{48}$/)
   })
 
-  it('gets a different key on every install', () => {
-    expect(defaultFormKey(createTestApp())).not.toBe(defaultFormKey(createTestApp()))
+  it('gets a different key on every install', async () => {
+    expect(defaultFormKey(await createTestApp())).not.toBe(defaultFormKey(await createTestApp()))
   })
 })

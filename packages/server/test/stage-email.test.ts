@@ -9,9 +9,10 @@ import {
   createPerson,
   createTestApp,
   operatorAuth,
-  recordingSender,
-  setupAdmin,
   type RecordingSender,
+  recordingSender,
+  settle,
+  setupAdmin,
   type TestApp,
 } from './support/app.ts'
 
@@ -22,8 +23,8 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -35,8 +36,8 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-function stageIds(testApp: TestApp): number[] {
-  return testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position)).all().map((row) => row.id)
+async function stageIds(testApp: TestApp): Promise<number[]> {
+  return (await testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position))).map((row) => row.id)
 }
 
 async function createLead(testApp: TestApp, authorization: string, email: string | null = 'dana@example.com') {
@@ -52,11 +53,6 @@ async function saveStageTemplate(testApp: TestApp, authorization: string, stageI
   return testApp.app.request(`${TEMPLATES}/stage_changed:${stageId}`, request('PATCH', patch, authorization))
 }
 
-/** Lets a fire-and-forget send settle. */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 interface Setup {
   testApp: TestApp
   sender: RecordingSender
@@ -68,14 +64,14 @@ interface Setup {
 
 async function setup(options: { failOn?: () => boolean; retries?: number } = {}): Promise<Setup> {
   const sender = recordingSender(options.failOn === undefined ? {} : { failOn: options.failOn })
-  const testApp = createTestApp({
+  const testApp = await createTestApp({
     createEmailSender: sender.factory,
     emailRetry: { maxAttempts: options.retries ?? 3 },
   })
   const admin = await setupAdmin(testApp)
-  const user = await operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, await createPerson(testApp))
   await configureEmail(testApp)
-  const stage = stageIds(testApp)[1]!
+  const stage = (await stageIds(testApp))[1]!
   const saved = await saveStageTemplate(testApp, admin, stage, {
     subject: 'About your application, {{lead.name}}',
     body: '<p>Hi {{lead.name}}</p>',
@@ -103,9 +99,9 @@ describe('stage email templates', () => {
   })
 
   it('needs both halves to create one, and a stage of this funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
-    const stage = stageIds(testApp)[1]!
+    const stage = (await stageIds(testApp))[1]!
     expect((await saveStageTemplate(testApp, admin, stage, { subject: 'Only a subject' })).status).toBe(400)
     expect((await saveStageTemplate(testApp, admin, 9999, { subject: 'S', body: 'B' })).status).toBe(404)
     const bad = await testApp.app.request(`${TEMPLATES}/stage_changed:abc`, request('PATCH', { subject: 'S', body: 'B' }, admin))
@@ -113,7 +109,7 @@ describe('stage email templates', () => {
   })
 
   it('refuses to delete the arrival emails', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const res = await testApp.app.request(`${TEMPLATES}/new_lead_ack`, request('DELETE', undefined, admin))
     expect(res.status).toBe(409)
@@ -121,13 +117,13 @@ describe('stage email templates', () => {
   })
 
   it('is deleted with its stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
-    const stage = stageIds(testApp)[1]!
+    const stage = (await stageIds(testApp))[1]!
     expect((await saveStageTemplate(testApp, admin, stage, { subject: 'S', body: 'B' })).status).toBe(200)
     const res = await testApp.app.request(`/api/v1/stages/${stage}`, request('DELETE', undefined, admin))
     expect(res.status).toBe(200)
-    const left = testApp.db.select().from(emailTemplates).where(eq(emailTemplates.trigger, `stage_changed:${stage}`)).all()
+    const left = await testApp.db.select().from(emailTemplates).where(eq(emailTemplates.trigger, `stage_changed:${stage}`))
     expect(left).toEqual([])
   })
 
@@ -161,7 +157,7 @@ describe('GET /api/v1/leads/:id/stage-email/:stageId', () => {
       headers: { authorization: user },
     })
     expect(await noEmail.json()).toEqual({ email: null, reason: 'no_email' })
-    const other = stageIds(testApp)[2]!
+    const other = (await stageIds(testApp))[2]!
     const leadId = await createLead(testApp, user, 'sam@example.com')
     const none = await testApp.app.request(`/api/v1/leads/${leadId}/stage-email/${other}`, { headers: { authorization: user } })
     expect(await none.json()).toEqual({ email: null, reason: 'no_template' })
@@ -198,10 +194,10 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
       html: '<p>Hi Dana</p>',
       replyTo: 'hello@example.com',
     })
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all()
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId))
     const sent = events.find((event) => event.type === 'message_sent')
     expect(sent?.actor).toMatch(/^user:/)
-    const [message] = testApp.db.select().from(leadMessages).all()
+    const [message] = await testApp.db.select().from(leadMessages)
     // The timeline holds the id, never the words — ADR-0019.
     expect(JSON.parse(sent!.payload)).toEqual({ messageId: message!.id, direction: 'out', kind: 'stage_email' })
     expect(message).toMatchObject({
@@ -212,22 +208,22 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
       bodyHtml: '<p>Hi Dana</p>',
       bodyText: 'Hi Dana',
     })
-    const [row] = testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId)).all()
+    const [row] = await testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId))
     expect(row?.lastContactAt).not.toBeNull()
   })
 
   it('records the funnel’s From address on a stage email', async () => {
     const { testApp, user, stage, leadId } = await setup()
-    testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' }).run()
+    await testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' })
     await testApp.app.request(`/api/v1/leads/${leadId}/stage`, request('POST', { stageId: stage, sendEmail: true }, user))
     await settle()
-    const [message] = testApp.db.select().from(leadMessages).all()
+    const [message] = await testApp.db.select().from(leadMessages)
     expect(message).toMatchObject({ status: 'sent', fromAddr: 'recruiting@example.test' })
   })
 
   it('does not send when the lead was already in the stage', async () => {
     const { testApp, sender, admin, user, leadId } = await setup()
-    const first = stageIds(testApp)[0]!
+    const first = (await stageIds(testApp))[0]!
     await saveStageTemplate(testApp, admin, first, { subject: 'S', body: 'B' })
     const res = await testApp.app.request(
       `/api/v1/leads/${leadId}/stage`,
@@ -241,7 +237,7 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
   it('moves anyway and says why when there is nothing to send', async () => {
     const { testApp, sender, user } = await setup()
     const leadId = await createLead(testApp, user, 'sam@example.com')
-    const other = stageIds(testApp)[2]!
+    const other = (await stageIds(testApp))[2]!
     const res = await testApp.app.request(
       `/api/v1/leads/${leadId}/stage`,
       request('POST', { stageId: other, sendEmail: true }, user),
@@ -265,7 +261,7 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
     )
     expect(stale.status).toBe(409)
     expect(await stale.json()).toEqual({ error: 'stage_email_changed' })
-    const [row] = testApp.db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId)).all()
+    const [row] = await testApp.db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId))
     expect(row?.stage).not.toBe(stage)
 
     const fresh = await testApp.app.request(`/api/v1/leads/${leadId}/stage-email/${stage}`, { headers: { authorization: user } })
@@ -297,31 +293,30 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
     await sweepMessages(deps, new Date(Date.now() + 24 * 3_600_000))
     await sweepMessages(deps, new Date(Date.now() + 48 * 3_600_000))
     expect(sender.sent).toEqual([])
-    const [message] = testApp.db.select().from(leadMessages).all()
+    const [message] = await testApp.db.select().from(leadMessages)
     expect(message).toMatchObject({ status: 'failed', attempts: 3, lastError: 'smtp refused the message' })
-    const failed = testApp.db
+    const failed = (await testApp.db
       .select()
       .from(leadEvents)
-      .where(eq(leadEvents.leadId, leadId))
-      .all()
+      .where(eq(leadEvents.leadId, leadId)))
       .filter((event) => event.type === 'message_failed')
     expect(failed).toHaveLength(1)
-    const [row] = testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId)).all()
+    const [row] = await testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId))
     expect(row?.lastContactAt).toBeNull()
   })
 
   it('never sends for a rule’s move', async () => {
     const { testApp, sender, stage, leadId } = await setup()
     const { db } = testApp
-    const first = stageIds(testApp)[0]!
+    const first = (await stageIds(testApp))[0]!
     const rule = await createRule(testApp.tenant, 1, { fromStageId: first, condition: 'time_in_stage', hours: 1, toStageId: stage }, 'test')
     expect(rule.ok).toBe(true)
     // Enabled directly: the preview handshake is the rules suite's business.
-    db.update(stageRules).set({ enabled: true }).run()
-    db.update(leads).set({ stageEnteredAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(leads.id, leadId)).run()
+    await db.update(stageRules).set({ enabled: true })
+    await db.update(leads).set({ stageEnteredAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(leads.id, leadId))
     await sweepRules(testApp.tenant, undefined)
     await settle()
-    const [row] = db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId)).all()
+    const [row] = await db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId))
     expect(row?.stage).toBe(stage)
     expect(sender.sent).toEqual([])
   })

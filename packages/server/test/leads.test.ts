@@ -14,8 +14,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface LeadResponse {
@@ -73,24 +73,23 @@ async function detail(testApp: TestApp, authorization: string, id: number): Prom
 }
 
 /** The seeded funnel, in funnel order — `New`, `Contacted`, `Qualified`, `Closed`. */
-function stageIds(testApp: TestApp): number[] {
-  return testApp.db
+async function stageIds(testApp: TestApp): Promise<number[]> {
+  return (await testApp.db
     .select({ id: stages.id })
     .from(stages)
-    .orderBy(asc(stages.position))
-    .all()
+    .orderBy(asc(stages.position)))
     .map((stage) => stage.id)
 }
 
-function onlyLeadId(testApp: TestApp): number {
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).limit(1).all()
+async function onlyLeadId(testApp: TestApp): Promise<number> {
+  const [lead] = await testApp.db.select({ id: leads.id }).from(leads).limit(1)
   if (lead === undefined) throw new Error('no lead was created')
   return lead.id
 }
 
 describe('GET /api/v1/leads', () => {
   it('lists non-spam leads newest first, with the stage resolved', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', years_experience: 7 })
     await submit(testApp, { name: 'Alex Kim', phone: '555-0100' })
@@ -107,7 +106,7 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('hides quarantined leads until asked for them', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Real Person', email: 'real@example.com' })
     await submit(testApp, { name: 'Bot', email: 'bot@example.com', [HONEYPOT_FIELD]: 'filled' })
@@ -119,11 +118,11 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('filters by stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     await submit(testApp, { name: 'Alex Kim', email: 'alex@example.com' })
-    const [, contacted] = stageIds(testApp)
+    const [, contacted] = await stageIds(testApp)
     const moved = (await list(testApp, authorization)).leads[0]
 
     await testApp.app.request(
@@ -137,7 +136,7 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('filters by form', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const formId = (await list(testApp, authorization)).leads[0]?.formId ?? 0
@@ -147,18 +146,17 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('filters by created date range, inclusive at both ends', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const [stage] = stageIds(testApp)
+    const [stage] = await stageIds(testApp)
     const old = new Date('2026-01-01T00:00:00.000Z')
     const recent = new Date('2026-06-01T00:00:00.000Z')
-    testApp.db
+    await testApp.db
       .insert(leads)
       .values([
         { name: 'Old', email: 'old@example.com', currentStageId: stage ?? 0, createdAt: old },
         { name: 'Recent', email: 'recent@example.com', currentStageId: stage ?? 0, createdAt: recent },
       ])
-      .run()
 
     expect((await list(testApp, authorization, '?createdAfter=2026-03-01T00:00:00.000Z')).leads.map((l) => l.name)).toEqual(['Recent'])
     expect((await list(testApp, authorization, '?createdBefore=2026-03-01T00:00:00.000Z')).leads.map((l) => l.name)).toEqual(['Old'])
@@ -166,16 +164,16 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('reads a date-only bound as that whole day on the business clock', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const [stage] = stageIds(testApp)
+    const [stage] = await stageIds(testApp)
     const at = (name: string, iso: string) => ({
       name,
       email: `${name.toLowerCase()}@example.com`,
       currentStageId: stage ?? 0,
       createdAt: new Date(iso),
     })
-    testApp.db
+    await testApp.db
       .insert(leads)
       .values([
         at('Before', '2026-11-30T23:59:59.000Z'),
@@ -183,7 +181,6 @@ describe('GET /api/v1/leads', () => {
         at('Night', '2026-12-01T23:59:59.999Z'),
         at('After', '2026-12-02T00:00:00.000Z'),
       ])
-      .run()
     const names = async (query: string) => (await list(testApp, authorization, query)).leads.map((l) => l.name).toSorted()
 
     // UTC by default: Dec 1 to Dec 1 is all of Dec 1, not nothing.
@@ -200,25 +197,24 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('finds a whole local day across a daylight-saving change', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const [stage] = stageIds(testApp)
+    const [stage] = await stageIds(testApp)
     await writeTimezone(testApp.db, 'America/New_York')
     // 2026-03-08 is 23 hours long there: 05:00Z to 03:59:59.999Z next day.
-    testApp.db
+    await testApp.db
       .insert(leads)
       .values([
         { name: 'Early', email: 'early@example.com', currentStageId: stage ?? 0, createdAt: new Date('2026-03-08T05:00:00.000Z') },
         { name: 'Late', email: 'late@example.com', currentStageId: stage ?? 0, createdAt: new Date('2026-03-09T03:59:59.000Z') },
         { name: 'Next', email: 'next@example.com', currentStageId: stage ?? 0, createdAt: new Date('2026-03-09T04:00:00.000Z') },
       ])
-      .run()
     const page = await list(testApp, authorization, '?createdAfter=2026-03-08&createdBefore=2026-03-08')
     expect(page.leads.map((l) => l.name).toSorted()).toEqual(['Early', 'Late'])
   })
 
   it('paginates with a stable total', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     for (let index = 0; index < 5; index += 1) {
       await submit(testApp, { name: `Person ${index}`, email: `person${index}@example.com` })
@@ -242,7 +238,7 @@ describe('GET /api/v1/leads', () => {
     ['a limit past the ceiling', `?limit=${MAX_PAGE_SIZE + 1}`],
     ['a negative offset', '?offset=-1'],
   ])('400s %s rather than ignoring it', async (_label, query) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request(`/api/v1/leads${query}`, { headers: { authorization } })
     expect(res.status).toBe(400)
@@ -250,7 +246,7 @@ describe('GET /api/v1/leads', () => {
   })
 
   it('requires a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/leads')
     expect(res.status).toBe(401)
   })
@@ -258,7 +254,7 @@ describe('GET /api/v1/leads', () => {
 
 describe('GET /api/v1/leads (FTS5 search)', () => {
   it('matches on name, email, and values inside the fields JSON', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, {
       name: 'Dana Rivers',
@@ -273,7 +269,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('matches on a prefix, the way a search box is typed', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -281,7 +277,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('requires every token, so two names do not widen the result', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     await submit(testApp, { name: 'Alex Kim', email: 'alex@example.com' })
@@ -296,7 +292,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
     ['a column filter', '?search=name%3Adana'],
     ['a NEAR call', '?search=NEAR(dana%20alex)'],
   ])('survives %s instead of erroring', async (_label, query) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -308,7 +304,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
     ['an empty search', '?search='],
     ['a whitespace-only search', '?search=%20%20'],
   ])('treats %s as no search rather than a search that matched nothing', async (_label, query) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -316,7 +312,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('matches nothing when the search has no tokens at all', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -326,7 +322,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('matches nothing past the length ceiling, rather than truncating and widening', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -336,7 +332,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('keeps every token of a long-but-accepted search', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -347,7 +343,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
   })
 
   it('respects the spam filter while searching', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', [HONEYPOT_FIELD]: 'x' })
 
@@ -359,7 +355,7 @@ describe('GET /api/v1/leads (FTS5 search)', () => {
 describe('POST /api/v1/leads', () => {
   it('files a lead by hand, under the first stage, and records who filed it', async () => {
     const created: CreatedLead[] = []
-    const testApp = createTestApp({ onLeadCreated: (lead) => created.push(lead) })
+    const testApp = await createTestApp({ onLeadCreated: (lead) => created.push(lead) })
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -368,7 +364,7 @@ describe('POST /api/v1/leads', () => {
     )
     expect(res.status).toBe(201)
     const { lead } = (await res.json()) as { lead: LeadResponse }
-    expect(lead).toMatchObject({ name: 'Pat Applicant', phone: '555-0100', source: 'Phone screen', stageId: stageIds(testApp)[0] })
+    expect(lead).toMatchObject({ name: 'Pat Applicant', phone: '555-0100', source: 'Phone screen', stageId: (await stageIds(testApp))[0] })
     expect(lead.events?.map((event) => event.actor)).toEqual(['user:1'])
     // DESIGN.md (Email): a lead entered by hand is not a submission, so the
     // pipeline that acknowledges one is not fired.
@@ -376,7 +372,7 @@ describe('POST /api/v1/leads', () => {
   })
 
   it('refuses a lead nobody could answer', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads', jsonRequest('POST', { name: 'No Contact' }, authorization))
     expect(res.status).toBe(422)
@@ -386,17 +382,17 @@ describe('POST /api/v1/leads', () => {
 
 describe('GET /api/v1/leads/:id', () => {
   it('returns the record with its timeline', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', cdl_class: 'A' })
 
-    const lead = await detail(testApp, authorization, onlyLeadId(testApp))
+    const lead = await detail(testApp, authorization, await onlyLeadId(testApp))
     expect(lead).toMatchObject({ name: 'Dana Rivers', stageName: 'New', fields: { cdl_class: 'A' } })
     expect(lead.events).toMatchObject([{ type: 'created', payload: { via: 'intake' } }])
   })
 
   it('404s an unknown lead, and 400s a malformed id', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const missing = await testApp.app.request('/api/v1/leads/9999', { headers: { authorization } })
@@ -410,10 +406,10 @@ describe('GET /api/v1/leads/:id', () => {
 
 describe('PATCH /api/v1/leads/:id', () => {
   it('updates contact fields and returns the post-mutation record', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(
       `/api/v1/leads/${id}`,
@@ -426,10 +422,10 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('leaves the intake payload alone', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', cdl_class: 'A' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(
       `/api/v1/leads/${id}`,
@@ -440,10 +436,10 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('treats a patch that names no contact field as a no-op', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(`/api/v1/leads/${id}`, jsonRequest('PATCH', {}, authorization))
     expect(res.status).toBe(200)
@@ -453,10 +449,10 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('clears a field with null', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', phone: '555-0100' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(`/api/v1/leads/${id}`, jsonRequest('PATCH', { email: null }, authorization))
     expect(res.status).toBe(200)
@@ -464,10 +460,10 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('refuses an edit that would leave the lead uncontactable', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(`/api/v1/leads/${id}`, jsonRequest('PATCH', { email: null }, authorization))
     expect(res.status).toBe(422)
@@ -476,10 +472,10 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('accepts swapping the only contact route in one patch', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(
       `/api/v1/leads/${id}`,
@@ -490,12 +486,12 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('rejects a non-string contact value', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
     const res = await testApp.app.request(
-      `/api/v1/leads/${onlyLeadId(testApp)}`,
+      `/api/v1/leads/${await onlyLeadId(testApp)}`,
       jsonRequest('PATCH', { phone: { number: '555-0100' } }, authorization),
     )
     expect(res.status).toBe(400)
@@ -503,7 +499,7 @@ describe('PATCH /api/v1/leads/:id', () => {
   })
 
   it('404s an unknown lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads/9999', jsonRequest('PATCH', { name: 'Nope' }, authorization))
     expect(res.status).toBe(404)
@@ -512,11 +508,11 @@ describe('PATCH /api/v1/leads/:id', () => {
 
 describe('POST /api/v1/leads/:id/stage', () => {
   it('moves the lead and writes the event in the same transaction', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
-    const [newStage, contacted] = stageIds(testApp)
+    const id = await onlyLeadId(testApp)
+    const [newStage, contacted] = await stageIds(testApp)
 
     const res = await testApp.app.request(
       `/api/v1/leads/${id}/stage`,
@@ -531,16 +527,16 @@ describe('POST /api/v1/leads/:id/stage', () => {
       payload: { from: { id: newStage, name: 'New' }, to: { id: contacted, name: 'Contacted' } },
     })
 
-    const stored = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, id)).all()
+    const stored = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, id))
     expect(stored.map((event) => event.type)).toEqual(['created', 'stage_changed'])
   })
 
   it('writes no event for a move to the stage the lead is already in', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
-    const [newStage] = stageIds(testApp)
+    const id = await onlyLeadId(testApp)
+    const [newStage] = await stageIds(testApp)
 
     const res = await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: newStage }, { authorization }))
     expect(res.status).toBe(200)
@@ -550,11 +546,11 @@ describe('POST /api/v1/leads/:id/stage', () => {
   })
 
   it('422s an unknown stage and leaves the lead where it was', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
-    const [newStage] = stageIds(testApp)
+    const id = await onlyLeadId(testApp)
+    const [newStage] = await stageIds(testApp)
 
     const res = await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: 9999 }, { authorization }))
     expect(res.status).toBe(422)
@@ -568,19 +564,19 @@ describe('POST /api/v1/leads/:id/stage', () => {
     ['a fractional stageId', { stageId: 1.5 }],
     ['a zero stageId', { stageId: 0 }],
   ])('422s %s', async (_label, body) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
-    const res = await testApp.app.request(`/api/v1/leads/${onlyLeadId(testApp)}/stage`, jsonPost(body, { authorization }))
+    const res = await testApp.app.request(`/api/v1/leads/${await onlyLeadId(testApp)}/stage`, jsonPost(body, { authorization }))
     expect(res.status).toBe(422)
     await expect(res.json()).resolves.toEqual({ error: 'invalid_stage' })
   })
 
   it('404s an unknown lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const [stage] = stageIds(testApp)
+    const [stage] = await stageIds(testApp)
     const res = await testApp.app.request('/api/v1/leads/9999/stage', jsonPost({ stageId: stage }, { authorization }))
     expect(res.status).toBe(404)
   })
@@ -588,10 +584,10 @@ describe('POST /api/v1/leads/:id/stage', () => {
 
 describe('POST /api/v1/leads/:id/notes', () => {
   it('appends a note to the timeline and returns the post-mutation state', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     const res = await testApp.app.request(
       `/api/v1/leads/${id}/notes`,
@@ -612,17 +608,17 @@ describe('POST /api/v1/leads/:id/notes', () => {
     ['a non-string note', { note: 42 }],
     ['an over-long note', { note: 'x'.repeat(MAX_NOTE_LENGTH + 1) }],
   ])('400s %s', async (_label, body) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
-    const res = await testApp.app.request(`/api/v1/leads/${onlyLeadId(testApp)}/notes`, jsonPost(body, { authorization }))
+    const res = await testApp.app.request(`/api/v1/leads/${await onlyLeadId(testApp)}/notes`, jsonPost(body, { authorization }))
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toEqual({ error: 'invalid_note' })
   })
 
   it('404s an unknown lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads/9999/notes', jsonPost({ note: 'hi' }, { authorization }))
     expect(res.status).toBe(404)
@@ -632,12 +628,12 @@ describe('POST /api/v1/leads/:id/notes', () => {
 describe('POST /api/v1/leads/:id/not-spam', () => {
   it('promotes the lead, records it, and fires the suppressed pipeline', async () => {
     const onLeadCreated = vi.fn<(lead: CreatedLead) => void>()
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', [HONEYPOT_FIELD]: 'x' })
     expect(onLeadCreated).not.toHaveBeenCalled()
 
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
     const res = await testApp.app.request(`/api/v1/leads/${id}/not-spam`, jsonPost({}, { authorization }))
     expect(res.status).toBe(200)
     const body = (await res.json()) as { lead: LeadResponse }
@@ -653,17 +649,17 @@ describe('POST /api/v1/leads/:id/not-spam', () => {
 
   it('fires nothing on a second call, so a double click cannot double-send', async () => {
     const onLeadCreated = vi.fn<(lead: CreatedLead) => void>()
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', [HONEYPOT_FIELD]: 'x' })
-    const id = onlyLeadId(testApp)
+    const id = await onlyLeadId(testApp)
 
     await testApp.app.request(`/api/v1/leads/${id}/not-spam`, jsonPost({}, { authorization }))
     const second = await testApp.app.request(`/api/v1/leads/${id}/not-spam`, jsonPost({}, { authorization }))
 
     expect(second.status).toBe(200)
     expect(onLeadCreated).toHaveBeenCalledTimes(1)
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, id)).all()
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, id))
     expect(events.filter((event) => event.type === 'note_added')).toHaveLength(1)
   })
 
@@ -672,12 +668,12 @@ describe('POST /api/v1/leads/:id/not-spam', () => {
       throw new Error('smtp is down')
     })
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const testApp = createTestApp({ onLeadCreated })
+    const testApp = await createTestApp({ onLeadCreated })
     const authorization = await setupAdmin(testApp)
     await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com', [HONEYPOT_FIELD]: 'x' })
 
     const res = await testApp.app.request(
-      `/api/v1/leads/${onlyLeadId(testApp)}/not-spam`,
+      `/api/v1/leads/${await onlyLeadId(testApp)}/not-spam`,
       jsonPost({}, { authorization }),
     )
     expect(res.status).toBe(200)
@@ -687,7 +683,7 @@ describe('POST /api/v1/leads/:id/not-spam', () => {
   })
 
   it('404s an unknown lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads/9999/not-spam', jsonPost({}, { authorization }))
     expect(res.status).toBe(404)

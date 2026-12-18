@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { accessPolicyOf } from '../auth/access.ts'
 import { normalizeEmail } from '../auth/credentials.ts'
 import { loadConfig } from '../config.ts'
-import { openDatabase } from '../db/index.ts'
+import { closeDatabase, openConfiguredDatabase } from '../db/index.ts'
 import { users } from '../db/schema.ts'
 import { linkUrl } from '../users/links.ts'
 import { issueResetLink } from '../users/service.ts'
@@ -39,7 +39,7 @@ export async function runCli(args: readonly string[], env: NodeJS.ProcessEnv, io
     io.err(`Not an email address: ${address}`)
     return 2
   }
-  const db = openDatabase(config.dataDir)
+  const db = await openConfiguredDatabase(config)
   const tenant = new SingleTenantProvider(db, new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))).resolve()
   try {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
@@ -57,6 +57,6 @@ export async function runCli(args: readonly string[], env: NodeJS.ProcessEnv, io
     io.err(`Valid until ${result.value.expiresAt.toISOString()}, once.`)
     return 0
   } finally {
-    db.$client.close()
+    await closeDatabase(db)
   }
 }

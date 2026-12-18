@@ -73,7 +73,9 @@ A headless server, an SDK that tracks it, and two clients of the SDK —
 - All state lives under `PHILO_DATA_DIR` (default `/data` in the container):
   the SQLite database, attachment bytes under `files/` (ADR-0027), and
   auto-generated secrets (VAPID keys, the IdP's id_token signing key).
-  **Backup = copy that directory**, database before `files/`.
+  **Backup = copy that directory**, database before `files/`. With
+  `PHILO_DB=postgres` the database is in Postgres instead, and the rest stays
+  there (ADR-0027).
 - Install story: `docker run -d -p 3000:3000 -v philo-data:/data
   -e PHILO_PUBLIC_BASE_URL=https://philo.example.com ghcr.io/philo-crm/philo`
 - Configuration philosophy: env vars for what the process needs before it can
@@ -317,6 +319,12 @@ Cost, measured on 5,000 leads with a 256 KB file on every tenth: deleting a
 lead went from 0.16 ms to 0.75 ms; updating a lead (which rewrites its search
 row) from about 0.05 ms to 0.24 ms; inserts unchanged. Negligible at a
 single business's scale, so it is always on rather than an option.
+
+On Postgres (ADR-0027) the search row is the `leads.search` column, so it goes
+with the lead. What Postgres keeps of a deleted row in its own files, its WAL
+and its backups is not Philo's to scrub: autovacuum reclaims dead rows, and
+the operator's WAL archiving and backup retention decide how long old copies
+last.
 
 A database written before this was on has free space that was never zeroed,
 holding values earlier edits overwrote. The boot that applies migration 0009

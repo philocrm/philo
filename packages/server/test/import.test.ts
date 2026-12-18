@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(async () => {
   await receiver?.close()
   receiver = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -39,9 +39,9 @@ function request(method: string, body: unknown, authorization: string): RequestI
 }
 
 async function setup(options: { dmarcFails?: boolean } = {}) {
-  const testApp = createTestApp()
+  const testApp = await createTestApp()
   await setupAdmin(testApp)
-  const userId = createPerson(testApp, { email: USER_EMAIL })
+  const userId = await createPerson(testApp, { email: USER_EMAIL })
   const user = await operatorAuth(testApp, userId)
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
@@ -57,11 +57,10 @@ async function setup(options: { dmarcFails?: boolean } = {}) {
   )
   const leadId = ((await res.json()) as { lead: { id: number } }).lead.id
   // Old enough that the forwarded thread's dates fall after it.
-  testApp.db
+  await testApp.db
     .update(leads)
     .set({ createdAt: new Date('2026-01-01T00:00:00Z'), replyToken: 'abcdefghij' })
     .where(eq(leads.id, leadId))
-    .run()
   return { testApp, user, userId, leadId, port: receiver.port, token: `abcdefghij@${REPLY_DOMAIN}` }
 }
 
@@ -70,12 +69,12 @@ function mail(port: number, message: Record<string, unknown>) {
   return transport.sendMail({ from: USER_EMAIL, subject: 'Fwd: Interview', text: 'FYI', ...message })
 }
 
-function messagesOf(testApp: TestApp, leadId: number) {
-  return testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, leadId)).all()
+async function messagesOf(testApp: TestApp, leadId: number) {
+  return await testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, leadId))
 }
 
-function leadRow(testApp: TestApp, leadId: number) {
-  return testApp.db.select().from(leads).where(eq(leads.id, leadId)).all()[0]!
+async function leadRow(testApp: TestApp, leadId: number) {
+  return (await testApp.db.select().from(leads).where(eq(leads.id, leadId)))[0]!
 }
 
 async function eml(message: Record<string, unknown>): Promise<Buffer> {
@@ -140,7 +139,7 @@ describe('forwarding to a lead’s address (5.5)', () => {
     const { testApp, userId, leadId, port, token } = await setup()
     await mail(port, { to: token, text: GMAIL_THREAD })
 
-    const rows = messagesOf(testApp, leadId)
+    const rows = await messagesOf(testApp, leadId)
     expect(rows.map((row) => [row.kind, row.direction, row.status, row.fromAddr, row.subject])).toEqual([
       ['imported', 'in', 'received', 'dana@example.com', 'Re: Interview'],
       ['imported', 'out', 'sent', USER_EMAIL, 'Interview'],
@@ -149,11 +148,11 @@ describe('forwarding to a lead’s address (5.5)', () => {
     const [reply, sent] = rows
     expect(reply!.sentAt!.getUTCDate()).toBe(3)
     expect(sent!.sentAt!.getUTCDate()).toBe(2)
-    const lead = leadRow(testApp, leadId)
+    const lead = await leadRow(testApp, leadId)
     expect(lead.lastReplyAt?.getTime()).toBe(reply!.sentAt!.getTime())
     expect(lead.lastContactAt?.getTime()).toBe(sent!.sentAt!.getTime())
 
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all()
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId))
     const sentEvent = events.find((event) => event.type === 'message_sent')!
     expect(JSON.parse(sentEvent.payload)).toEqual({ messageId: sent!.id, direction: 'out', kind: 'imported' })
     // On the timeline where it happened.
@@ -163,14 +162,14 @@ describe('forwarding to a lead’s address (5.5)', () => {
 
     // The same thread forwarded again adds nothing.
     await mail(port, { to: token, text: GMAIL_THREAD })
-    expect(messagesOf(testApp, leadId)).toHaveLength(2)
+    expect(await messagesOf(testApp, leadId)).toHaveLength(2)
   })
 
   it('counts a forward from a funnel’s From address as the business’s', async () => {
     const { testApp, leadId, port, token } = await setup()
-    testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' }).run()
+    await testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' })
     await mail(port, { to: token, from: 'recruiting@example.test', text: GMAIL_THREAD })
-    const rows = messagesOf(testApp, leadId)
+    const rows = await messagesOf(testApp, leadId)
     expect(rows.map((row) => [row.kind, row.direction])).toEqual([
       ['imported', 'in'],
       ['imported', 'out'],
@@ -180,10 +179,10 @@ describe('forwarding to a lead’s address (5.5)', () => {
   it('keeps a forward it cannot split as one message that moves no clock', async () => {
     const { testApp, leadId, port, token } = await setup()
     await mail(port, { to: token, text: 'Her earlier email said she can start Monday.' })
-    const [row] = messagesOf(testApp, leadId)
+    const [row] = await messagesOf(testApp, leadId)
     expect(row).toMatchObject({ kind: 'imported', direction: 'in', subject: 'Interview' })
     expect(JSON.parse(row!.flags)).toEqual(['unsplit'])
-    const lead = leadRow(testApp, leadId)
+    const lead = await leadRow(testApp, leadId)
     expect(lead.lastReplyAt).toBeNull()
     expect(lead.lastContactAt).toBeNull()
   })
@@ -191,15 +190,15 @@ describe('forwarding to a lead’s address (5.5)', () => {
   it('files a forward that fails DMARC as an ordinary reply, not as the business’s mail', async () => {
     const { testApp, leadId, port, token } = await setup({ dmarcFails: true })
     await mail(port, { to: token, text: GMAIL_THREAD })
-    const rows = messagesOf(testApp, leadId)
+    const rows = await messagesOf(testApp, leadId)
     expect(rows.map((row) => [row.kind, row.direction])).toEqual([['reply', 'in']])
-    expect(leadRow(testApp, leadId).lastContactAt).toBeNull()
+    expect((await leadRow(testApp, leadId)).lastContactAt).toBeNull()
   })
 
   it('files mail from anyone else to the token as a reply, unsplit', async () => {
     const { testApp, leadId, port, token } = await setup()
     await mail(port, { to: token, from: 'dana@example.com', text: GMAIL_THREAD })
-    expect(messagesOf(testApp, leadId).map((row) => row.kind)).toEqual(['reply'])
+    expect((await messagesOf(testApp, leadId)).map((row) => row.kind)).toEqual(['reply'])
   })
 })
 
@@ -225,18 +224,18 @@ describe('uploading a .eml (5.5)', () => {
     expect(res.status).toBe(201)
     const body = (await res.json()) as { messages: { direction: string; kind: string; sentAt: string }[]; duplicates: number }
     expect(body.messages).toMatchObject([{ direction: 'in', kind: 'imported', sentAt: '2026-11-05T12:00:00.000Z' }])
-    expect(leadRow(testApp, leadId).lastReplyAt?.toISOString()).toBe('2026-11-05T12:00:00.000Z')
-    expect(testApp.db.select().from(leadAttachments).all().map((file) => file.filename)).toEqual(['license.pdf'])
+    expect((await leadRow(testApp, leadId)).lastReplyAt?.toISOString()).toBe('2026-11-05T12:00:00.000Z')
+    expect((await testApp.db.select().from(leadAttachments)).map((file) => file.filename)).toEqual(['license.pdf'])
 
     const again = await upload(testApp, user, leadId, fromLead)
     expect(again.status).toBe(200)
     expect(await again.json()).toMatchObject({ messages: [], duplicates: 1 })
-    expect(testApp.db.select().from(leadAttachments).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(leadAttachments)).toHaveLength(1)
 
     const fromUs = await eml({ from: USER_EMAIL, to: 'dana@example.com', date: new Date('2026-11-06T08:00:00Z') })
     const out = await upload(testApp, user, leadId, fromUs)
     expect(((await out.json()) as { messages: { direction: string }[] }).messages[0]?.direction).toBe('out')
-    expect(leadRow(testApp, leadId).lastContactAt?.toISOString()).toBe('2026-11-06T08:00:00.000Z')
+    expect((await leadRow(testApp, leadId)).lastContactAt?.toISOString()).toBe('2026-11-06T08:00:00.000Z')
   })
 
   it('refuses an empty file and an unknown lead', async () => {
@@ -273,8 +272,8 @@ describe('attachments on mail in the review queue (5.5)', () => {
 
     const assigned = await testApp.app.request(`/api/v1/messages/${queued.id}/assign`, request('POST', { leadId }, user))
     expect(assigned.status).toBe(200)
-    expect(testApp.db.select().from(heldAttachments).all()).toHaveLength(0)
-    expect(testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId)).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(heldAttachments)).toHaveLength(0)
+    expect(await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId))).toHaveLength(1)
   })
 
   it('drops held attachments with a discarded message', async () => {
@@ -284,9 +283,9 @@ describe('attachments on mail in the review queue (5.5)', () => {
       from: 'dana@example.com',
       attachments: [{ filename: 'resume.txt', content: 'experience' }],
     })
-    const [row] = testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched')).all()
+    const [row] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched'))
     const discarded = await testApp.app.request(`/api/v1/messages/${row!.id}`, request('DELETE', undefined, user))
     expect(discarded.status).toBe(204)
-    expect(testApp.db.select().from(heldAttachments).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(heldAttachments)).toHaveLength(0)
   })
 })

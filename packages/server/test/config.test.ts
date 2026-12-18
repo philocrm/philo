@@ -15,6 +15,8 @@ describe('loadConfig', () => {
     const config = loadConfig({
       PHILO_PORT: '8080',
       PHILO_DATA_DIR: '/srv/philo-data',
+      PHILO_DB: 'postgres',
+      PHILO_DATABASE_URL: 'postgres://philo:secret@db.example.com/philo',
       PHILO_PUBLIC_BASE_URL: 'https://crm.example.com',
       PHILO_TRUSTED_PROXY: 'true',
       PHILO_APP_URL: 'https://app.example.com/',
@@ -35,6 +37,7 @@ describe('loadConfig', () => {
     expect(config).toEqual({
       port: 8080,
       dataDir: '/srv/philo-data',
+      database: { kind: 'postgres', url: 'postgres://philo:secret@db.example.com/philo' },
       publicBaseUrl: 'https://crm.example.com',
       trustProxy: true,
       appUrl: 'https://app.example.com',
@@ -110,6 +113,32 @@ describe('loadConfig', () => {
     // Without the role scopes, nothing changes: one account, no agent scope to advertise.
     expect(config.externalIdp?.roles).toBeUndefined()
     expect(config.externalIdp?.agentScope).toBeUndefined()
+  })
+
+  describe('database (ADR-0027)', () => {
+    it('is the SQLite file unless PHILO_DB says otherwise', () => {
+      expect(loadConfig({}).database).toEqual({ kind: 'sqlite' })
+      expect(loadConfig({ PHILO_DB: '' }).database).toEqual({ kind: 'sqlite' })
+    })
+
+    it('refuses an unknown database', () => {
+      expect(() => loadConfig({ PHILO_DB: 'mysql' })).toThrow(/PHILO_DB must be sqlite or postgres/)
+    })
+
+    it('needs a postgres URL for Postgres', () => {
+      expect(() => loadConfig({ PHILO_DB: 'postgres' })).toThrow(/needs PHILO_DATABASE_URL/)
+      expect(() => loadConfig({ PHILO_DB: 'postgres', PHILO_DATABASE_URL: 'mysql://db.example.com/philo' })).toThrow(
+        /must start with postgres:\/\//,
+      )
+      expect(loadConfig({ PHILO_DB: 'postgres', PHILO_DATABASE_URL: 'postgresql://db.example.com/philo' }).database).toEqual({
+        kind: 'postgres',
+        url: 'postgresql://db.example.com/philo',
+      })
+    })
+
+    it('refuses a database URL without PHILO_DB, rather than ignore it', () => {
+      expect(() => loadConfig({ PHILO_DATABASE_URL: 'postgres://db.example.com/philo' })).toThrow(/set PHILO_DB=postgres/)
+    })
   })
 
   describe('role scopes (ADR-0012)', () => {

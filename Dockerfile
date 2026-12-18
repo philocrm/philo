@@ -34,8 +34,10 @@ COPY --from=build /app/packages/sdk/package.json ./packages/sdk/package.json
 COPY --from=build /app/packages/sdk/dist ./packages/sdk/dist
 COPY --from=build /app/packages/server/package.json ./packages/server/package.json
 COPY --from=build /app/packages/server/dist ./packages/server/dist
-# SQL migrations are read at startup, not compiled into dist.
+# SQL migrations are read at startup, not compiled into dist — SQLite's and
+# Postgres's (ADR-0027).
 COPY --from=build /app/packages/server/drizzle ./packages/server/drizzle
+COPY --from=build /app/packages/server/drizzle-pg ./packages/server/drizzle-pg
 COPY --from=build /app/apps/mcp/package.json ./apps/mcp/package.json
 COPY --from=build /app/apps/mcp/dist ./apps/mcp/dist
 # The skills the MCP server serves are read from disk at startup (ADR-0025).

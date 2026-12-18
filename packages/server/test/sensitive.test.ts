@@ -17,7 +17,7 @@ beforeEach(() => {
 afterEach(async () => {
   await receiver?.close()
   receiver = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -59,9 +59,9 @@ describe('the sensitive-content scan (ADR-0019, D1)', () => {
 
 describe('flagging inbound mail', () => {
   it('flags a reply and an imported .eml, hiding nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
-    const user = await operatorAuth(testApp, createPerson(testApp))
+    const user = await operatorAuth(testApp, await createPerson(testApp))
     await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
     receiver = await startReceiver({
       tenant: testApp.tenant,
@@ -77,7 +77,7 @@ describe('flagging inbound mail', () => {
       text: 'SSN 123-45-6789, DOB 1990-04-12',
       attachments: [{ filename: 'license.pdf', content: 'pdf' }],
     })
-    const [queued] = testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched')).all()
+    const [queued] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched'))
     expect(JSON.parse(queued!.flags)).toEqual(['sensitive', 'id_number', 'birth_date', 'document'])
     expect(queued!.bodyText).toContain('123-45-6789')
 

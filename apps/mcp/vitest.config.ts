@@ -9,5 +9,8 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    // With PHILO_DB=postgres, the server's test support copies each test's
+    // database from a template this prepares — see packages/server/test/support.
+    globalSetup: ['../../packages/server/test/support/postgres-setup.ts'],
   },
 })

@@ -20,8 +20,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 /**
@@ -120,25 +120,24 @@ async function expectStillDelayed(run: () => Promise<Response>): Promise<Respons
   return response
 }
 
-function storedAccount(testApp: TestApp, userId: number): { email: string; passwordHash: string } {
-  const [row] = testApp.db
+async function storedAccount(testApp: TestApp, userId: number): Promise<{ email: string; passwordHash: string }> {
+  const [row] = await testApp.db
     .select({ email: users.email, passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.id, userId))
-    .all()
   if (row === undefined) throw new Error('account missing')
   return row
 }
 
-function codeCount(testApp: TestApp): number {
-  return testApp.db.select({ codeHash: authorizationCodes.codeHash }).from(authorizationCodes).all().length
+async function codeCount(testApp: TestApp): Promise<number> {
+  return (await testApp.db.select({ codeHash: authorizationCodes.codeHash }).from(authorizationCodes)).length
 }
 
 describe('cancelled delay must not check or change an account password', () => {
   it('does not apply an email change when the caller disconnects during the delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
     const authorization = await setupAdmin(testApp)
-    const userId = testApp.db.select({ id: users.id }).from(users).all()[0]!.id
+    const userId = (await testApp.db.select({ id: users.id }).from(users))[0]!.id
 
     await withServer(testApp, async (baseUrl) => {
       await disconnectDuringDelay(
@@ -147,7 +146,7 @@ describe('cancelled delay must not check or change an account password', () => {
       )
       await sleep(WAIT_FOR_LEFTOVER_WORK_MS)
 
-      expect(storedAccount(testApp, userId).email).toBe(ADMIN_EMAIL)
+      expect((await storedAccount(testApp, userId)).email).toBe(ADMIN_EMAIL)
 
       const probe = await expectStillDelayed(() =>
         fetch(
@@ -156,20 +155,20 @@ describe('cancelled delay must not check or change an account password', () => {
         ),
       )
       expect(probe.status).toBe(400)
-      expect(storedAccount(testApp, userId).email).toBe(ADMIN_EMAIL)
+      expect((await storedAccount(testApp, userId)).email).toBe(ADMIN_EMAIL)
     })
   }, 20_000)
 
   it('does not change the password or drop other sessions when the caller disconnects during the delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
     const authorization = await setupAdmin(testApp)
-    const userId = testApp.db.select({ id: users.id }).from(users).all()[0]!.id
+    const userId = (await testApp.db.select({ id: users.id }).from(users))[0]!.id
     const elsewhere = await issueTokens(
       testApp.tenant,
       { clientId: FIRST_PARTY_CLIENT_ID, userId, resource: null, scope: 'openid operator' },
       new Date(Date.now() - 5000),
     )
-    const hashBefore = storedAccount(testApp, userId).passwordHash
+    const hashBefore = (await storedAccount(testApp, userId)).passwordHash
 
     await withServer(testApp, async (baseUrl) => {
       await disconnectDuringDelay(
@@ -184,7 +183,7 @@ describe('cancelled delay must not check or change an account password', () => {
         headers: { authorization: `Bearer ${elsewhere.accessToken}` },
       })
       expect(otherSession.status).toBe(200)
-      const stored = storedAccount(testApp, userId)
+      const stored = await storedAccount(testApp, userId)
       expect(stored.passwordHash === hashBefore).toBe(true)
       expect(await verifyPassword(stored.passwordHash, ADMIN_PASSWORD)).toBe(true)
       expect(await verifyPassword(stored.passwordHash, NEXT_PASSWORD)).toBe(false)
@@ -196,16 +195,16 @@ describe('cancelled delay must not check or change an account password', () => {
         ),
       )
       expect(probe.status).toBe(400)
-      expect(storedAccount(testApp, userId).passwordHash === hashBefore).toBe(true)
+      expect((await storedAccount(testApp, userId)).passwordHash === hashBefore).toBe(true)
     })
   }, 20_000)
 
   it('does not sign anyone in when the caller disconnects during the sign-in delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
     await setupAdmin(testApp)
 
     await withServer(testApp, async (baseUrl) => {
-      const before = codeCount(testApp)
+      const before = await codeCount(testApp)
       await disconnectDuringDelay(
         `${baseUrl}/oauth/authorize`,
         formInit({
@@ -216,7 +215,7 @@ describe('cancelled delay must not check or change an account password', () => {
         }),
       )
       await sleep(WAIT_FOR_LEFTOVER_WORK_MS)
-      expect(codeCount(testApp)).toBe(before)
+      expect(await codeCount(testApp)).toBe(before)
 
       const started = performance.now()
       const probe = await fetch(
@@ -230,12 +229,12 @@ describe('cancelled delay must not check or change an account password', () => {
       )
       expect(performance.now() - started).toBeGreaterThan(COUNTED_DELAY_MS - 200)
       expect(probe.status).toBe(401)
-      expect(codeCount(testApp)).toBe(before)
+      expect(await codeCount(testApp)).toBe(before)
     })
   }, 20_000)
 
   it('does not create the first account when the caller disconnects during the setup delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
 
     await withServer(testApp, async (baseUrl) => {
       await disconnectDuringDelay(
@@ -250,7 +249,7 @@ describe('cancelled delay must not check or change an account password', () => {
         }),
       )
       await sleep(WAIT_FOR_LEFTOVER_WORK_MS)
-      expect(testApp.db.select({ id: users.id }).from(users).all()).toHaveLength(0)
+      expect(await testApp.db.select({ id: users.id }).from(users)).toHaveLength(0)
 
       const probe = await expectStillDelayed(() =>
         fetch(
@@ -267,7 +266,7 @@ describe('cancelled delay must not check or change an account password', () => {
       )
       // A short password is refused after the delay, and still creates nothing.
       expect(probe.status).toBe(400)
-      expect(testApp.db.select({ id: users.id }).from(users).all()).toHaveLength(0)
+      expect(await testApp.db.select({ id: users.id }).from(users)).toHaveLength(0)
     })
   }, 20_000)
 
@@ -275,7 +274,7 @@ describe('cancelled delay must not check or change an account password', () => {
   // and oauth-registration-delay.test.ts covers a hang-up before the insert.
 
   it('does not accept an invite when the caller disconnects during the delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
     const admin = await setupAdmin(testApp)
     const created = await testApp.app.request(
       '/api/v1/users',
@@ -283,7 +282,7 @@ describe('cancelled delay must not check or change an account password', () => {
     )
     expect(created.status).toBe(201)
     const { user, inviteUrl } = (await created.json()) as { user: { id: number }; inviteUrl: string }
-    const hashBefore = storedAccount(testApp, user.id).passwordHash
+    const hashBefore = (await storedAccount(testApp, user.id)).passwordHash
     const linkPath = new URL(inviteUrl).pathname
 
     await withServer(testApp, async (baseUrl) => {
@@ -293,28 +292,28 @@ describe('cancelled delay must not check or change an account password', () => {
       )
       await sleep(WAIT_FOR_LEFTOVER_WORK_MS)
 
-      const stored = storedAccount(testApp, user.id)
+      const stored = await storedAccount(testApp, user.id)
       expect(stored.passwordHash === hashBefore).toBe(true)
       expect(await verifyPassword(stored.passwordHash, NEXT_PASSWORD)).toBe(false)
-      const [link] = testApp.db.select({ usedAt: accountLinks.usedAt }).from(accountLinks).all()
+      const [link] = await testApp.db.select({ usedAt: accountLinks.usedAt }).from(accountLinks)
       expect(link?.usedAt).toBeNull()
 
       const probe = await expectStillDelayed(() =>
         fetch(`${baseUrl}${linkPath}`, formInit({ name: 'Sam', password: 'short' })),
       )
       expect(probe.status).toBe(400)
-      expect(storedAccount(testApp, user.id).passwordHash === hashBefore).toBe(true)
-      const [still] = testApp.db.select({ usedAt: accountLinks.usedAt }).from(accountLinks).all()
+      expect((await storedAccount(testApp, user.id)).passwordHash === hashBefore).toBe(true)
+      const [still] = await testApp.db.select({ usedAt: accountLinks.usedAt }).from(accountLinks)
       expect(still?.usedAt).toBeNull()
     })
   }, 20_000)
 
   it('does not reset a password or revoke sessions when the caller disconnects during the delay', async () => {
-    const testApp = createTestApp({ authTuning: SLOW_THROTTLE })
+    const testApp = await createTestApp({ authTuning: SLOW_THROTTLE })
     const admin = await setupAdmin(testApp)
-    const userId = createPerson(testApp, { email: 'sam@example.com' })
+    const userId = await createPerson(testApp, { email: 'sam@example.com' })
     const currentHash = await hashPassword(ADMIN_PASSWORD)
-    testApp.db.update(users).set({ passwordHash: currentHash }).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set({ passwordHash: currentHash }).where(eq(users.id, userId))
     const issued = await testApp.app.request(`/api/v1/users/${userId}/reset-link`, jsonInit('POST', {}, admin))
     expect(issued.status).toBe(200)
     const { resetUrl } = (await issued.json()) as { resetUrl: string }
@@ -327,22 +326,21 @@ describe('cancelled delay must not check or change an account password', () => {
 
       const stillIn = await fetch(`${baseUrl}/api/v1/account`, { headers: { authorization: session } })
       expect(stillIn.status).toBe(200)
-      const stored = storedAccount(testApp, userId)
+      const stored = await storedAccount(testApp, userId)
       expect(stored.passwordHash === currentHash).toBe(true)
       expect(await verifyPassword(stored.passwordHash, ADMIN_PASSWORD)).toBe(true)
       expect(await verifyPassword(stored.passwordHash, NEXT_PASSWORD)).toBe(false)
-      const [link] = testApp.db
+      const [link] = await testApp.db
         .select({ usedAt: accountLinks.usedAt })
         .from(accountLinks)
         .where(eq(accountLinks.purpose, 'reset'))
-        .all()
       expect(link?.usedAt).toBeNull()
 
       const probe = await expectStillDelayed(() =>
         fetch(`${baseUrl}${linkPath}`, formInit({ password: 'short' })),
       )
       expect(probe.status).toBe(400)
-      expect(storedAccount(testApp, userId).passwordHash === currentHash).toBe(true)
+      expect((await storedAccount(testApp, userId)).passwordHash === currentHash).toBe(true)
     })
   }, 20_000)
 })

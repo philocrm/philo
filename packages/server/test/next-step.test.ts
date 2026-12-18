@@ -16,8 +16,8 @@ import {
 
 // ADR-0017: one next step per lead, a local date with an optional time.
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface NextStep {
@@ -48,7 +48,7 @@ async function submit(testApp: TestApp, name: string): Promise<number> {
     body: JSON.stringify({ name, email: `${name.toLowerCase()}@example.com` }),
   })
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id)).all().slice(-1)
+  const [lead] = (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).slice(-1)
   return lead!.id
 }
 
@@ -128,9 +128,9 @@ describe('due and overdue', () => {
 
 describe('setting and clearing a next step', () => {
   it('any user sets it with a note, and the timeline records the dates but not the note', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
-    const authorization = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const authorization = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     const id = await submit(testApp, 'Dana')
     const at = day(2)
 
@@ -143,7 +143,7 @@ describe('setting and clearing a next step', () => {
   })
 
   it('moving it records both dates; a note-only change records equal dates', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     const first = day(1)
@@ -158,7 +158,7 @@ describe('setting and clearing a next step', () => {
   })
 
   it('null clears it and its note; an unchanged write records nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     const at = day(1)
@@ -173,12 +173,12 @@ describe('setting and clearing a next step', () => {
     expect(cleared.events?.at(-1)?.payload).toEqual({ from: at, to: null })
     const again = await patched(testApp, authorization, id, { nextStep: null })
     expect(again.events?.length).toBe(cleared.events?.length)
-    const row = testApp.db.select({ note: leads.nextStepNote }).from(leads).all()
+    const row = await testApp.db.select({ note: leads.nextStepNote }).from(leads)
     expect(row[0]?.note).toBeNull()
   })
 
   it('refuses a malformed one with invalid_next_step', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     const res = await patch(testApp, authorization, id, { nextStep: { at: 'next Tuesday' } })
@@ -187,7 +187,7 @@ describe('setting and clearing a next step', () => {
   })
 
   it('a contact note can clear it or set the next one in the same write', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     const at = day(0)
@@ -212,7 +212,7 @@ describe('setting and clearing a next step', () => {
   })
 
   it('a contact note without nextStep leaves it alone, and a bad one adds no note', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     const at = day(1)
@@ -232,7 +232,7 @@ describe('setting and clearing a next step', () => {
 
 describe('the lead list', () => {
   it('filters by overdue, due, set and none, and sorts soonest first with empties last', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const late = await submit(testApp, 'Late')
     const today = await submit(testApp, 'Today')
@@ -251,7 +251,7 @@ describe('the lead list', () => {
   })
 
   it('a day-only step sorts before timed ones on its day, and a past time today is overdue', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const timed = await submit(testApp, 'Timed')
     const allDay = await submit(testApp, 'AllDay')
@@ -268,11 +268,11 @@ describe('the lead list', () => {
   })
 
   it('a spam lead is never due, in the filter or on the resource', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Spam')
     await patched(testApp, authorization, id, { nextStep: { at: day(-1) } })
-    testApp.db.update(leads).set({ isSpam: true }).run()
+    await testApp.db.update(leads).set({ isSpam: true })
 
     expect(await names(testApp, authorization, '?spam=true&nextStep=due')).toEqual([])
     expect(await names(testApp, authorization, '?spam=true&nextStep=set')).toEqual(['Spam'])
@@ -281,7 +281,7 @@ describe('the lead list', () => {
   })
 
   it('refuses an unknown nextStep filter', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads?nextStep=soon', { headers: { authorization } })
     expect(res.status).toBe(400)
@@ -290,7 +290,7 @@ describe('the lead list', () => {
 
 describe('the time zone setting', () => {
   it('decides what is due without changing what is stored', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, 'Dana')
     // UTC+14 and UTC-11 are always on different dates: their local "today"s differ by a day.
@@ -308,7 +308,7 @@ describe('the time zone setting', () => {
   })
 
   it('defaults to UTC, refuses an unknown zone, and is admin-only', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     let res = await testApp.app.request('/api/v1/settings/schedule', { headers: { authorization: admin } })
     expect(await res.json()).toEqual({ settings: { timezone: 'UTC', digestHour: 8 } })
@@ -321,7 +321,7 @@ describe('the time zone setting', () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_timezone' })
 
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     res = await testApp.app.request('/api/v1/settings/schedule', { headers: { authorization: user } })
     expect(res.status).toBe(403)
   })

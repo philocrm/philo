@@ -7,7 +7,7 @@ import { getTableConfig as getSqliteTableConfig, SQLiteTable } from 'drizzle-orm
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as pgSchema from '../src/db/pg/schema.ts'
-import * as sqliteSchema from '../src/db/schema.ts'
+import * as sqliteSchema from '../src/db/sqlite/schema.ts'
 
 /**
  * ADR-0027: the Postgres schema describes the same tables and columns as the

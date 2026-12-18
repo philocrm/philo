@@ -5,7 +5,7 @@ import { createStandaloneApp } from './app.ts'
 import { pwaContentSecurityPolicies } from './csp.ts'
 
 const config = loadConfig()
-const server = bootServer(config)
+const server = await bootServer(config)
 
 // In-process: the MCP app's SDK calls go through the server's own request
 // handling, auth included, without a socket in between.

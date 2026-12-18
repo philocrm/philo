@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { sql } from 'drizzle-orm'
+import { DB_KIND } from '../src/db/kind.ts'
 import { leads, pushSubscriptions } from '../src/db/schema.ts'
 import { HONEYPOT_FIELD } from '../src/intake/payload.ts'
 import { VAPID_KEYS_FILENAME, type VapidKeys } from '../src/push/keys.ts'
@@ -16,6 +18,7 @@ import {
   createTestApp,
   jsonPost,
   operatorAuth,
+  rawRows,
   setupAdmin,
   TEST_APP_URL,
   type TestApp,
@@ -49,8 +52,8 @@ const HOLD_MS = 300
 
 const PUSH_SUBSCRIPTIONS = '/api/v1/push/subscriptions'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 function subscriptionKeys(): { p256dh: string; auth: string } {
@@ -72,7 +75,7 @@ function authed(authorization: string, body: unknown): RequestInit {
 /** The account that can add devices, and an admin so the instance has one. */
 async function signedInUser(testApp: TestApp, email = 'user@example.com'): Promise<{ authorization: string; userId: number }> {
   await setupAdmin(testApp)
-  const userId = createPerson(testApp, { email, role: 'user' })
+  const userId = await createPerson(testApp, { email, role: 'user' })
   return { authorization: await operatorAuth(testApp, userId), userId }
 }
 
@@ -90,15 +93,18 @@ async function storedEndpoints(testApp: TestApp): Promise<string[]> {
 }
 
 /**
- * Highest id SQLite has handed out for this table, including rows that were
- * inserted and then removed. AUTOINCREMENT does not reuse a deleted id, so a
- * refusal that inserted first shows up here even after the row is gone.
+ * Highest id the database has handed out for this table, including rows that
+ * were inserted and then removed. Neither SQLite's AUTOINCREMENT nor a
+ * Postgres identity reuses a deleted id, so a refusal that inserted first
+ * shows up here even after the row is gone.
  */
-function subscriptionIdCeiling(testApp: TestApp): number {
-  const row = testApp.db.$client
-    .prepare("SELECT seq AS seq FROM sqlite_sequence WHERE name = 'push_subscriptions'")
-    .get() as { seq: number } | undefined
-  return row?.seq ?? 0
+async function subscriptionIdCeiling(testApp: TestApp): Promise<number> {
+  const query =
+    DB_KIND === 'postgres'
+      ? sql`SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS seq FROM push_subscriptions_id_seq`
+      : sql`SELECT seq FROM sqlite_sequence WHERE name = 'push_subscriptions'`
+  const [row] = await rawRows<{ seq: number | string }>(testApp.db, query)
+  return Number(row?.seq ?? 0)
 }
 
 function endpointFor(host: string, index: number): string {
@@ -123,7 +129,7 @@ async function fillAccount(
 
 describe('POST /api/v1/push/subscriptions storage bounds', () => {
   it('refuses a new endpoint once the account is at its cap, and stores nothing for that request', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { authorization, userId } = await signedInUser(testApp)
     const kept = await fillAccount(testApp, authorization, 'push.example.com', MAX_SUBSCRIPTIONS_PER_ACCOUNT)
 
@@ -133,13 +139,13 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'too_many_subscriptions' })
     expect((await storedEndpoints(testApp)).toSorted()).toEqual(kept.toSorted())
-    expect(subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
-    const owners = testApp.db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions).all()
+    expect(await subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
+    const owners = await testApp.db.select({ userId: pushSubscriptions.userId }).from(pushSubscriptions)
     expect(owners.every((row) => row.userId === userId)).toBe(true)
   })
 
   it('still replaces the keys of an endpoint the account already stored', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { authorization } = await signedInUser(testApp)
     const kept = await fillAccount(testApp, authorization, 'push.example.com', MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     const existing = kept[0]
@@ -151,10 +157,9 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     expect(res.status).toBe(201)
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     expect(await storedEndpoints(testApp)).toContain(existing)
-    const [row] = testApp.db
+    const [row] = (await testApp.db
       .select({ p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
-      .from(pushSubscriptions)
-      .all()
+      .from(pushSubscriptions))
       .filter((candidate) => candidate.p256dh === rotated.p256dh)
     expect(row).toMatchObject(rotated)
 
@@ -164,33 +169,32 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
   })
 
   it('lets another account subscribe while the first is at its own cap', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const first = await signedInUser(testApp, 'first@example.com')
     await fillAccount(testApp, first.authorization, 'first.example.com', MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     const refused = await postSubscription(testApp, first.authorization, 'https://first.example.com/device/extra')
     expect(refused.status).toBe(409)
-    const secondId = createPerson(testApp, { email: 'second@example.com', role: 'user' })
+    const secondId = await createPerson(testApp, { email: 'second@example.com', role: 'user' })
     const secondAuth = await operatorAuth(testApp, secondId)
 
     const res = await postSubscription(testApp, secondAuth, 'https://second.example.com/device/0')
 
     expect(res.status).toBe(201)
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT + 1)
-    const [owned] = testApp.db
+    const [owned] = (await testApp.db
       .select({ userId: pushSubscriptions.userId })
-      .from(pushSubscriptions)
-      .all()
+      .from(pushSubscriptions))
       .filter((row) => row.userId === secondId)
     expect(owned?.userId).toBe(secondId)
   })
 
   it('refuses a new endpoint once the instance is full, even for an account under its own cap', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const accounts = Math.ceil(MAX_SUBSCRIPTIONS / MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     let firstAuthorization = ''
     for (let account = 0; account < accounts; account += 1) {
-      const userId = createPerson(testApp, { email: `person-${account}@example.com`, role: 'user' })
+      const userId = await createPerson(testApp, { email: `person-${account}@example.com`, role: 'user' })
       const authorization = await operatorAuth(testApp, userId)
       if (account === 0) firstAuthorization = authorization
       const room = Math.min(MAX_SUBSCRIPTIONS_PER_ACCOUNT, MAX_SUBSCRIPTIONS - account * MAX_SUBSCRIPTIONS_PER_ACCOUNT)
@@ -206,10 +210,10 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     )
     expect(replaced.status).toBe(201)
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
-    const outsiderId = createPerson(testApp, { email: 'outsider@example.com', role: 'user' })
+    const outsiderId = await createPerson(testApp, { email: 'outsider@example.com', role: 'user' })
     const outsider = await operatorAuth(testApp, outsiderId)
     const extra = 'https://outsider.example.com/device/0'
-    const ceiling = subscriptionIdCeiling(testApp)
+    const ceiling = await subscriptionIdCeiling(testApp)
 
     const res = await postSubscription(testApp, outsider, extra)
 
@@ -217,17 +221,16 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
     expect(await res.json()).toEqual({ error: 'too_many_subscriptions' })
     expect(await storedEndpoints(testApp)).not.toContain(extra)
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS)
-    expect(subscriptionIdCeiling(testApp)).toBe(ceiling)
-    const ownedByOutsider = testApp.db
+    expect(await subscriptionIdCeiling(testApp)).toBe(ceiling)
+    const ownedByOutsider = (await testApp.db
       .select({ userId: pushSubscriptions.userId })
-      .from(pushSubscriptions)
-      .all()
+      .from(pushSubscriptions))
       .filter((row) => row.userId === outsiderId)
     expect(ownedByOutsider).toEqual([])
   })
 
   it('does not let a burst of parallel posts land more rows than the account cap', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { authorization } = await signedInUser(testApp)
     const endpoints = Array.from({ length: MAX_SUBSCRIPTIONS_PER_ACCOUNT * 3 }, (_, index) =>
       endpointFor('burst.example.com', index),
@@ -241,7 +244,7 @@ describe('POST /api/v1/push/subscriptions storage bounds', () => {
       ...Array.from({ length: endpoints.length - MAX_SUBSCRIPTIONS_PER_ACCOUNT }, () => 409),
     ])
     expect(await storedEndpoints(testApp)).toHaveLength(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
-    expect(subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
+    expect(await subscriptionIdCeiling(testApp)).toBe(MAX_SUBSCRIPTIONS_PER_ACCOUNT)
     for (const response of responses) {
       if (response.status === 409) expect(await response.json()).toEqual({ error: 'too_many_subscriptions' })
     }
@@ -317,8 +320,8 @@ function readVapidKeys(testApp: TestApp): VapidKeys {
 }
 
 /** Production push hook, pointed at this app's generated VAPID pair. */
-function appWithLeadPush(): TestApp {
-  const testApp = createTestApp({
+async function appWithLeadPush(): Promise<TestApp> {
+  const testApp = await createTestApp({
     onLeadCreated: (lead) => {
       createLeadPushHook({
         tenant: testApp.tenant,
@@ -365,7 +368,7 @@ describe('new-lead push fan-out', () => {
 
   it('opens a bounded number of sockets when intake accepts a lead', async () => {
     await withCatcher(async (catcher) => {
-      const testApp = appWithLeadPush()
+      const testApp = await appWithLeadPush()
       const { authorization } = await signedInUser(testApp)
       const keys = subscriptionKeys()
       const endpoints: string[] = []
@@ -394,7 +397,7 @@ describe('new-lead push fan-out', () => {
 
   it('opens a bounded number of sockets when a quarantined lead is promoted', async () => {
     await withCatcher(async (catcher) => {
-      const testApp = appWithLeadPush()
+      const testApp = await appWithLeadPush()
       const { authorization } = await signedInUser(testApp)
       const intakePath = await intakeUrlFromFunnelList(testApp, authorization)
       const trapped = await testApp.app.request(
@@ -413,7 +416,7 @@ describe('new-lead push fan-out', () => {
       }
       expect(catcher.seen).toEqual([])
 
-      const [spam] = testApp.db.select({ id: leads.id }).from(leads).all()
+      const [spam] = await testApp.db.select({ id: leads.id }).from(leads)
       if (spam === undefined) throw new Error('honeypot submission stored no lead')
       const promoted = await testApp.app.request(`/api/v1/leads/${spam.id}/not-spam`, {
         method: 'POST',

@@ -25,6 +25,7 @@
     "mailauth": "^8.2.0",
     "mailparser": "^3.15.2",
     "nodemailer": "^9.0.3",
+    "pg": "^8.23.1",
     "smtp-server": "^3.21.9",
     "web-push": "^3.6.7",
     "zod": "^4.4.3"
@@ -36,6 +37,7 @@
     "@types/mailparser": "^3.9.0",
     "@types/node": "^24.13.3",
     "@types/nodemailer": "^8.0.1",
+    "@types/pg": "^8.23.1",
     "@types/smtp-server": "^3.5.13",
     "@types/web-push": "^3.6.4",
     "drizzle-kit": "^0.31.10",

@@ -12,6 +12,7 @@ import {
   createTestApp,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   type TestApp,
 } from './support/app.ts'
@@ -26,7 +27,7 @@ beforeEach(() => {
 afterEach(async () => {
   await receiver?.close()
   receiver = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -38,15 +39,11 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 async function setup(options: { dmarcFails?: boolean; senderHourly?: number; maxBytes?: number } = {}) {
   const sender = recordingSender()
-  const testApp = createTestApp({ createEmailSender: sender.factory })
+  const testApp = await createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
-  const user = await operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, await createPerson(testApp))
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,
@@ -82,8 +79,8 @@ function mail(port: number, message: Record<string, unknown>) {
   return transport.sendMail({ from: 'dana@example.com', subject: 'Re: Interview', text: 'Tuesday is great.', ...message })
 }
 
-function rowsFor(testApp: TestApp) {
-  return testApp.db.select().from(leadMessages).where(eq(leadMessages.direction, 'in')).all()
+async function rowsFor(testApp: TestApp) {
+  return await testApp.db.select().from(leadMessages).where(eq(leadMessages.direction, 'in'))
 }
 
 describe('the SMTP receiver (ADR-0020)', () => {
@@ -92,23 +89,22 @@ describe('the SMTP receiver (ADR-0020)', () => {
     expect(isReceiving()).toBe(true)
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     expect(replyTo).toMatch(/^[a-z2-7]{10}@reply\.example\.com$/)
-    const [lead] = testApp.db.select().from(leads).where(eq(leads.id, leadId)).all()
+    const [lead] = await testApp.db.select().from(leads).where(eq(leads.id, leadId))
     expect(replyTo).toBe(`${lead!.replyToken}@${REPLY_DOMAIN}`)
 
     await mail(port, { to: replyTo, date: new Date(Date.now() - 60_000) })
 
-    const [row] = rowsFor(testApp)
+    const [row] = await rowsFor(testApp)
     expect(row).toMatchObject({ leadId, status: 'received', kind: 'reply', fromAddr: 'dana@example.com', toAddr: replyTo })
     expect(row?.bodyText).toBe('Tuesday is great.')
     expect(JSON.parse(row!.flags)).toEqual([])
-    const event = testApp.db
+    const event = (await testApp.db
       .select()
       .from(leadEvents)
-      .where(eq(leadEvents.leadId, leadId))
-      .all()
+      .where(eq(leadEvents.leadId, leadId)))
       .find((entry) => entry.type === 'message_received')
     expect(JSON.parse(event!.payload)).toEqual({ messageId: row!.id, direction: 'in', kind: 'reply' })
-    const [after] = testApp.db.select().from(leads).where(eq(leads.id, leadId)).all()
+    const [after] = await testApp.db.select().from(leads).where(eq(leads.id, leadId))
     expect(after?.lastReplyAt?.getTime()).toBe(row?.sentAt?.getTime())
 
     // It shows in the lead's thread.
@@ -143,7 +139,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
     await expect(mail(port, { to: `abcdefghij@${REPLY_DOMAIN}` })).rejects.toMatchObject({ responseCode: 550 })
     await expect(mail(port, { to: 'someone@example.com' })).rejects.toMatchObject({ responseCode: 550 })
     await expect(mail(port, { to: `postmaster@${REPLY_DOMAIN}` })).rejects.toMatchObject({ responseCode: 550 })
-    expect(rowsFor(testApp)).toEqual([])
+    expect(await rowsFor(testApp)).toEqual([])
   })
 
   it('files mail to inbox@ on the lead whose message it replies to, else queues it', async () => {
@@ -153,7 +149,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
     await mail(port, { to: `inbox@${REPLY_DOMAIN}`, inReplyTo: messageId, references: [messageId] })
     await mail(port, { to: `inbox@${REPLY_DOMAIN}`, from: 'dana@example.com', subject: 'Another question' })
 
-    const rows = rowsFor(testApp)
+    const rows = await rowsFor(testApp)
     expect(rows.map((row) => [row.status, row.leadId])).toEqual([
       ['received', leadId],
       ['unmatched', null],
@@ -171,7 +167,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
     expect(((await assigned.json()) as { message: { status: string } }).message.status).toBe('received')
     const again = await testApp.app.request(`/api/v1/messages/${id}/assign`, request('POST', { leadId }, user))
     expect(again.status).toBe(404)
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all()
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId))
     expect(events.filter((event) => event.type === 'message_received')).toHaveLength(2)
   })
 
@@ -180,23 +176,23 @@ describe('the SMTP receiver (ADR-0020)', () => {
     await mail(port, { to: `inbox@${REPLY_DOMAIN}`, from: 'dana@example.com' })
     await mail(port, { to: `inbox@${REPLY_DOMAIN}`, from: 'other@example.com' })
     await mail(port, { to: `inbox@${REPLY_DOMAIN}`, from: 'other@example.com', subject: 'Second' })
-    const other = rowsFor(testApp).find((row) => row.fromAddr === 'other@example.com')!
+    const other = (await rowsFor(testApp)).find((row) => row.fromAddr === 'other@example.com')!
 
     const discarded = await testApp.app.request(`/api/v1/messages/${other.id}`, request('DELETE', undefined, user))
     expect(discarded.status).toBe(204)
 
     const deleted = await testApp.app.request(`/api/v1/leads/${leadId}`, request('DELETE', undefined, user))
     expect(deleted.status).toBe(204)
-    expect(rowsFor(testApp).map((row) => row.fromAddr)).toEqual(['other@example.com'])
+    expect((await rowsFor(testApp)).map((row) => row.fromAddr)).toEqual(['other@example.com'])
   })
 
   it('files an auto-reply without counting it as a reply', async () => {
     const { testApp, sender, user, leadId, port } = await setup()
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     await mail(port, { to: replyTo, subject: 'Out of office', headers: { 'Auto-Submitted': 'auto-replied' } })
-    const [row] = rowsFor(testApp)
+    const [row] = await rowsFor(testApp)
     expect(row).toMatchObject({ status: 'received', auto: true })
-    const [lead] = testApp.db.select().from(leads).where(eq(leads.id, leadId)).all()
+    const [lead] = await testApp.db.select().from(leads).where(eq(leads.id, leadId))
     expect(lead?.lastReplyAt).toBeNull()
   })
 
@@ -205,7 +201,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     await mail(port, { to: replyTo, messageId: '<once@example.com>' })
     await mail(port, { to: replyTo, messageId: '<once@example.com>' })
-    expect(rowsFor(testApp)).toHaveLength(1)
+    expect(await rowsFor(testApp)).toHaveLength(1)
   })
 
   it('keeps attachments as lead attachments, and names one that does not fit', async () => {
@@ -218,23 +214,23 @@ describe('the SMTP receiver (ADR-0020)', () => {
         { filename: 'huge.bin', content: Buffer.alloc(1100 * 1024, 1), contentType: 'application/octet-stream' },
       ],
     })
-    const files = testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId)).all()
+    const files = await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId))
     expect(files.map((file) => [file.filename, file.actor])).toEqual([['resume.pdf', 'system']])
-    expect(rowsFor(testApp)[0]?.bodyText).toContain('did not keep an attachment (over the size or storage limit): huge.bin')
+    expect((await rowsFor(testApp))[0]?.bodyText).toContain('did not keep an attachment (over the size or storage limit): huge.bin')
   })
 
   it('flags mail that fails DMARC but still files it', async () => {
     const { testApp, sender, user, leadId, port } = await setup({ dmarcFails: true })
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     await mail(port, { to: replyTo })
-    expect(JSON.parse(rowsFor(testApp)[0]!.flags)).toEqual(['unverified'])
+    expect(JSON.parse((await rowsFor(testApp))[0]!.flags)).toEqual(['unverified'])
   })
 
   it('asks a sender over its hourly allowance to retry later', async () => {
     const { testApp, port } = await setup({ senderHourly: 1 })
     await mail(port, { to: `inbox@${REPLY_DOMAIN}` })
     await expect(mail(port, { to: `inbox@${REPLY_DOMAIN}` })).rejects.toMatchObject({ responseCode: 451 })
-    expect(rowsFor(testApp)).toHaveLength(1)
+    expect(await rowsFor(testApp)).toHaveLength(1)
   })
 
   it('refuses a message over the size limit, storing nothing', async () => {
@@ -242,7 +238,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
     await expect(mail(port, { to: `inbox@${REPLY_DOMAIN}`, text: 'x'.repeat(8192) })).rejects.toMatchObject({
       responseCode: 552,
     })
-    expect(rowsFor(testApp)).toEqual([])
+    expect(await rowsFor(testApp)).toEqual([])
   })
 
   it('drops queued mail after 30 days', async () => {

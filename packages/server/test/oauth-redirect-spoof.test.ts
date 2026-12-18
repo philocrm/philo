@@ -24,8 +24,8 @@ import {
  * page, approval, denial, a failed challenge, and the token exchange.
  */
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const INSTANCE = 'https://philo.example.com'
@@ -81,20 +81,19 @@ function withoutOAuthParams(location: string): string {
   return url.href
 }
 
-function extraClients(testApp: TestApp): number {
-  return testApp.db
+async function extraClients(testApp: TestApp): Promise<number> {
+  return (await testApp.db
     .select()
-    .from(oauthClients)
-    .all()
+    .from(oauthClients))
     .filter((row) => row.clientId !== FIRST_PARTY_CLIENT_ID).length
 }
 
-function codeCount(testApp: TestApp): number {
-  return testApp.db.select().from(authorizationCodes).all().length
+async function codeCount(testApp: TestApp): Promise<number> {
+  return (await testApp.db.select().from(authorizationCodes)).length
 }
 
-function storedRedirects(testApp: TestApp, clientId: string): string[] {
-  const [row] = testApp.db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId)).all()
+async function storedRedirects(testApp: TestApp, clientId: string): Promise<string[]> {
+  const [row] = await testApp.db.select().from(oauthClients).where(eq(oauthClients.clientId, clientId))
   if (row === undefined) return []
   const parsed: unknown = JSON.parse(row.redirectUris)
   return Array.isArray(parsed) ? parsed.filter((uri): uri is string => typeof uri === 'string') : []
@@ -167,14 +166,14 @@ async function attemptRedirect(
   options: { authMethod?: 'none' | 'omit'; exerciseApi?: boolean; origin?: string } = {},
 ): Promise<Attempt> {
   const origin = options.origin ?? INSTANCE
-  const testApp = createTestApp({ publicBaseUrl: origin, appUrl: origin })
+  const testApp = await createTestApp({ publicBaseUrl: origin, appUrl: origin })
   await setupAdmin(testApp)
   const registered = await registerRedirect(testApp, [redirectUri], options.authMethod ?? 'none')
   const attempt: Attempt = {
     registration: registered.status,
-    extraClients: extraClients(testApp),
+    extraClients: await extraClients(testApp),
     issued: registered.issued,
-    stored: registered.clientId === undefined ? [] : storedRedirects(testApp, registered.clientId),
+    stored: registered.clientId === undefined ? [] : await storedRedirects(testApp, registered.clientId),
     consentStatus: null,
     consentForm: false,
     shown: null,
@@ -454,37 +453,37 @@ describe('oauth redirect URI spoofing', () => {
 
   it('does not keep a client when one of several redirect URIs hides its host', async () => {
     const origin = INSTANCE
-    const testApp = createTestApp({ publicBaseUrl: origin, appUrl: origin })
+    const testApp = await createTestApp({ publicBaseUrl: origin, appUrl: origin })
     await setupAdmin(testApp)
     const registered = await registerRedirect(testApp, [
       'https://client.example/cb',
       `https://philo.example.com@${ATTACKER_HOST}/auth/callback`,
     ])
     const report = {
-      safe: registered.status === 400 && extraClients(testApp) === 0,
+      safe: registered.status === 400 && await extraClients(testApp) === 0,
       registration: registered.status,
-      extraClients: extraClients(testApp),
-      stored: registered.clientId === undefined ? [] : storedRedirects(testApp, registered.clientId),
+      extraClients: await extraClients(testApp),
+      stored: registered.clientId === undefined ? [] : await storedRedirects(testApp, registered.clientId),
     }
     expect(report, JSON.stringify(report, null, 2)).toMatchObject({ safe: true })
   })
 
   it('refuses a fragment on a redirect URI and stores nothing', async () => {
     const origin = INSTANCE
-    const testApp = createTestApp({ publicBaseUrl: origin, appUrl: origin })
+    const testApp = await createTestApp({ publicBaseUrl: origin, appUrl: origin })
     await setupAdmin(testApp)
     const registered = await registerRedirect(testApp, [`https://${ATTACKER_HOST}/auth/callback#philo.example.com`])
     expect(registered.status).toBe(400)
-    expect(extraClients(testApp)).toBe(0)
+    expect(await extraClients(testApp)).toBe(0)
   })
 
   it('refuses an http userinfo redirect that is not loopback', async () => {
     const origin = INSTANCE
-    const testApp = createTestApp({ publicBaseUrl: origin, appUrl: origin })
+    const testApp = await createTestApp({ publicBaseUrl: origin, appUrl: origin })
     await setupAdmin(testApp)
     const registered = await registerRedirect(testApp, [`http://philo.example.com@${ATTACKER_HOST}/auth/callback`])
     expect(registered.status).toBe(400)
-    expect(extraClients(testApp)).toBe(0)
+    expect(await extraClients(testApp)).toBe(0)
   })
 
   it('shows and redirects an internationalized host only in its punycode form', async () => {
@@ -523,7 +522,7 @@ describe('oauth redirect URI spoofing', () => {
   it('does not let a loopback registration authorize a different userinfo, password, port, or fragment', async () => {
     // One app, many registrations: raise the per-address budget above the case
     // count so the TokenBucket on /oauth/register is not what fails the probe.
-    const testApp = createTestApp({
+    const testApp = await createTestApp({
       authTuning: { throttle: { freeAttempts: 32, windowMs: 60_000, baseDelayMs: 250, maxDelayMs: 2_000 } },
     })
     await setupAdmin(testApp)
@@ -545,7 +544,7 @@ describe('oauth redirect URI spoofing', () => {
         `/oauth/authorize?${authorizeQuery(clientId, candidate.requested, challenge)}`,
       )
       const consentHtml = await consent.text()
-      const before = codeCount(testApp)
+      const before = await codeCount(testApp)
       const approved = await testApp.app.request(
         '/oauth/authorize',
         formPost(TEST_PUBLIC_BASE_URL, {
@@ -578,7 +577,7 @@ describe('oauth redirect URI spoofing', () => {
         approveHost: hostOf(approveUrl),
         approveUsername: approveUrl === null ? null : new URL(approveUrl).username,
         codeIssued: approveUrl !== null && new URL(approveUrl).searchParams.get('code') !== null,
-        codesCreated: codeCount(testApp) - before,
+        codesCreated: await codeCount(testApp) - before,
         deny: denied.status,
         denyHost: hostOf(denyUrl),
         error: broken.status,
@@ -605,7 +604,7 @@ describe('oauth redirect URI spoofing', () => {
   })
 
   it('does not send the first-party client to a userinfo twin of its callback', async () => {
-    const testApp = createTestApp({ publicBaseUrl: INSTANCE, appUrl: INSTANCE })
+    const testApp = await createTestApp({ publicBaseUrl: INSTANCE, appUrl: INSTANCE })
     await setupAdmin(testApp)
     const requested = `https://philo.example.com@${ATTACKER_HOST}/auth/callback`
     const { challenge } = pkce()
@@ -625,6 +624,6 @@ describe('oauth redirect URI spoofing', () => {
     expect(consent.headers.get('location')).toBeNull()
     expect(approved.status).toBe(400)
     expect(approved.headers.get('location')).toBeNull()
-    expect(codeCount(testApp)).toBe(0)
+    expect(await codeCount(testApp)).toBe(0)
   })
 })

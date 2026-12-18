@@ -47,9 +47,9 @@ beforeEach(() => {
   fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 401 }))
 })
 
-afterEach(() => {
+afterEach(async () => {
   fetchSpy.mockRestore()
-  cleanupTestApps()
+  await cleanupTestApps()
 })
 
 interface TokenOptions {
@@ -87,17 +87,17 @@ async function principal(testApp: TestApp, options: TokenOptions) {
   return { status: res.status, body: (await res.json()) as { role?: string; user?: { id: number; role: string }; error?: string } }
 }
 
-function rowOf(testApp: TestApp, id = 1) {
-  return testApp.db.select().from(users).where(eq(users.id, id)).all()[0]
+async function rowOf(testApp: TestApp, id = 1) {
+  return (await testApp.db.select().from(users).where(eq(users.id, id)))[0]
 }
 
-function app(): TestApp {
-  return createTestApp({ externalIdp: idp })
+async function app(): Promise<TestApp> {
+  return await createTestApp({ externalIdp: idp })
 }
 
 /** `PHILO_OIDC_AGENT_CLIENT_IDS=*`: any client is an agent, as a self-registered MCP client is. */
-function wildcardApp(): TestApp {
-  return createTestApp({ externalIdp: { ...idp, agentClientIds: '*' } })
+async function wildcardApp(): Promise<TestApp> {
+  return await createTestApp({ externalIdp: { ...idp, agentClientIds: '*' } })
 }
 
 /** A client nobody listed, as RFC 7591 dynamic registration mints them. */
@@ -125,22 +125,22 @@ describe('the role a token names', () => {
     ['the user scope alone', { scope: `openid email ${USER_SCOPE}` }, 'user'],
     ['an scp array with the user scope', { scp: [USER_SCOPE] }, 'user'],
   ])('reads %s', async (_label, scopes, role) => {
-    const testApp = app()
+    const testApp = await app()
     const { status, body } = await principal(testApp, scopes)
     expect(status).toBe(200)
     expect(body.role).toBe(role)
     expect(body.user?.role).toBe(role)
-    expect(rowOf(testApp)?.role).toBe(role)
+    expect((await rowOf(testApp))?.role).toBe(role)
   })
 
   it('matches scope tokens whole', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ scope: `${ADMIN_SCOPE}x ${USER_SCOPE}:read` }))
     expect(res.status).toBe(403)
   })
 
   it('caps the request at the token, so a user-scope token cannot reach admin routes', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/webhooks', await bearer({ scope: USER_SCOPE }))
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'admin_required' })
@@ -150,52 +150,52 @@ describe('the role a token names', () => {
   })
 
   it('lets an admin-scope token reach admin routes', async () => {
-    const testApp = app()
+    const testApp = await app()
     expect((await testApp.app.request('/api/v1/webhooks', await bearer({ scope: ADMIN_SCOPE }))).status).toBe(200)
   })
 })
 
 describe('a token with neither role scope', () => {
   it('is refused with 403 and a challenge naming the user scope, before any account exists', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ scope: 'openid email profile' }))
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'insufficient_scope' })
     expect(res.headers.get('www-authenticate')).toBe(
       `Bearer realm="philo", error="insufficient_scope", scope="${USER_SCOPE}"`,
     )
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it('never binds an account from the built-in IdP era', async () => {
-    const testApp = app()
+    const testApp = await app()
     await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const res = await testApp.app.request('/api/v1/leads', await bearer({ email: ADMIN_EMAIL }))
     expect(res.status).toBe(403)
-    expect(rowOf(testApp)?.externalSubject).toBeNull()
+    expect((await rowOf(testApp))?.externalSubject).toBeNull()
   })
 
   it('leaves a bound account exactly as it was: role, confirmation, keys and devices', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const secret = await mintKey(testApp, { scope: ADMIN_SCOPE })
-    testApp.db.insert(pushSubscriptions).values({ userId: 1, endpoint: 'https://push.example.com/s/1', p256dh: 'k', auth: 'a' }).run()
-    const before = rowOf(testApp)
+    await testApp.db.insert(pushSubscriptions).values({ userId: 1, endpoint: 'https://push.example.com/s/1', p256dh: 'k', auth: 'a' })
+    const before = await rowOf(testApp)
 
     for (const client of [PWA_CLIENT, AGENT_CLIENT]) {
       const res = await testApp.app.request('/api/v1/leads', await bearer({ client }))
       expect(res.status).toBe(403)
     }
 
-    expect(rowOf(testApp)).toEqual(before)
-    expect(testApp.db.select().from(apiKeys).all()).toHaveLength(1)
-    expect(testApp.db.select().from(pushSubscriptions).all()).toHaveLength(1)
+    expect(await rowOf(testApp)).toEqual(before)
+    expect(await testApp.db.select().from(apiKeys)).toHaveLength(1)
+    expect(await testApp.db.select().from(pushSubscriptions)).toHaveLength(1)
     expect((await testApp.app.request('/api/v1/webhooks', keyAuth(secret))).status).toBe(200)
   })
 
   it('still reaches the public sign-in config', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/auth/config', await bearer({ scope: 'openid' }))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
@@ -210,40 +210,40 @@ describe('a token with neither role scope', () => {
 
 describe('one account per subject', () => {
   it('provisions a second person as their own account', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const second = await principal(testApp, { subject: 'second-sub', email: 'second@example.com', scope: USER_SCOPE })
     expect(second.status).toBe(200)
     expect(second.body.user?.id).toBe(2)
     expect(second.body.role).toBe('user')
-    expect(rowOf(testApp, 2)).toMatchObject({
+    expect(await rowOf(testApp, 2)).toMatchObject({
       email: 'second@example.com',
       externalSubject: `${ISSUER} second-sub`,
       role: 'user',
     })
-    expect(rowOf(testApp, 1)?.role).toBe('admin')
+    expect((await rowOf(testApp, 1))?.role).toBe('admin')
   })
 
   it('refuses a second subject that claims an address another subject holds', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads', await bearer({ subject: 'impostor', scope: ADMIN_SCOPE }))
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(users)).toHaveLength(1)
   })
 
   it('binds an account from the built-in IdP era by its verified email', async () => {
-    const testApp = app()
+    const testApp = await app()
     await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const { status, body } = await principal(testApp, { email: ADMIN_EMAIL, scope: USER_SCOPE })
     expect(status).toBe(200)
     expect(body.user?.id).toBe(1)
     // The PWA's answer is the IdP's whole word: the migrated admin is now a user.
-    expect(rowOf(testApp)).toMatchObject({ externalSubject: `${ISSUER} owner-sub`, role: 'user' })
+    expect(await rowOf(testApp)).toMatchObject({ externalSubject: `${ISSUER} owner-sub`, role: 'user' })
   })
 
   it('asks userinfo for a new subject whose token carries no email, and provisions from it', async () => {
-    const testApp = app()
+    const testApp = await app()
     fetchSpy.mockImplementation(async () => Response.json({ sub: 'bare-sub', email: 'bare@example.com', email_verified: true }))
     const { status, body } = await principal(testApp, { subject: 'bare-sub', email: null, scope: USER_SCOPE })
     expect(status).toBe(200)
@@ -252,14 +252,14 @@ describe('one account per subject', () => {
   })
 
   it('refuses a new subject nobody vouches an email for', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ email: null, scope: USER_SCOPE }))
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('provisions a subject once when its first two tokens race', async () => {
-    const testApp = app()
+    const testApp = await app()
     fetchSpy.mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30))
       return Response.json({ sub: 'owner-sub', email: 'owner@example.com', email_verified: true })
@@ -269,22 +269,22 @@ describe('one account per subject', () => {
       testApp.app.request('/api/v1/leads', await bearer({ email: null, scope: USER_SCOPE })),
     ])
     expect([a.status, b.status]).toEqual([200, 200])
-    expect(testApp.db.select().from(users).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(users)).toHaveLength(1)
   })
 })
 
 describe('the cached role', () => {
   it('is demoted by a PWA token holding only the user scope', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const { body } = await principal(testApp, { scope: USER_SCOPE })
     expect(body.role).toBe('user')
-    expect(rowOf(testApp)?.role).toBe('user')
+    expect((await rowOf(testApp))?.role).toBe('user')
     expect(await activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
   })
 
   it('is never demoted by an agent token holding only the user scope', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const secret = await mintKey(testApp, { scope: ADMIN_SCOPE })
 
@@ -293,34 +293,34 @@ describe('the cached role', () => {
     const refused = await testApp.app.request('/api/v1/webhooks', await bearer({ client: AGENT_CLIENT, scope: USER_SCOPE }))
     expect(refused.status).toBe(403)
 
-    expect(rowOf(testApp)?.role).toBe('admin')
+    expect((await rowOf(testApp))?.role).toBe('admin')
     expect((await testApp.app.request('/api/v1/webhooks', keyAuth(secret))).status).toBe(200)
     expect((await activeAdmins(testApp.db, { rolesFromIdp: true })).map((row) => row.id)).toEqual([1])
   })
 
   it('is raised to admin by any token holding the admin scope, an agent\'s included', async () => {
-    const testApp = app()
+    const testApp = await app()
     expect((await principal(testApp, { scope: USER_SCOPE })).body.role).toBe('user')
     await principal(testApp, { client: AGENT_CLIENT, scope: ADMIN_SCOPE })
-    expect(rowOf(testApp)?.role).toBe('admin')
+    expect((await rowOf(testApp))?.role).toBe('admin')
   })
 
   it('is confirmed by any admitted token, at most once per interval', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const recent = new Date(Date.now() - ROLE_CONFIRMATION_INTERVAL_MS / 2)
-    testApp.db.update(users).set({ roleConfirmedAt: recent }).run()
+    await testApp.db.update(users).set({ roleConfirmedAt: recent })
     await principal(testApp, { client: AGENT_CLIENT, scope: USER_SCOPE })
-    expect(rowOf(testApp)?.roleConfirmedAt).toEqual(recent)
+    expect((await rowOf(testApp))?.roleConfirmedAt).toEqual(recent)
 
     const stale = new Date(Date.now() - 20 * DAY_MS)
-    testApp.db.update(users).set({ roleConfirmedAt: stale }).run()
+    await testApp.db.update(users).set({ roleConfirmedAt: stale })
     await principal(testApp, { client: AGENT_CLIENT, scope: USER_SCOPE })
-    expect(rowOf(testApp)!.roleConfirmedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000)
+    expect((await rowOf(testApp))!.roleConfirmedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('never decides a token: a stored admin acts as the user its PWA token names', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     expect((await testApp.app.request('/api/v1/webhooks', await bearer({ scope: USER_SCOPE }))).status).toBe(403)
   })
@@ -331,18 +331,18 @@ describe('the 30-day confirmation', () => {
     [29, 200],
     [31, 401],
   ])('an API key whose role was confirmed %d days ago answers %d', async (days, status) => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const secret = await mintKey(testApp, { scope: ADMIN_SCOPE })
-    testApp.db.update(users).set({ roleConfirmedAt: new Date(Date.now() - days * DAY_MS) }).run()
+    await testApp.db.update(users).set({ roleConfirmedAt: new Date(Date.now() - days * DAY_MS) })
     expect((await testApp.app.request('/api/v1/leads', keyAuth(secret))).status).toBe(status)
   })
 
   it('is restored by the next admitted token', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     const secret = await mintKey(testApp, { scope: ADMIN_SCOPE })
-    testApp.db.update(users).set({ roleConfirmedAt: new Date(Date.now() - EXTERNAL_ROLE_MAX_AGE_MS - DAY_MS) }).run()
+    await testApp.db.update(users).set({ roleConfirmedAt: new Date(Date.now() - EXTERNAL_ROLE_MAX_AGE_MS - DAY_MS) })
     expect((await testApp.app.request('/api/v1/leads', keyAuth(secret))).status).toBe(401)
     expect(await activeAdmins(testApp.db, { rolesFromIdp: true })).toEqual([])
 
@@ -354,21 +354,21 @@ describe('the 30-day confirmation', () => {
 
 describe('a deactivated account', () => {
   it('is refused with 403 account_disabled whatever scopes its token holds', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
-    testApp.db.update(users).set({ disabledAt: new Date() }).run()
-    const before = rowOf(testApp)
+    await testApp.db.update(users).set({ disabledAt: new Date() })
+    const before = await rowOf(testApp)
 
     const res = await testApp.app.request('/api/v1/leads', await bearer({ scope: `${USER_SCOPE} ${ADMIN_SCOPE}` }))
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'account_disabled' })
-    expect(rowOf(testApp)).toEqual(before)
+    expect(await rowOf(testApp)).toEqual(before)
   })
 })
 
 describe('minting an API key', () => {
   it('is refused to a token whose scopes name less than its account\'s stored role', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -380,27 +380,27 @@ describe('minting an API key', () => {
     expect(res.headers.get('www-authenticate')).toBe(
       `Bearer realm="philo", error="insufficient_scope", scope="${ADMIN_SCOPE}"`,
     )
-    expect(testApp.db.select().from(apiKeys).all()).toEqual([])
-    expect(rowOf(testApp)?.role).toBe('admin')
+    expect(await testApp.db.select().from(apiKeys)).toEqual([])
+    expect((await rowOf(testApp))?.role).toBe('admin')
   })
 
   it('is open to a user signed in through the PWA with the user scope', async () => {
-    const testApp = app()
+    const testApp = await app()
     expect((await principal(testApp, { scope: USER_SCOPE })).body.role).toBe('user')
     const secret = await mintKey(testApp, { scope: USER_SCOPE })
     expect((await testApp.app.request('/api/v1/leads', keyAuth(secret))).status).toBe(200)
   })
 
   it('is open to an admin whose token holds the admin scope, an agent\'s included', async () => {
-    const testApp = app()
+    const testApp = await app()
     await signedInAdmin(testApp)
     await mintKey(testApp, { scope: `${USER_SCOPE} ${ADMIN_SCOPE}` })
     await mintKey(testApp, { client: AGENT_CLIENT, scope: ADMIN_SCOPE })
-    expect(testApp.db.select().from(apiKeys).all()).toHaveLength(2)
+    expect(await testApp.db.select().from(apiKeys)).toHaveLength(2)
   })
 
   it('is open to an agent acting for a user, whose stored role is no higher than its token', async () => {
-    const testApp = app()
+    const testApp = await app()
     expect((await principal(testApp, { scope: USER_SCOPE })).body.role).toBe('user')
     await mintKey(testApp, { client: AGENT_CLIENT, scope: USER_SCOPE })
   })
@@ -408,29 +408,29 @@ describe('minting an API key', () => {
 
 describe('a deactivated account never bound', () => {
   it('is refused without being bound, so the refusal changes nothing', async () => {
-    const testApp = app()
+    const testApp = await app()
     await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
-    testApp.db.update(users).set({ disabledAt: new Date() }).run()
-    const before = rowOf(testApp)
+    await testApp.db.update(users).set({ disabledAt: new Date() })
+    const before = await rowOf(testApp)
 
     const res = await testApp.app.request('/api/v1/leads', await bearer({ email: ADMIN_EMAIL, scope: ADMIN_SCOPE }))
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'account_disabled' })
-    expect(rowOf(testApp)).toEqual(before)
-    expect(rowOf(testApp)?.externalSubject).toBeNull()
+    expect(await rowOf(testApp)).toEqual(before)
+    expect((await rowOf(testApp))?.externalSubject).toBeNull()
   })
 })
 
 describe('any agent client (PHILO_OIDC_AGENT_CLIENT_IDS=*)', () => {
   it('refuses an unlisted client when agents are listed, as before', async () => {
-    const testApp = app()
+    const testApp = await app()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ client: REGISTERED_CLIENT, scope: USER_SCOPE }))
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('admits a client nobody listed, holding the audience and the user scope, as an agent for its person', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     const res = await testApp.app.request('/api/v1/auth/principal', await bearer({ client: REGISTERED_CLIENT, scope: USER_SCOPE }))
     expect(res.status).toBe(200)
     const body = (await res.json()) as { role: string; actor: string; user: { id: number } }
@@ -440,41 +440,41 @@ describe('any agent client (PHILO_OIDC_AGENT_CLIENT_IDS=*)', () => {
   })
 
   it('still names the PWA the person, not an agent', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     const res = await testApp.app.request('/api/v1/auth/principal', await bearer({ scope: USER_SCOPE }))
     expect(((await res.json()) as { actor: string }).actor).toBe('user:1')
   })
 
   it('refuses a token without a role scope with 403 insufficient_scope, before any account exists', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ client: REGISTERED_CLIENT, scope: 'openid offline_access' }))
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'insufficient_scope' })
     expect(res.headers.get('www-authenticate')).toBe(
       `Bearer realm="philo", error="insufficient_scope", scope="${USER_SCOPE}"`,
     )
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('refuses a token minted for another audience', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     const res = await testApp.app.request(
       '/api/v1/leads',
       await bearer({ client: REGISTERED_CLIENT, scope: USER_SCOPE, audience: 'another-app' }),
     )
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('refuses a token that names no client', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     const res = await testApp.app.request('/api/v1/leads', await bearer({ client: null, scope: USER_SCOPE }))
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('caps an agent at its token: a user-scope token cannot reach admin routes for an admin', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     await signedInAdmin(testApp)
     const res = await testApp.app.request('/api/v1/webhooks', await bearer({ client: REGISTERED_CLIENT, scope: USER_SCOPE }))
     expect(res.status).toBe(403)
@@ -482,17 +482,17 @@ describe('any agent client (PHILO_OIDC_AGENT_CLIENT_IDS=*)', () => {
   })
 
   it('never demotes: only the PWA client does', async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     await signedInAdmin(testApp)
     expect((await principal(testApp, { client: REGISTERED_CLIENT, scope: USER_SCOPE })).body.role).toBe('user')
-    expect(rowOf(testApp)?.role).toBe('admin')
+    expect((await rowOf(testApp))?.role).toBe('admin')
 
     expect((await principal(testApp, { scope: USER_SCOPE })).body.role).toBe('user')
-    expect(rowOf(testApp)?.role).toBe('user')
+    expect((await rowOf(testApp))?.role).toBe('user')
   })
 
   it("cannot mint an API key above its token's role", async () => {
-    const testApp = wildcardApp()
+    const testApp = await wildcardApp()
     await signedInAdmin(testApp)
     const res = await testApp.app.request(
       '/api/v1/api-keys',
@@ -500,11 +500,11 @@ describe('any agent client (PHILO_OIDC_AGENT_CLIENT_IDS=*)', () => {
     )
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'admin_required' })
-    expect(testApp.db.select().from(apiKeys).all()).toEqual([])
+    expect(await testApp.db.select().from(apiKeys)).toEqual([])
 
     // Holding the admin scope, the same client may.
     await mintKey(testApp, { client: REGISTERED_CLIENT, scope: ADMIN_SCOPE })
-    expect(testApp.db.select().from(apiKeys).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(apiKeys)).toHaveLength(1)
   })
 })
 
@@ -513,10 +513,10 @@ describe('any agent client, built without the settings it needs', () => {
     ['no audience', { audience: undefined }],
     ['no role scopes', { roles: undefined }],
   ])('refuses every unlisted client with %s', async (_label, missing) => {
-    const testApp = createTestApp({ externalIdp: { ...idp, agentClientIds: '*', ...missing } })
+    const testApp = await createTestApp({ externalIdp: { ...idp, agentClientIds: '*', ...missing } })
     const res = await testApp.app.request('/api/v1/leads', await bearer({ client: REGISTERED_CLIENT, scope: USER_SCOPE }))
     expect(res.status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 })
 
@@ -532,7 +532,7 @@ describe('people with roles from the IdP', () => {
   }
 
   it('lists people, and says roles and invites are not Philo’s', async () => {
-    const testApp = app()
+    const testApp = await app()
     await twoPeople(testApp)
     const res = await testApp.app.request('/api/v1/users', { headers: { authorization: `Bearer ${await asSam()}` } })
     expect(res.status).toBe(200)
@@ -545,7 +545,7 @@ describe('people with roles from the IdP', () => {
   })
 
   it('refuses invites, role changes, reset links and passwords, and has no link dialog', async () => {
-    const testApp = app()
+    const testApp = await app()
     const samId = await twoPeople(testApp)
     const headers = await asAdmin()
     const post = (path: string, body: unknown) => testApp.app.request(path, jsonPost(body, headers))
@@ -561,17 +561,17 @@ describe('people with roles from the IdP', () => {
   })
 
   it('deactivates an account: every credential goes, and its tokens are refused whatever they say', async () => {
-    const testApp = app()
+    const testApp = await app()
     const samId = await twoPeople(testApp)
     const key = await mintKey(testApp, { subject: 'sam-sub', email: 'sam@example.com', scope: USER_SCOPE })
-    testApp.db.insert(pushSubscriptions).values({ userId: samId, endpoint: 'https://push.example.com/s', p256dh: 'p', auth: 'a' }).run()
+    await testApp.db.insert(pushSubscriptions).values({ userId: samId, endpoint: 'https://push.example.com/s', p256dh: 'p', auth: 'a' })
 
     const res = await testApp.app.request(`/api/v1/users/${samId}`, { ...jsonPost({ disabled: true }, await asAdmin()), method: 'PATCH' })
     expect(res.status).toBe(200)
     expect(((await res.json()) as { user: { status: string } }).user.status).toBe('disabled')
 
-    expect(testApp.db.select().from(apiKeys).where(eq(apiKeys.userId, samId)).all()).toHaveLength(0)
-    expect(testApp.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, samId)).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(apiKeys).where(eq(apiKeys.userId, samId))).toHaveLength(0)
+    expect(await testApp.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, samId))).toHaveLength(0)
     expect((await testApp.app.request('/api/v1/leads', keyAuth(key))).status).toBe(401)
     const refused = await principal(testApp, { subject: 'sam-sub', email: 'sam@example.com', scope: adminScope })
     expect(refused).toEqual({ status: 403, body: { error: 'account_disabled' } })

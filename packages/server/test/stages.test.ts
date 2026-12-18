@@ -11,8 +11,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface StageResponse {
@@ -40,19 +40,18 @@ async function listStages(testApp: TestApp, authorization: string): Promise<Stag
 }
 
 /** A lead parked in a stage, so the delete-if-empty and count paths have something real. */
-function seedLead(testApp: TestApp, stageId: number, isSpam = false): number {
-  const [lead] = testApp.db
+async function seedLead(testApp: TestApp, stageId: number, isSpam = false): Promise<number> {
+  const [lead] = await testApp.db
     .insert(leads)
     .values({ name: 'Dana Rivers', email: 'dana@example.com', currentStageId: stageId, isSpam })
     .returning({ id: leads.id })
-    .all()
   if (lead === undefined) throw new Error('failed to seed a lead')
   return lead.id
 }
 
 describe('GET /api/v1/stages', () => {
   it('returns the seeded funnel in order, with lead counts', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
 
@@ -63,17 +62,17 @@ describe('GET /api/v1/stages', () => {
   })
 
   it('counts quarantined leads too, so an empty count means deletable', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const [first] = await listStages(testApp, authorization)
-    seedLead(testApp, first?.id ?? 0, true)
+    await seedLead(testApp, first?.id ?? 0, true)
 
     const listed = await listStages(testApp, authorization)
     expect(listed[0]?.leadCount).toBe(1)
   })
 
   it('requires a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/stages')
     expect(res.status).toBe(401)
   })
@@ -81,7 +80,7 @@ describe('GET /api/v1/stages', () => {
 
 describe('POST /api/v1/stages', () => {
   it('appends a stage to the end of the funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -97,7 +96,7 @@ describe('POST /api/v1/stages', () => {
   })
 
   it('accepts a terminal stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request(
       '/api/v1/stages',
@@ -113,7 +112,7 @@ describe('POST /api/v1/stages', () => {
     ['a non-string name', { name: 42 }],
     ['an over-long name', { name: 'x'.repeat(MAX_STAGE_NAME_LENGTH + 1) }],
   ])('rejects %s', async (_label, body) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/stages', jsonPost(body, { authorization }))
     expect(res.status).toBe(400)
@@ -121,7 +120,7 @@ describe('POST /api/v1/stages', () => {
   })
 
   it('rejects a non-boolean isTerminal rather than coercing it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request(
       '/api/v1/stages',
@@ -132,11 +131,11 @@ describe('POST /api/v1/stages', () => {
   })
 
   it('refuses to grow the funnel past the ceiling', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const [pipeline] = testApp.db.select({ id: stages.pipelineId }).from(stages).limit(1).all()
-    const existing = testApp.db.select({ id: stages.id }).from(stages).all().length
-    testApp.db
+    const [pipeline] = await testApp.db.select({ id: stages.pipelineId }).from(stages).limit(1)
+    const existing = (await testApp.db.select({ id: stages.id }).from(stages)).length
+    await testApp.db
       .insert(stages)
       .values(
         Array.from({ length: MAX_STAGES - existing }, (_unused, index) => ({
@@ -145,7 +144,6 @@ describe('POST /api/v1/stages', () => {
           position: existing + index,
         })),
       )
-      .run()
 
     const res = await testApp.app.request('/api/v1/stages', jsonPost({ name: 'One too many' }, { authorization }))
     expect(res.status).toBe(409)
@@ -155,7 +153,7 @@ describe('POST /api/v1/stages', () => {
 
 describe('PATCH /api/v1/stages/:id', () => {
   it('renames a stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const [first] = await listStages(testApp, authorization)
 
@@ -168,7 +166,7 @@ describe('PATCH /api/v1/stages/:id', () => {
   })
 
   it('flips the terminal flag', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
     const terminal = listed.at(-1)
@@ -182,7 +180,7 @@ describe('PATCH /api/v1/stages/:id', () => {
   })
 
   it('404s an unknown stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request(
       '/api/v1/stages/9999',
@@ -193,7 +191,7 @@ describe('PATCH /api/v1/stages/:id', () => {
   })
 
   it('rejects a blank rename', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const [first] = await listStages(testApp, authorization)
     const res = await testApp.app.request(
@@ -206,7 +204,7 @@ describe('PATCH /api/v1/stages/:id', () => {
 })
 
 async function createAskField(testApp: TestApp, authorization: string, key: string, funnelId?: number) {
-  const funnel = funnelId ?? testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1).all()[0]!.id
+  const funnel = funnelId ?? (await testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1))[0]!.id
   const res = await testApp.app.request(
     `/api/v1/funnels/${funnel}/fields`,
     jsonPost({ key, label: 'Close reason', type: 'select', options: ['No CDL', 'Took another job'] }, { authorization }),
@@ -220,7 +218,7 @@ const patch = (testApp: TestApp, authorization: string, id: number, body: unknow
 
 describe('a stage that asks for a field on entry — ADR-0024', () => {
   it('sets, keeps and clears the field, and lists it with the stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const terminal = (await listStages(testApp, authorization)).at(-1)!
     expect(terminal.askFieldId).toBeNull()
@@ -239,7 +237,7 @@ describe('a stage that asks for a field on entry — ADR-0024', () => {
   })
 
   it('takes one on create', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const fieldId = await createAskField(testApp, authorization, 'close_reason')
     const res = await testApp.app.request(
@@ -251,7 +249,7 @@ describe('a stage that asks for a field on entry — ADR-0024', () => {
   })
 
   it('refuses another funnel\'s field, an unknown one and a non-id, changing nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const [first] = await listStages(testApp, authorization)
     const created = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Sales' }, { authorization }))
@@ -271,12 +269,12 @@ describe('a stage that asks for a field on entry — ADR-0024', () => {
   })
 
   it('stops asking once the field is deleted', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const terminal = (await listStages(testApp, authorization)).at(-1)!
     const fieldId = await createAskField(testApp, authorization, 'close_reason')
     await patch(testApp, authorization, terminal.id, { askFieldId: fieldId })
-    const funnel = testApp.db.select({ id: stages.pipelineId }).from(stages).where(eq(stages.id, terminal.id)).all()[0]!.id
+    const funnel = (await testApp.db.select({ id: stages.pipelineId }).from(stages).where(eq(stages.id, terminal.id)))[0]!.id
     const res = await testApp.app.request(`/api/v1/funnels/${funnel}/fields/${fieldId}`, {
       method: 'DELETE',
       headers: { authorization },
@@ -288,7 +286,7 @@ describe('a stage that asks for a field on entry — ADR-0024', () => {
 
 describe('POST /api/v1/stages/reorder', () => {
   it('applies a new order and renumbers positions from zero', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
     const reversed = listed.toReversed().map((stage) => stage.id)
@@ -299,11 +297,10 @@ describe('POST /api/v1/stages/reorder', () => {
     expect(body.stages.map((stage) => stage.id)).toEqual(reversed)
     expect(body.stages.map((stage) => stage.position)).toEqual([0, 1, 2, 3])
 
-    const persisted = testApp.db
+    const persisted = await testApp.db
       .select({ id: stages.id })
       .from(stages)
       .orderBy(asc(stages.position))
-      .all()
     expect(persisted.map((stage) => stage.id)).toEqual(reversed)
   })
 
@@ -312,7 +309,7 @@ describe('POST /api/v1/stages/reorder', () => {
     ['a duplicated id', (ids: number[]) => [ids[0] ?? 0, ...ids.slice(0, ids.length - 1)]],
     ['an unknown id', (ids: number[]) => [...ids.slice(1), 9999]],
   ])('rejects %s without touching the order', async (_label, mangle) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const before = await listStages(testApp, authorization)
     const ids = before.map((stage) => stage.id)
@@ -327,7 +324,7 @@ describe('POST /api/v1/stages/reorder', () => {
   })
 
   it('rejects a non-array payload', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/stages/reorder', jsonPost({ stageIds: 'all' }, { authorization }))
     expect(res.status).toBe(400)
@@ -337,7 +334,7 @@ describe('POST /api/v1/stages/reorder', () => {
 
 describe('DELETE /api/v1/stages/:id', () => {
   it('deletes an empty stage and returns the remaining funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
     const doomed = listed[1]
@@ -349,14 +346,14 @@ describe('DELETE /api/v1/stages/:id', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { stages: StageResponse[] }
     expect(body.stages.map((stage) => stage.id)).not.toContain(doomed?.id)
-    expect(testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.id, doomed?.id ?? 0)).all()).toEqual([])
+    expect(await testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.id, doomed?.id ?? 0))).toEqual([])
   })
 
   it('refuses a stage that still holds a lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
-    seedLead(testApp, listed[1]?.id ?? 0)
+    await seedLead(testApp, listed[1]?.id ?? 0)
 
     const res = await testApp.app.request(
       `/api/v1/stages/${listed[1]?.id}`,
@@ -367,10 +364,10 @@ describe('DELETE /api/v1/stages/:id', () => {
   })
 
   it('refuses a quarantined lead as an occupant too', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
-    seedLead(testApp, listed[1]?.id ?? 0, true)
+    await seedLead(testApp, listed[1]?.id ?? 0, true)
 
     const res = await testApp.app.request(
       `/api/v1/stages/${listed[1]?.id}`,
@@ -381,7 +378,7 @@ describe('DELETE /api/v1/stages/:id', () => {
   })
 
   it('keeps the last stage, so intake always has somewhere to file', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const listed = await listStages(testApp, authorization)
 
@@ -404,7 +401,7 @@ describe('DELETE /api/v1/stages/:id', () => {
   })
 
   it('404s an unknown stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/stages/9999', jsonRequest('DELETE', undefined, authorization))
     expect(res.status).toBe(404)

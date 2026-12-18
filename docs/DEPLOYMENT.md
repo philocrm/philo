@@ -78,7 +78,9 @@ stages, email templates) lives in the database and is edited in the app.
 | Variable | Default | What it does |
 |---|---|---|
 | `PHILO_PORT` | `3000` | Port to listen on. Must be 1–65535, or the process refuses to start. |
-| `PHILO_DATA_DIR` | `/data` in the container, `./data` otherwise | Every byte of persistent state. |
+| `PHILO_DATA_DIR` | `/data` in the container, `./data` otherwise | Every byte of persistent state, apart from the database when it is Postgres. |
+| `PHILO_DB` | `sqlite` | `sqlite` keeps the database in a file in the data dir. `postgres` uses the Postgres database `PHILO_DATABASE_URL` names instead. See [Postgres](#postgres). |
+| `PHILO_DATABASE_URL` | unset | Required with `PHILO_DB=postgres`, refused without it: a `postgres://` or `postgresql://` URL, such as `postgres://philo:secret@db.example.com/philo`. |
 | `PHILO_PUBLIC_BASE_URL` | `http://localhost:<port>` | The externally reachable origin. Its host is also the name Philo greets an SMTP server with (EHLO). |
 | `PHILO_TRUSTED_PROXY` | `false` | Whether to believe `X-Forwarded-For`. Strictly `true`/`1` or `false`/`0` — a typo is a startup error, not a silent "no". |
 | `PHILO_APP_URL` | `PHILO_PUBLIC_BASE_URL` | Where the PWA is served. The sign-in redirect goes here, and so do the links in emails and notifications. Set it only when the PWA is hosted apart. |
@@ -104,6 +106,24 @@ stages, email templates) lives in the database and is edited in the app.
 | `PHILO_SMTP_TLS_CERT` / `PHILO_SMTP_TLS_KEY` | unset | PEM files for the receiver's STARTTLS, set together. Unset, a built-in self-signed pair is offered; senders rarely check an MX's certificate. |
 | `PHILO_SMTP_MAX_CLIENTS` | `10` | Connections the receiver takes at once. One connecting address may hold at most half of them. |
 | `PHILO_SMTP_SENDER_HOURLY` | `30` | Messages one connecting address (an IPv6 /64) may deliver per hour before being asked to retry later. |
+
+### Postgres
+
+SQLite in the data dir is the default and needs nothing else. To keep the
+database in Postgres instead (ADR-0027), set `PHILO_DB=postgres` and
+`PHILO_DATABASE_URL`, and give Philo an empty database of its own on
+Postgres 16 or later. The role in the URL must be able to create tables
+there: Philo migrates the database at every start, as it does a SQLite file.
+Run one Philo process per database for now.
+
+The data dir is still needed. It holds attachment files and the generated
+keys, so a Postgres install backs up two things: the database, with your
+usual Postgres tooling, and the data dir.
+
+There is no tool yet to move an existing SQLite install's data to Postgres.
+
+Search matches the same words on both, but Postgres does not ignore accents:
+a search for "jose" finds "Jose" and not "José".
 
 ### Receiving replies
 
@@ -618,6 +638,8 @@ spammer, rotating it means changing the row in `intake_forms` and updating the
 form.
 
 ## What is in the data directory
+
+With `PHILO_DB=postgres`, `philo.db` and its `-wal`/`-shm` files are not here: the database is in Postgres. The rest is.
 
 | File | What it is |
 |---|---|

@@ -35,14 +35,14 @@ async function preflightGap(baseUrl: string, path: string): Promise<number> {
 
 describe('public CORS preflights', () => {
   it.each(PUBLIC_PREFLIGHTS)('%s stays within the cost of a linear header split', async (path) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await withServer(testApp, async (baseUrl) => {
       expect(await preflightGap(baseUrl, path)).toBeLessThan(PREFLIGHT_SLACK_MS)
     })
   })
 
   it('does not stall the event loop on an anonymous token preflight', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await withServer(testApp, async (baseUrl) => {
       await sendPreflight(baseUrl, '/oauth/token', preflightHeaderValue(true))
       let ticks = 0

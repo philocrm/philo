@@ -22,8 +22,8 @@ import { createStandaloneApp } from '../src/app.ts'
 
 const webDirs: string[] = []
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   for (const dir of webDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -43,12 +43,12 @@ function expectUnframeable(res: Response, label: string): void {
   expect(res.headers.get('x-frame-options'), `${label} X-Frame-Options`).toMatch(/^DENY$/i)
 }
 
-function standalone() {
+async function standalone() {
   const dir = mkdtempSync(join(tmpdir(), 'philo-web-'))
   webDirs.push(dir)
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Philo</title>')
-  const server = createTestApp()
+  const server = await createTestApp()
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
     publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,
@@ -62,7 +62,7 @@ function standalone() {
 
 describe('the composed app refuses to frame sign-in HTML', () => {
   it('forwards a framed approval to the registered callback and must send framing headers', async () => {
-    const { server, app } = standalone()
+    const { server, app } = await standalone()
     const authorization = await setupAdmin(server)
     const verifier = randomBytes(32).toString('base64url')
     const challenge = createHash('sha256').update(verifier).digest('base64url')

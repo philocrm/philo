@@ -22,7 +22,7 @@ function directives(policy: string | null): Map<string, string> {
  */
 describe(`GET ${EMAIL_PREVIEW_FRAME_PATH}`, () => {
   it('is public, holds no data, and may be cached only with revalidation', async () => {
-    const res = await createTestApp().app.request(EMAIL_PREVIEW_FRAME_PATH)
+    const res = await (await createTestApp()).app.request(EMAIL_PREVIEW_FRAME_PATH)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/html')
     expect(res.headers.get('cache-control')).toBe('no-cache')
@@ -31,14 +31,14 @@ describe(`GET ${EMAIL_PREVIEW_FRAME_PATH}`, () => {
   })
 
   it('lets a template’s inline styles and remote images render', async () => {
-    const res = await createTestApp().app.request(EMAIL_PREVIEW_FRAME_PATH)
+    const res = await (await createTestApp()).app.request(EMAIL_PREVIEW_FRAME_PATH)
     const policy = directives(res.headers.get('content-security-policy'))
     expect(policy.get('style-src')).toBe("'unsafe-inline'")
     expect(policy.get('img-src')).toBe('* data:')
   })
 
   it('runs only its own script, sandboxed, and can be framed only by the app', async () => {
-    const res = await createTestApp().app.request(EMAIL_PREVIEW_FRAME_PATH)
+    const res = await (await createTestApp()).app.request(EMAIL_PREVIEW_FRAME_PATH)
     const html = await res.text()
     const policy = directives(res.headers.get('content-security-policy'))
 
@@ -56,13 +56,13 @@ describe(`GET ${EMAIL_PREVIEW_FRAME_PATH}`, () => {
   })
 
   it('takes HTML only from the app’s origin, and renders it with scripts off', async () => {
-    const html = await (await createTestApp().app.request(EMAIL_PREVIEW_FRAME_PATH)).text()
+    const html = await (await (await createTestApp()).app.request(EMAIL_PREVIEW_FRAME_PATH)).text()
     expect(html).toContain(`event.origin !== ${JSON.stringify(new URL(TEST_APP_URL).origin)}`)
     expect(html).toMatch(/<iframe[^>]*\bsandbox=""/)
   })
 
   it('names the app origin, not its path, as the frame ancestor', async () => {
-    const res = await createTestApp({ appUrl: 'https://crm.example.com/app/' }).app.request(EMAIL_PREVIEW_FRAME_PATH)
+    const res = await (await createTestApp({ appUrl: 'https://crm.example.com/app/' })).app.request(EMAIL_PREVIEW_FRAME_PATH)
     expect(directives(res.headers.get('content-security-policy')).get('frame-ancestors')).toBe(
       'https://crm.example.com',
     )

@@ -17,8 +17,8 @@ import { cleanupTestApps, createTestApp, setupAdmin, type TestApp } from './supp
 
 const dirs: string[] = []
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -126,8 +126,8 @@ describe('the filesystem blob store', () => {
 })
 
 describe('the single-tenant provider', () => {
-  it('answers the same tenant for every request, and lists only it', () => {
-    const testApp = createTestApp()
+  it('answers the same tenant for every request, and lists only it', async () => {
+    const testApp = await createTestApp()
     const provider = new SingleTenantProvider(testApp.db, testApp.blobs)
     const context = provider.resolve()
     expect(context).toMatchObject({ tenantId: SINGLE_TENANT_ID, db: testApp.db, blobs: testApp.blobs })
@@ -137,14 +137,14 @@ describe('the single-tenant provider', () => {
 
 describe('attachment bytes in the blob store', () => {
   it('keeps uploaded bytes out of the database and serves them back', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await createLead(testApp, authorization, 'a@example.com')
     const attachmentId = await upload(testApp, authorization, id, 'stored on disk')
 
-    const [row] = testApp.db.select().from(leadAttachments).where(eq(leadAttachments.id, attachmentId)).all()
+    const [row] = await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.id, attachmentId))
     expect(row?.blobKey).toMatch(/^[0-9a-f]{32}$/)
-    expect(testApp.db.select().from(leadAttachmentBlobs).all()).toEqual([])
+    expect(await testApp.db.select().from(leadAttachmentBlobs)).toEqual([])
     expect(await read(testApp.blobs, row!.blobKey!)).toBe('stored on disk')
 
     const res = await download(testApp, authorization, id, attachmentId)
@@ -155,7 +155,7 @@ describe('attachment bytes in the blob store', () => {
   })
 
   it('deletes the bytes of a removed attachment and of a deleted lead, cascade included', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await createLead(testApp, authorization, 'a@example.com')
     const first = await upload(testApp, authorization, id, 'one')
@@ -174,22 +174,22 @@ describe('attachment bytes in the blob store', () => {
     expect(deleted.status).toBe(204)
     await drainBlobDeletions(testApp.tenant)
     expect(await keys(testApp.blobs)).toEqual([])
-    expect(testApp.db.select().from(blobDeletions).all()).toEqual([])
+    expect(await testApp.db.select().from(blobDeletions)).toEqual([])
   })
 
   it('answers not found, rather than failing mid-response, when the bytes are missing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await createLead(testApp, authorization, 'a@example.com')
     const attachmentId = await upload(testApp, authorization, id, 'gone')
-    const [row] = testApp.db.select().from(leadAttachments).where(eq(leadAttachments.id, attachmentId)).all()
+    const [row] = await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.id, attachmentId))
     await testApp.blobs.delete(row!.blobKey!)
     const res = await download(testApp, authorization, id, attachmentId)
     expect(res.status).toBe(404)
   })
 
   it('holds a queued message’s files in the store and moves them to the lead it is assigned to', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const leadId = await createLead(testApp, authorization, 'a@example.com')
     const outcome = await fileInbound(
@@ -198,8 +198,8 @@ describe('attachment bytes in the blob store', () => {
       DEFAULT_ATTACHMENT_QUOTA,
     )
     expect(outcome).toMatchObject({ status: 'filed', leadId: null })
-    const [message] = testApp.db.select().from(leadMessages).all()
-    const [held] = testApp.db.select().from(heldAttachments).all()
+    const [message] = await testApp.db.select().from(leadMessages)
+    const [held] = await testApp.db.select().from(heldAttachments)
     expect(held?.data).toBeNull()
     expect(await read(testApp.blobs, held!.blobKey!)).toBe('held bytes')
     const file = await getHeldAttachment(testApp.tenant, message!.id, held!.id)
@@ -208,8 +208,8 @@ describe('attachment bytes in the blob store', () => {
     const assigned = await assignUnmatched(testApp.tenant, message!.id, leadId, 'system', DEFAULT_ATTACHMENT_QUOTA)
     expect(assigned.ok).toBe(true)
     await drainBlobDeletions(testApp.tenant)
-    expect(testApp.db.select().from(heldAttachments).all()).toEqual([])
-    const [onLead] = testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId)).all()
+    expect(await testApp.db.select().from(heldAttachments)).toEqual([])
+    const [onLead] = await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId))
     expect(onLead?.filename).toBe('cv.txt')
     expect(await keys(testApp.blobs)).toEqual([onLead!.blobKey])
     const res = await download(testApp, authorization, leadId, onLead!.id)
@@ -217,38 +217,36 @@ describe('attachment bytes in the blob store', () => {
   })
 })
 
-function legacyAttachment(testApp: TestApp, leadId: number, data: Buffer, sha256: string): number {
-  const [row] = testApp.db
+async function legacyAttachment(testApp: TestApp, leadId: number, data: Buffer, sha256: string): Promise<number> {
+  const [row] = await testApp.db
     .insert(leadAttachments)
     .values({ leadId, filename: 'old.txt', contentType: 'text/plain', size: data.byteLength, sha256, actor: 'system' })
     .returning({ id: leadAttachments.id })
-    .all()
-  testApp.db.insert(leadAttachmentBlobs).values({ attachmentId: row!.id, data }).run()
+  await testApp.db.insert(leadAttachmentBlobs).values({ attachmentId: row!.id, data })
   return row!.id
 }
 
 describe('the move out of SQLite', () => {
   it('serves rows from before the move, then carries their bytes into the store', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const leadId = await createLead(testApp, authorization, 'a@example.com')
     const data = Buffer.from('from an older release')
-    const attachmentId = legacyAttachment(testApp, leadId, data, createHash('sha256').update(data).digest('hex'))
+    const attachmentId = await legacyAttachment(testApp, leadId, data, createHash('sha256').update(data).digest('hex'))
     const outcome = await fileInbound(testApp.tenant, queuedMail([]), DEFAULT_ATTACHMENT_QUOTA)
     expect(outcome.status).toBe('filed')
-    const [message] = testApp.db.select().from(leadMessages).all()
-    testApp.db
+    const [message] = await testApp.db.select().from(leadMessages)
+    await testApp.db
       .insert(heldAttachments)
       .values({ messageId: message!.id, filename: 'held.txt', contentType: 'text/plain', size: 4, data: Buffer.from('held') })
-      .run()
 
     expect(await (await download(testApp, authorization, leadId, attachmentId)).text()).toBe('from an older release')
 
     expect(await moveLegacyBlobs(testApp.tenant)).toBe(2)
-    expect(testApp.db.select().from(leadAttachmentBlobs).all()).toEqual([])
-    const [row] = testApp.db.select().from(leadAttachments).all()
+    expect(await testApp.db.select().from(leadAttachmentBlobs)).toEqual([])
+    const [row] = await testApp.db.select().from(leadAttachments)
     expect(await read(testApp.blobs, row!.blobKey!)).toBe('from an older release')
-    const [held] = testApp.db.select().from(heldAttachments).all()
+    const [held] = await testApp.db.select().from(heldAttachments)
     expect(held?.data).toBeNull()
     expect(await read(testApp.blobs, held!.blobKey!)).toBe('held')
     expect(await (await download(testApp, authorization, leadId, attachmentId)).text()).toBe('from an older release')
@@ -257,23 +255,23 @@ describe('the move out of SQLite', () => {
   })
 
   it('leaves a file whose bytes do not match their digest where it is', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const leadId = await createLead(testApp, authorization, 'a@example.com')
-    legacyAttachment(testApp, leadId, Buffer.from('corrupt'), '0'.repeat(64))
+    await legacyAttachment(testApp, leadId, Buffer.from('corrupt'), '0'.repeat(64))
     expect(await moveLegacyBlobs(testApp.tenant)).toBe(0)
-    expect(testApp.db.select().from(leadAttachmentBlobs).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(leadAttachmentBlobs)).toHaveLength(1)
     expect(await keys(testApp.blobs)).toEqual([])
   })
 })
 
 describe('the orphan sweep', () => {
   it('deletes old bytes no row names, and keeps named or recent ones', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await createLead(testApp, authorization, 'a@example.com')
     await upload(testApp, authorization, id, 'named')
-    const [named] = testApp.db.select().from(leadAttachments).all()
+    const [named] = await testApp.db.select().from(leadAttachments)
     const orphan = newBlobKey()
     const recent = newBlobKey()
     await testApp.blobs.put(orphan, Buffer.from('orphan'))

@@ -16,6 +16,7 @@ import {
   createTestApp,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   TEST_APP_URL,
   type TestApp,
@@ -38,7 +39,7 @@ beforeEach(() => {
 afterEach(async () => {
   await receiver?.close()
   receiver = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -50,17 +51,13 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 async function setup() {
   const sender = recordingSender()
   const changes = new ChangeFeed()
   const live = new LiveFeed()
-  const testApp = createTestApp({ createEmailSender: sender.factory, changeFeed: changes, liveFeed: live })
+  const testApp = await createTestApp({ createEmailSender: sender.factory, changeFeed: changes, liveFeed: live })
   await setupAdmin(testApp)
-  const userId = createPerson(testApp, { email: USER_EMAIL })
+  const userId = await createPerson(testApp, { email: USER_EMAIL })
   const user = await operatorAuth(testApp, userId)
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
@@ -115,7 +112,7 @@ describe('lead.message (ADR-0019, #144)', () => {
 
     const [message] = ofType(events, 'lead.message')
     expect(ofType(events, 'lead.message')).toHaveLength(1)
-    const [row] = testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, leadId)).all()
+    const [row] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, leadId))
     expect(message).toMatchObject({
       actor: `user:${userId}`,
       funnelId,
@@ -176,7 +173,7 @@ describe('lead.message (ADR-0019, #144)', () => {
     await settle()
     expect(events).toEqual([])
 
-    const [queued] = testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched')).all()
+    const [queued] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched'))
     const assigned = await testApp.app.request(`/api/v1/messages/${queued!.id}/assign`, request('POST', { leadId }, user))
     expect(assigned.status).toBe(200)
     expect(ofType(events, 'lead.message')).toHaveLength(1)
@@ -191,11 +188,10 @@ describe('lead.message (ADR-0019, #144)', () => {
 
   it('announces each message a forward stores, as the forwarder, without notifying', async () => {
     const { testApp, userId, leadId, port, events, notices } = await setup()
-    testApp.db
+    await testApp.db
       .update(leads)
       .set({ createdAt: new Date('2026-01-01T00:00:00Z'), replyToken: 'abcdefghij' })
       .where(eq(leads.id, leadId))
-      .run()
     const thread = `FYI
 
 ---------- Forwarded message ---------
@@ -255,7 +251,7 @@ Can you come in Tuesday?
   it('announces nothing about a lead in the spam quarantine', async () => {
     const { testApp, sender, user, leadId, port, events, notices } = await setup()
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
-    testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, leadId)).run()
+    await testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, leadId))
     events.length = 0
     await mail(port, { to: replyTo })
     await settle()
@@ -299,10 +295,9 @@ describe('reply notifications (ADR-0019, #144)', () => {
 
   it('pushes "Reply received" to subscribed devices', async () => {
     const { testApp, sender, user, userId, leadId, port } = await setup()
-    testApp.db
+    await testApp.db
       .insert(pushSubscriptions)
       .values({ userId, endpoint: 'https://push.example.com/1', p256dh: 'BNc-public-key', auth: 'auth-secret' })
-      .run()
     const pushed: unknown[] = []
     const send: SendPush = async (_subscription, payload) => {
       pushed.push(JSON.parse(payload))

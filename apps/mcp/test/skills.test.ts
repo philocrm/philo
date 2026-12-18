@@ -17,15 +17,15 @@ import { createMcpApp } from '../src/app.ts'
 import { loadPhiloSkills, SKILLS_DIR } from '../src/skills.ts'
 import { ADMIN_TOOLS, INSTRUCTIONS } from '../src/tools.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 type Skills = Parameters<typeof createMcpApp>[0]['skills']
 
 /** The server and the MCP app on one origin, as apps/standalone composes them. */
-function createTestApp(skills?: Skills): TestApp {
-  const server = createServerTestApp()
+async function createTestApp(skills?: Skills): Promise<TestApp> {
+  const server = await createServerTestApp()
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,
     publicUrl: `${TEST_PUBLIC_BASE_URL}/mcp`,
@@ -39,11 +39,10 @@ function createTestApp(skills?: Skills): TestApp {
 }
 
 async function keyFor(testApp: TestApp, role: 'admin' | 'user'): Promise<string> {
-  const [row] = testApp.db
+  const [row] = await testApp.db
     .insert(users)
     .values({ email: `${role}@example.com`, passwordHash: 'unused', name: null, role })
     .returning({ id: users.id })
-    .all()
   return (await createApiKey(testApp.tenant, row!.id, 'Agent')).key
 }
 
@@ -137,7 +136,7 @@ describe('the skills folder — ADR-0025', () => {
 describe('serving skills over MCP — ADR-0025', () => {
   for (const era of ['legacy', 'modern'] as const) {
     it(`lists, gets and reads them, digests checked (${era})`, async () => {
-      const testApp = createTestApp()
+      const testApp = await createTestApp()
       const key = await keyFor(testApp, 'admin')
       await withClient(testApp, key, era, async (client) => {
         const skills = new SkillsClient(client)
@@ -162,7 +161,7 @@ describe('serving skills over MCP — ADR-0025', () => {
   }
 
   it('answers tools on the 2026-07-28 revision as on 2025-11-25', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const key = await keyFor(testApp, 'admin')
     const names = async (era: 'legacy' | 'modern') =>
       withClient(testApp, key, era, async (client) => (await client.listTools()).tools.map((t) => t.name).toSorted())
@@ -176,7 +175,7 @@ describe('serving skills over MCP — ADR-0025', () => {
   })
 
   it('serves a user the same skills, and still no admin tools', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await keyFor(testApp, 'admin')
     const key = await keyFor(testApp, 'user')
     await withClient(testApp, key, 'modern', async (client) => {
@@ -188,7 +187,7 @@ describe('serving skills over MCP — ADR-0025', () => {
   })
 
   it('refuses an unknown skill with invalid params', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const key = await keyFor(testApp, 'admin')
     await withClient(testApp, key, 'modern', async (client) => {
       await expect(new SkillsClient(client).get('skill://philo/nope/SKILL.md')).rejects.toMatchObject({ code: -32602 })
@@ -198,7 +197,7 @@ describe('serving skills over MCP — ADR-0025', () => {
   it('keeps the tools when the skills will not load', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const testApp = createTestApp(Promise.reject(new Error('unreadable')))
+      const testApp = await createTestApp(Promise.reject(new Error('unreadable')))
       const key = await keyFor(testApp, 'admin')
       await withClient(testApp, key, 'modern', async (client) => {
         expect(new SkillsClient(client).supported).toBe(false)

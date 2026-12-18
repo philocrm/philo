@@ -14,8 +14,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 // The PWA's sign-in, end to end against the built-in IdP — ADR-0006.
@@ -92,7 +92,7 @@ async function signIn(testApp: TestApp, overrides: Record<string, string> = {}):
 
 describe('first-boot setup dialog', () => {
   it('asks for an account instead of a password on an empty instance', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(`/oauth/authorize?${new URLSearchParams(authorizeParams(pkce().challenge))}`)
 
     expect(res.status).toBe(200)
@@ -103,7 +103,7 @@ describe('first-boot setup dialog', () => {
   })
 
   it('creates the account and completes the sign-in in one POST', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { verifier, challenge } = pkce()
     const res = await testApp.app.request(
       '/oauth/authorize',
@@ -123,33 +123,33 @@ describe('first-boot setup dialog', () => {
     })
     // Lowercased on the way in, so case cannot make a second account later.
     expect(await session.json()).toEqual({ user: { id: 1, email: 'owner@example.com', name: 'Owner', role: 'admin' } })
-    const [stored] = testApp.db.select().from(users).all()
+    const [stored] = await testApp.db.select().from(users)
     expect(stored?.passwordHash).toMatch(/^\$argon2id\$/)
   })
 
   it('refuses a short password and creates nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(
       '/oauth/authorize',
       formPost({ ...authorizeParams(pkce().challenge), setup: '1', email: ADMIN_EMAIL, password: 'short', approve: '1' }),
     )
     expect(res.status).toBe(400)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('is refused once an account exists, whatever the form says', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const res = await testApp.app.request(
       '/oauth/authorize',
       formPost({ ...authorizeParams(pkce().challenge), setup: '1', email: 'intruder@example.com', password: ADMIN_PASSWORD, approve: '1' }),
     )
     expect(res.status).toBe(409)
-    expect(testApp.db.select().from(users).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(users)).toHaveLength(1)
   })
 
   it('is offered to the first-party client only', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const registered = await testApp.app.request('/oauth/register', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -167,13 +167,13 @@ describe('first-boot setup dialog', () => {
       }),
     )
     expect(res.status).toBe(409)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 })
 
 describe('first-party sign-in', () => {
   it('shows a plain sign-in, with nothing to approve', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const res = await testApp.app.request(`/oauth/authorize?${new URLSearchParams(authorizeParams(pkce().challenge))}`)
 
@@ -184,7 +184,7 @@ describe('first-party sign-in', () => {
   })
 
   it('grants operator authority', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp)
 
@@ -196,7 +196,7 @@ describe('first-party sign-in', () => {
   })
 
   it('redirects only to the configured app URL', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const res = await testApp.app.request(
       `/oauth/authorize?${new URLSearchParams(authorizeParams(pkce().challenge, { redirect_uri: 'https://evil.example.com/auth/callback' }))}`,
@@ -205,7 +205,7 @@ describe('first-party sign-in', () => {
   })
 
   it('follows PHILO_APP_URL when the PWA is hosted elsewhere', async () => {
-    const testApp = createTestApp({ appUrl: 'https://app.example.com' })
+    const testApp = await createTestApp({ appUrl: 'https://app.example.com' })
     await setupAdmin(testApp)
     const res = await testApp.app.request(
       `/oauth/authorize?${new URLSearchParams(authorizeParams(pkce().challenge, { redirect_uri: 'https://app.example.com/auth/callback' }))}`,
@@ -216,7 +216,7 @@ describe('first-party sign-in', () => {
 
 describe('id_token', () => {
   it('is signed by the published key and carries the nonce and the operator', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp)
     if (tokens.id_token === undefined) throw new Error('no id_token')
@@ -231,7 +231,7 @@ describe('id_token', () => {
   })
 
   it('is left out when openid was not requested', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp, { scope: 'operator' })
     expect(tokens.id_token).toBeUndefined()
@@ -239,7 +239,7 @@ describe('id_token', () => {
   })
 
   it('publishes only the public half of the key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { keys } = (await (await testApp.app.request('/oauth/jwks')).json()) as { keys: Record<string, unknown>[] }
     expect(keys).toHaveLength(1)
     expect(keys[0]).not.toHaveProperty('d')
@@ -249,7 +249,7 @@ describe('id_token', () => {
 
 describe('userinfo', () => {
   it('describes the operator to a token granted openid', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp)
     const res = await testApp.app.request('/oauth/userinfo', {
@@ -259,7 +259,7 @@ describe('userinfo', () => {
   })
 
   it('refuses a token that never asked for identity', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp, { scope: 'operator' })
     const res = await testApp.app.request('/oauth/userinfo', {
@@ -271,7 +271,7 @@ describe('userinfo', () => {
 
 describe('revocation', () => {
   it('ends the grant, so signing out is real', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const tokens = await signIn(testApp)
 
@@ -289,7 +289,7 @@ describe('revocation', () => {
   })
 
   it('answers 200 for a token it does not know, as RFC 7009 requires', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(
       '/oauth/revoke',
       formPost({ client_id: FIRST_PARTY_CLIENT_ID, token: 'philo_rt_never-issued' }),
@@ -298,7 +298,7 @@ describe('revocation', () => {
   })
 
   it('is open to the PWA from another origin', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/oauth/revoke', {
       method: 'OPTIONS',
       headers: { origin: 'https://app.example.com', 'access-control-request-method': 'POST' },

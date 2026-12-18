@@ -16,8 +16,8 @@ import {
 // ADR-0014's third slice: screening checklists a funnel defines, results on
 // the lead, and the derived overall result.
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface Item {
@@ -52,12 +52,13 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-function defaultFunnelId(testApp: TestApp): number {
-  return testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1).all()[0]!.id
+async function defaultFunnelId(testApp: TestApp): Promise<number> {
+  return (await testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1))[0]!.id
 }
 
-async function createItem(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId = defaultFunnelId(testApp)) {
-  const res = await testApp.app.request(`/api/v1/funnels/${funnelId}/checklist`, jsonPost(body, { authorization: auth }))
+async function createItem(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId?: number) {
+  const id = funnelId ?? (await defaultFunnelId(testApp))
+  const res = await testApp.app.request(`/api/v1/funnels/${id}/checklist`, jsonPost(body, { authorization: auth }))
   return { status: res.status, body: (await res.json()) as { item: Item; error?: string } }
 }
 
@@ -70,7 +71,7 @@ async function item(testApp: TestApp, auth: string, key: string, question = `${k
 async function submit(testApp: TestApp, payload: Record<string, unknown>): Promise<number> {
   const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, jsonPost(payload))
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  return testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id)).all().at(-1)!.id
+  return (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).at(-1)!.id
 }
 
 async function getLead(testApp: TestApp, auth: string, id: number): Promise<Lead> {
@@ -91,9 +92,9 @@ async function list(testApp: TestApp, auth: string, query: string) {
 
 describe('checklist items', () => {
   it('creates, lists in order, edits, reorders and deletes', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
-    const funnelId = defaultFunnelId(testApp)
+    const funnelId = await defaultFunnelId(testApp)
     const licence = await item(testApp, auth, 'licence', ' Holds a valid licence? ')
     expect(licence).toMatchObject({ key: 'licence', question: 'Holds a valid licence?', position: 0 })
     const nights = await item(testApp, auth, 'nights', 'Can work nights?')
@@ -120,7 +121,7 @@ describe('checklist items', () => {
     ['a blank question', { key: 'q', question: ' ' }, 400, 'invalid_question'],
     ['an over-long question', { key: 'q', question: 'x'.repeat(2001) }, 400, 'invalid_question'],
   ])('refuses %s', async (_label, body, status, error) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const created = await createItem(testApp, auth, body)
     expect(created.status).toBe(status)
@@ -128,7 +129,7 @@ describe('checklist items', () => {
   })
 
   it('refuses a taken key and a changed key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const licence = await item(testApp, auth, 'licence')
     expect((await createItem(testApp, auth, { key: 'licence', question: 'Again?' })).status).toBe(409)
@@ -141,7 +142,7 @@ describe('checklist items', () => {
   })
 
   it(`holds at most ${MAX_CHECKLIST_ITEMS} items in a funnel`, async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     for (let i = 0; i < MAX_CHECKLIST_ITEMS; i++) await item(testApp, auth, `q${i}`)
     const over = await createItem(testApp, auth, { key: 'one_more', question: 'More?' })
@@ -150,10 +151,10 @@ describe('checklist items', () => {
   })
 
   it('lets a user read the checklist but not change it — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const licence = await item(testApp, admin, 'licence')
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     const listed = await testApp.app.request(`/api/v1/funnels/${licence.funnelId}/checklist`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
     expect((await createItem(testApp, user, { key: 'x', question: 'X?' })).status).toBe(403)
@@ -167,7 +168,7 @@ describe('checklist items', () => {
 
 describe('checklist results', () => {
   it('records results, keeps answers off the timeline, and derives the overall result', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const id = await submit(testApp, { email: 'dana@example.com' })
     expect((await getLead(testApp, auth, id)).checklistStatus).toBe('none')
@@ -209,7 +210,7 @@ describe('checklist results', () => {
   })
 
   it('turns a passed lead to pending when an item is added, and keeps results when one goes', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const licence = await item(testApp, auth, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
@@ -237,7 +238,7 @@ describe('checklist results', () => {
     ['an over-long answer', { licence: { result: 'pass', answer: 'x'.repeat(2001) } }, 422, 'licence'],
     ['a bare result', { licence: 'pass' }, 422, 'licence'],
   ])('refuses %s, naming the key, and writes nothing', async (_label, checklist, status, key) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await item(testApp, auth, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
@@ -248,14 +249,14 @@ describe('checklist results', () => {
   })
 
   it('lets results be removed even past the size cap', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await item(testApp, auth, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
     const stale = Object.fromEntries(
       Array.from({ length: 300 }, (_, i) => [`old_${i}`, { result: 'flag', answer: 'x'.repeat(2000), at: '', by: 'system' }]),
     )
-    testApp.db.update(leads).set({ checklist: JSON.stringify(stale) }).where(eq(leads.id, id)).run()
+    await testApp.db.update(leads).set({ checklist: JSON.stringify(stale) }).where(eq(leads.id, id))
     expect((await patchChecklist(testApp, auth, id, { licence: { result: 'pass' } })).status).toBe(400)
     const removed = await patchChecklist(testApp, auth, id, { old_0: null })
     expect(removed.status).toBe(200)
@@ -263,30 +264,30 @@ describe('checklist results', () => {
   })
 
   it('400s a checklist that is not an object', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const id = await submit(testApp, { email: 'dana@example.com' })
     expect((await patchChecklist(testApp, auth, id, ['licence'])).status).toBe(400)
   })
 
   it('lets a user record results — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await item(testApp, admin, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     expect((await patchChecklist(testApp, user, id, { licence: { result: 'unknown' } })).status).toBe(200)
   })
 
   it('reads results against the new funnel when a lead moves', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await item(testApp, auth, 'licence')
     const id = await submit(testApp, { email: 'dana@example.com' })
     await patchChecklist(testApp, auth, id, { licence: { result: 'pass' } })
     const res = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Sales' }, { authorization: auth }))
     const other = ((await res.json()) as { funnel: { id: number } }).funnel.id
-    const [firstStage] = testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, other)).orderBy(asc(stages.position)).all()
+    const [firstStage] = await testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, other)).orderBy(asc(stages.position))
     await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: firstStage!.id }, { authorization: auth }))
     const lead = await getLead(testApp, auth, id)
     expect(lead.checklistStatus).toBe('none')
@@ -310,7 +311,7 @@ describe('GET /api/v1/leads checklist filters', () => {
     (await list(testApp, auth, query)).body.leads.map((lead) => lead.name)
 
   it('filters by the overall result and by one item', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await four(testApp, auth)
     expect(await names(testApp, auth, '?checklist=pass')).toEqual(['Ana'])
@@ -325,7 +326,7 @@ describe('GET /api/v1/leads checklist filters', () => {
   })
 
   it('matches a funnel with no items only with checklist=none', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await submit(testApp, { name: 'Ana', email: 'ana@example.com' })
     expect(await names(testApp, auth, '?checklist=pass')).toEqual([])
@@ -337,7 +338,7 @@ describe('GET /api/v1/leads checklist filters', () => {
     ['an unknown item result', '?check.licence=maybe', { error: 'invalid_request' }],
     ['an unknown overall result', '?checklist=done', { error: 'invalid_request' }],
   ])('400s %s', async (_label, query, body) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await item(testApp, auth, 'licence')
     const res = await list(testApp, auth, query)

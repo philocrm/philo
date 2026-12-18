@@ -15,7 +15,7 @@ import {
 
 /*
  * The Postgres schema — ADR-0027. It describes the same tables and columns as
- * ../schema.ts, the SQLite schema services import and type-check against;
+ * ../sqlite/schema.ts, the SQLite schema services type-check against;
  * test/pg-schema.test.ts holds the two in step. Comments about a column's
  * meaning live there. Here a column differs only in its Postgres type:
  * timestamps are `timestamptz`, flags are `boolean`, bytes are `bytea`, and

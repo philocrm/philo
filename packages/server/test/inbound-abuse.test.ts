@@ -11,6 +11,7 @@ import {
   createTestApp,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   type TestApp,
 } from './support/app.ts'
@@ -49,7 +50,7 @@ afterEach(async () => {
   for (const socket of openSockets.splice(0)) socket.destroy()
   await receiver?.close()
   receiver = undefined
-  cleanupTestApps()
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -61,17 +62,13 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 async function setup(
   options: { senderHourly?: number; maxClients?: number; holdDmarc?: boolean } = {},
 ) {
   const sender = recordingSender()
-  const testApp = createTestApp({ createEmailSender: sender.factory })
+  const testApp = await createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
-  const user = await operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, await createPerson(testApp))
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
 
   // Both in-flight messages reach the check that sits after this await, or
@@ -120,8 +117,8 @@ async function replyToFor(testApp: TestApp, user: string, sender: ReturnType<typ
   return replyTo!
 }
 
-function unmatched(testApp: TestApp) {
-  return testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched')).all()
+async function unmatched(testApp: TestApp) {
+  return await testApp.db.select().from(leadMessages).where(eq(leadMessages.status, 'unmatched'))
 }
 
 interface SendInput {
@@ -260,7 +257,7 @@ describe('inbound SMTP abuse limits', () => {
       localAddress: '127.0.0.1',
     })
     expectRefused(rotated, 'a new envelope sender from the same address')
-    expect(unmatched(testApp)).toHaveLength(1)
+    expect(await unmatched(testApp)).toHaveLength(1)
 
     const otherAddress = await send(port, {
       to: inbox,
@@ -270,7 +267,7 @@ describe('inbound SMTP abuse limits', () => {
       localAddress: '127.0.0.2',
     })
     expect(otherAddress.accepted).toBe(true)
-    const rows = unmatched(testApp)
+    const rows = await unmatched(testApp)
     expect(rows).toHaveLength(2)
     expect(rows.map((row) => row.leadId)).toEqual([null, null])
   })
@@ -294,7 +291,7 @@ describe('inbound SMTP abuse limits', () => {
     ])
     const accepted = [first, second].filter((result) => result.accepted)
     expect(accepted).toHaveLength(1)
-    expect(unmatched(testApp)).toHaveLength(1)
+    expect(await unmatched(testApp)).toHaveLength(1)
     const refused = [first, second].find((result) => !result.accepted)
     expect(refused).toBeDefined()
     if (refused !== undefined && !refused.accepted) expectRefused(refused, 'the second in-flight message')
@@ -322,7 +319,7 @@ describe('inbound SMTP abuse limits', () => {
         messageId: '<one-more@example.com>',
       })
       expectRefused(extra, 'the message past the default hourly allowance')
-      expect(unmatched(testApp)).toHaveLength(DEFAULT_SENDER_HOURLY)
+      expect(await unmatched(testApp)).toHaveLength(DEFAULT_SENDER_HOURLY)
     },
     20_000,
   )
@@ -341,9 +338,9 @@ describe('inbound SMTP abuse limits', () => {
       })
       expect(result.accepted, `queued message ${i + 1}`).toBe(true)
     }
-    expect(unmatched(testApp)).toHaveLength(MAX_UNMATCHED_MESSAGES)
+    expect(await unmatched(testApp)).toHaveLength(MAX_UNMATCHED_MESSAGES)
 
-    const before = unmatched(testApp).length
+    const before = (await unmatched(testApp)).length
     const overflow = await send(port, {
       to: inbox,
       from: 'overflow-from@example.com',
@@ -351,7 +348,7 @@ describe('inbound SMTP abuse limits', () => {
       messageId: '<overflow@example.com>',
     })
     expectRefused(overflow, 'mail that would grow the review queue past its cap')
-    expect(unmatched(testApp)).toHaveLength(before)
+    expect(await unmatched(testApp)).toHaveLength(before)
 
     const reply = await send(port, {
       to: replyTo,
@@ -362,14 +359,13 @@ describe('inbound SMTP abuse limits', () => {
       text: 'Tuesday is great.',
     })
     expect(reply.accepted, 'a reply to the lead token').toBe(true)
-    const filed = testApp.db
+    const filed = (await testApp.db
       .select()
       .from(leadMessages)
-      .where(eq(leadMessages.direction, 'in'))
-      .all()
+      .where(eq(leadMessages.direction, 'in')))
       .filter((row) => row.leadId !== null)
     expect(filed.map((row) => row.status)).toEqual(['received'])
-    expect(unmatched(testApp)).toHaveLength(MAX_UNMATCHED_MESSAGES)
+    expect(await unmatched(testApp)).toHaveLength(MAX_UNMATCHED_MESSAGES)
   }, 20_000)
 
   it('does not let one address hold every connection slot', async () => {
@@ -392,7 +388,7 @@ describe('inbound SMTP abuse limits', () => {
       localAddress: '127.0.0.2',
     })
     expect(delivered.accepted, 'another address delivers while the first holds its slot').toBe(true)
-    expect(unmatched(testApp)).toHaveLength(1)
+    expect(await unmatched(testApp)).toHaveLength(1)
     held.close()
   })
 

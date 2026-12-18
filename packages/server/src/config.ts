@@ -6,6 +6,12 @@ export interface Config {
   port: number
   /** Directory holding all persistent state: the SQLite file and generated secrets. */
   dataDir: string
+  /**
+   * `PHILO_DB` and `PHILO_DATABASE_URL` — ADR-0027: the SQLite file in
+   * `dataDir` (the default), or a Postgres database. Files and generated
+   * secrets stay in `dataDir` either way.
+   */
+  database: DatabaseConfig
   /** Externally reachable origin, used to build absolute links. No trailing slash. */
   publicBaseUrl: string
   /**
@@ -649,6 +655,23 @@ export function parseSmtpReceiver(env: NodeJS.ProcessEnv): SmtpReceiverConfig | 
   }
 }
 
+export type DatabaseConfig = { kind: 'sqlite' } | { kind: 'postgres'; url: string }
+
+function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
+  const kind = env['PHILO_DB'] || 'sqlite'
+  const url = env['PHILO_DATABASE_URL'] || undefined
+  if (kind === 'sqlite') {
+    // Set without PHILO_DB, the URL would be silently ignored and the data
+    // written to a SQLite file instead of the database the operator named.
+    if (url !== undefined) throw new ConfigError('PHILO_DATABASE_URL is set, so set PHILO_DB=postgres too (or unset the URL)')
+    return { kind }
+  }
+  if (kind !== 'postgres') throw new ConfigError(`PHILO_DB must be sqlite or postgres, got ${JSON.stringify(kind)}`)
+  if (url === undefined) throw new ConfigError('PHILO_DB=postgres needs PHILO_DATABASE_URL, such as postgres://philo@db.example.com/philo')
+  if (!/^postgres(ql)?:\/\//.test(url)) throw new ConfigError('PHILO_DATABASE_URL must start with postgres:// or postgresql://')
+  return { kind, url }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = parsePort(env['PHILO_PORT'])
   // An empty value counts as unset — `-e PHILO_DATA_DIR=` or an unexpanded
@@ -660,6 +683,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port,
     dataDir: resolve(dataDir),
+    database: parseDatabase(env),
     publicBaseUrl,
     trustProxy: parseTrustProxy(env['PHILO_TRUSTED_PROXY']),
     appUrl: parseOptionalUrl('PHILO_APP_URL', env['PHILO_APP_URL'], publicBaseUrl),

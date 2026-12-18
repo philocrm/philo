@@ -34,7 +34,7 @@ const closers: Array<() => Promise<void>> = []
 
 afterEach(async () => {
   for (const close of closers.splice(0)) await close()
-  cleanupTestApps()
+  await cleanupTestApps()
 })
 
 class CountingChangeFeed extends ChangeFeed {
@@ -138,7 +138,7 @@ interface Harness {
 async function harness(tuning: LiveTuning = HELD): Promise<Harness> {
   const changes = new CountingChangeFeed()
   const live = new CountingLiveFeed()
-  const testApp = createTestApp({ changeFeed: changes, liveFeed: live, liveTuning: tuning })
+  const testApp = await createTestApp({ changeFeed: changes, liveFeed: live, liveTuning: tuning })
   const adminAuthorization = await setupAdmin(testApp)
   const { server, port } = await new Promise<{ server: ServerType; port: number }>((resolve) => {
     const started = serve({ fetch: testApp.app.fetch, port: 0, hostname: '127.0.0.1' }, (info) => {
@@ -157,7 +157,7 @@ async function harness(tuning: LiveTuning = HELD): Promise<Harness> {
 }
 
 async function account(testApp: TestApp, email: string): Promise<{ id: number; authorization: string }> {
-  const id = createPerson(testApp, { email, role: 'user' })
+  const id = await createPerson(testApp, { email, role: 'user' })
   return { id, authorization: await operatorAuth(testApp, id) }
 }
 

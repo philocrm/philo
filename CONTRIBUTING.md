@@ -77,7 +77,8 @@ The container is built from the repo root and keeps all state in one volume:
 
 ## Database changes
 
-The schema is Drizzle, in `packages/server/src/db/schema.ts`. Migrations are plain SQL
+The schema is Drizzle, in `packages/server/src/db/sqlite/schema.ts` (`src/db/schema.ts`,
+which services import, picks it or the Postgres one). Migrations are plain SQL
 in `packages/server/drizzle/`, generated from the schema and committed — the server
 applies them at startup and never generates anything at runtime. After editing
 the schema:
@@ -96,7 +97,16 @@ run
 `test/pg-schema.test.ts` fails until both modules describe the same tables,
 columns, indexes, keys and checks. Lead search on Postgres is a generated
 `tsvector` column (`drizzle-pg/0001_search_triggers_defaults.sql`), so a
-change to what search covers goes in both places too. **Never edit a migration that has already shipped** — an
+change to what search covers goes in both places too.
+
+The suites run on SQLite by default. To run them on Postgres too, as CI
+does, point them at a server whose role can create databases:
+
+    PHILO_DB=postgres PHILO_TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm test -w @philo/server
+
+Each test gets a database of its own, copied from a template migrated once
+per run. SQL that differs between the two goes in `src/db/dialect.ts`
+(ADR-0028). **Never edit a migration that has already shipped** — an
 installed instance has recorded it as applied and will not re-run it; correct
 it with a new migration instead.
 

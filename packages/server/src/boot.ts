@@ -5,7 +5,7 @@ import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, type Config } from './config.ts'
-import { openDatabase, type Db } from './db/index.ts'
+import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
 import { ChangeFeed } from './events/feed.ts'
 import { accessPolicyOf } from './auth/access.ts'
 import { createLeadEmailHook, sweepUnsentEmails, type EmailDeps } from './email/service.ts'
@@ -50,16 +50,16 @@ export interface BootedServer {
  * data dir, the database, the generated secrets, the notification hooks — in
  * one place, so its own entrypoint and apps/standalone boot it identically.
  */
-export function bootServer(config: Config): BootedServer {
+export async function bootServer(config: Config): Promise<BootedServer> {
   // Creates the data dir, migrates, and seeds. Done before the server listens so
   // an unusable data dir or a failed migration fails the boot, not a later write.
-  const db = openDatabase(config.dataDir)
+  const db = await openConfiguredDatabase(config)
   // File bytes beside the database — ADR-0027. One tenant: the operator's.
   const blobs = new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))
   const tenancy = new SingleTenantProvider(db, blobs)
   for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
 
-  // After openDatabase, which is what creates the data dir.
+  // After the database opens, which is what creates the data dir.
   const signingKey = loadOrCreateSigningKey(config.dataDir)
 
   // Links in emails and notifications open the PWA, wherever it is served.
@@ -68,7 +68,7 @@ export function bootServer(config: Config): BootedServer {
   const access = accessPolicyOf(config.externalIdp)
   const emailDeps: EmailDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access }
 
-  // Also after openDatabase, for the data dir.
+  // Also after the database opens, for the data dir.
   const vapid = loadOrCreateVapidKeys(config.dataDir)
   // Queued ahead of any request: the server is not listening yet.
   void resetSubscriptionsForNewKeys(tenancy.resolve(), vapid).catch((error: unknown) => {
@@ -138,7 +138,7 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes
             : `, roles from scopes ${config.externalIdp.roles.userScope} / ${config.externalIdp.roles.adminScope}`),
   )
   console.log(`  data dir:        ${config.dataDir}`)
-  console.log(`  database:        ${db.$client.name}`)
+  console.log(`  database:        ${describeDatabase(config)}`)
   console.log(`  files:           ${join(config.dataDir, BLOB_DIRNAME)}`)
   // The only place a form key is surfaced until there is a forms UI. Printed
   // every boot rather than once, so it survives a lost log — and it is an

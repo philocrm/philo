@@ -20,8 +20,8 @@ beforeEach(() => {
   clearGoogleTokens()
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -99,7 +99,7 @@ interface Harness {
 async function harness(ingestAnswers?: Answer[], tokenAnswers?: Answer[], batchWindowMs = 1): Promise<Harness> {
   const feed = new ChangeFeed()
   const { calls, fetch, ingestCalls } = google(ingestAnswers, tokenAnswers)
-  const testApp = createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
+  const testApp = await createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
   startConversionDelivery(testApp.tenant, feed, { fetch, batchWindowMs, retryDelaysMs: [1, 1] })
   const authorization = await setupAdmin(testApp)
   const api = (path: string, init: RequestInit = {}) =>

@@ -84,16 +84,16 @@ vi.mock('../src/auth/password.ts', async (importOriginal) => {
   }
 })
 
-afterEach(() => {
+afterEach(async () => {
   observed.realVerify = false
   observed.verifies = 0
   observed.hashes = 0
   observed.capture = null
-  cleanupTestApps()
+  await cleanupTestApps()
 })
 
-function tunedApp(trustProxy = false): TestApp {
-  return createTestApp({
+async function tunedApp(trustProxy = false): Promise<TestApp> {
+  return await createTestApp({
     trustProxy,
     authTuning: {
       throttle: {
@@ -191,7 +191,7 @@ async function floodSignIns(testApp: TestApp): Promise<void> {
 
 describe('sign-in throttle windows survive a flood of other emails', () => {
   it('still waits before checking a password from the same address', async () => {
-    const testApp = tunedApp()
+    const testApp = await tunedApp()
     await setupAdmin(testApp)
 
     for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i += 1) {
@@ -228,7 +228,7 @@ describe('sign-in throttle windows survive a flood of other emails', () => {
   }, 120_000)
 
   it('still waits before checking one email when each guess comes from a new address', async () => {
-    const testApp = tunedApp(true)
+    const testApp = await tunedApp(true)
     await setupAdmin(testApp)
 
     await withServer(testApp, async (baseUrl) => {
@@ -265,7 +265,7 @@ describe('sign-in throttle windows survive a flood of other emails', () => {
   }, 120_000)
 
   it('still waits before hashing a new password on setup or an invite link', async () => {
-    const testApp = tunedApp()
+    const testApp = await tunedApp()
 
     for (let i = 0; i < LOGIN_FREE_ATTEMPTS; i += 1) {
       const { ms, response } = await withDelay(async () =>
@@ -359,7 +359,7 @@ describe('sign-in throttle windows survive a flood of other emails', () => {
   }, 120_000)
 
   it('still waits before checking the current password on the account', async () => {
-    const testApp = tunedApp()
+    const testApp = await tunedApp()
     const auth = await setupAdmin(testApp)
     const body = { currentPassword: FULL_PASSWORD, newPassword: 'another-long-password' }
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface Lead {
@@ -29,7 +29,7 @@ async function list(testApp: TestApp, authorization: string, query = ''): Promis
 
 describe('lead attribution (ADR-0018)', () => {
   it('captures the first touch at intake and keeps the keys in fields as sent', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await submitForm(
       testApp,
@@ -58,7 +58,7 @@ describe('lead attribution (ADR-0018)', () => {
   })
 
   it('gives a lead with no tags, or one entered through the API, an empty record that no update changes', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await submitForm(testApp, 'email=plain%40example.com')
     const created = await testApp.app.request('/api/v1/leads', {
@@ -79,7 +79,7 @@ describe('lead attribution (ADR-0018)', () => {
   })
 
   it('filters by source, medium and campaign, ignoring case', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await submitForm(testApp, 'email=a%40example.com&utm_source=Facebook&utm_medium=cpc&utm_campaign=Spring')
     await submitForm(testApp, 'email=b%40example.com&utm_source=facebook&utm_medium=email&utm_campaign=spring')

@@ -5,8 +5,8 @@ import { MAX_ATTACHMENT_BYTES } from '../src/leads/attachments.ts'
 import { MAX_DETAIL_KEY_LENGTH, MAX_DETAILS_BYTES } from '../src/leads/service.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, setupAdmin, type TestApp } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface AttachmentResponse {
@@ -33,12 +33,12 @@ async function submit(testApp: TestApp, payload: Record<string, unknown>): Promi
     body: JSON.stringify(payload),
   })
   if (res.status !== 201) throw new Error(`intake failed: ${res.status} ${await res.text()}`)
-  const [newest] = testApp.db.select({ id: leads.id }).from(leads).all().toReversed()
+  const [newest] = (await testApp.db.select({ id: leads.id }).from(leads)).toReversed()
   return newest!.id
 }
 
 async function setup() {
-  const testApp = createTestApp()
+  const testApp = await createTestApp()
   const authorization = await setupAdmin(testApp)
   const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
   return { testApp, authorization, id }
@@ -104,7 +104,7 @@ describe('PATCH /api/v1/leads/:id details', () => {
     const { testApp, authorization, id } = await setup()
     const res = await patch(testApp, authorization, id, JSON.parse('{"details":{"__proto__":{"polluted":true}}}'))
     expect(res.status).toBe(200)
-    const row = testApp.db.select({ details: leads.details }).from(leads).all()[0]!
+    const row = (await testApp.db.select({ details: leads.details }).from(leads))[0]!
     expect(row.details).toBe('{"__proto__":{"polluted":true}}')
   })
 
@@ -132,7 +132,7 @@ describe('PATCH /api/v1/leads/:id details', () => {
     expect((await patch(testApp, authorization, id, { details: { a: half } })).status).toBe(200)
     const res = await patch(testApp, authorization, id, { details: { b: half } })
     expect(res.status).toBe(400)
-    const row = testApp.db.select({ details: leads.details }).from(leads).all()[0]!
+    const row = (await testApp.db.select({ details: leads.details }).from(leads))[0]!
     expect(Object.keys(JSON.parse(row.details) as object)).toEqual(['a'])
   })
 
@@ -144,7 +144,7 @@ describe('PATCH /api/v1/leads/:id details', () => {
   })
 
   it('is never written by intake', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { email: 'a@example.com', details: { sneaky: 'yes' } })
     const res = await testApp.app.request(`/api/v1/leads/${id}`, { headers: { authorization } })
@@ -212,7 +212,7 @@ describe('lead attachments', () => {
     const { testApp, authorization, id } = await setup()
     const res = await upload(testApp, authorization, id, new Uint8Array(MAX_ATTACHMENT_BYTES + 1), 'big.bin')
     expect(res.status).toBe(413)
-    expect(testApp.db.select().from(leadAttachmentBlobs).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(leadAttachmentBlobs)).toHaveLength(0)
   })
 
   it.each([
@@ -253,7 +253,7 @@ describe('lead attachments', () => {
       type: 'attachment_removed',
       payload: { attachmentId, filename: 'a.txt', size: 2 },
     })
-    expect(testApp.db.select().from(leadAttachmentBlobs).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(leadAttachmentBlobs)).toHaveLength(0)
 
     expect((await testApp.app.request(path, { method: 'DELETE', headers: { authorization } })).status).toBe(404)
     expect((await testApp.app.request(path, { headers: { authorization } })).status).toBe(404)

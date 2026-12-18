@@ -67,7 +67,12 @@ one domain per PR. Every converted service follows these rules.
   `db.transaction`. On SQLite it holds a per-database lock around
   `BEGIN IMMEDIATE … COMMIT` on the one connection, rolls back on a throw, and
   runs a nested call inside the outer transaction; on Postgres it is the
-  driver's own transaction. Inside the callback, queries go through `tx`.
+  driver's own transaction, which first takes one transaction-scoped advisory
+  lock, so transactions run one at a time across processes as they do on
+  SQLite and a read made to decide a write cannot go stale. Inside the
+  callback, queries go through `tx` — on Postgres, `ctx.db` is another
+  connection, and one that waits on a row the transaction locked waits
+  forever.
 - Helpers that only build queries or read inside a transaction take `tx`
   (typed `Executor`, which both a database and a transaction satisfy), not
   the context.
@@ -85,8 +90,8 @@ one domain per PR. Every converted service follows these rules.
 
 ### Schema types
 
-- Services keep importing the table objects from `src/db/schema.ts`, the
-  SQLite schema, and type-check against it. The Postgres schema module
+- Services keep importing the table objects from `src/db/schema.ts`, typed
+  as the SQLite schema (`src/db/sqlite/schema.ts`), and type-check against it. The Postgres schema module
   (Phase 1) describes the same tables and columns, checked by a test, and the
   Postgres backend hands services a database whose tables are the Postgres
   ones. The type of that boundary is asserted once, in the backend, not in

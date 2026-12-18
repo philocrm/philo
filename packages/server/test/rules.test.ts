@@ -18,8 +18,8 @@ import {
 // ADR-0014's last slice: stage-timer rules — created disabled, enabled against
 // a preview's count, and run by a sweep that re-checks every move.
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const HOUR = 3_600_000
@@ -40,7 +40,7 @@ interface Preview {
   leads: { id: number; name: string | null; stageEnteredAt: string; lastContactAt: string | null }[]
 }
 
-function request(method: string, body: unknown, authorization: string): RequestInit {
+async function request(method: string, body: unknown, authorization: string): Promise<RequestInit> {
   return {
     method,
     headers: { 'content-type': 'application/json', authorization },
@@ -49,19 +49,20 @@ function request(method: string, body: unknown, authorization: string): RequestI
 }
 
 /** The default funnel and its stages, in board order. */
-function funnel(testApp: TestApp): { id: number; stageIds: number[] } {
-  const rows = testApp.db.select({ id: stages.id, funnelId: stages.pipelineId }).from(stages).orderBy(asc(stages.pipelineId), asc(stages.position)).all()
+async function funnel(testApp: TestApp): Promise<{ id: number; stageIds: number[] }> {
+  const rows = await testApp.db.select({ id: stages.id, funnelId: stages.pipelineId }).from(stages).orderBy(asc(stages.pipelineId), asc(stages.position))
   const id = rows[0]!.funnelId
   return { id, stageIds: rows.filter((r) => r.funnelId === id).map((r) => r.id) }
 }
 
-async function createRule(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId = funnel(testApp).id) {
-  const res = await testApp.app.request(`/api/v1/funnels/${funnelId}/rules`, jsonPost(body, { authorization: auth }))
+async function createRule(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId?: number) {
+  const id = funnelId ?? (await funnel(testApp)).id
+  const res = await testApp.app.request(`/api/v1/funnels/${id}/rules`, jsonPost(body, { authorization: auth }))
   return { status: res.status, body: (await res.json()) as { rule: Rule; error?: string } }
 }
 
 async function rule(testApp: TestApp, auth: string, body: Record<string, unknown> = {}): Promise<Rule> {
-  const [a, b] = funnel(testApp).stageIds
+  const [a, b] = (await funnel(testApp)).stageIds
   const created = await createRule(testApp, auth, { fromStageId: a, toStageId: b, condition: 'time_in_stage', hours: 24, ...body })
   if (created.status !== 201) throw new Error(`create failed: ${created.status} ${JSON.stringify(created.body)}`)
   return created.body.rule
@@ -78,30 +79,29 @@ async function enable(testApp: TestApp, auth: string, r: Rule, body: Record<stri
 }
 
 async function patch(testApp: TestApp, auth: string, r: Rule, body: Record<string, unknown>) {
-  const res = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, request('PATCH', body, auth))
+  const res = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, await request('PATCH', body, auth))
   return { status: res.status, body: (await res.json()) as { rule: Rule; error?: string; count?: number } }
 }
 
 async function submit(testApp: TestApp, name: string): Promise<number> {
   const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, jsonPost({ name, email: `${name.toLowerCase()}@example.com` }))
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  return testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id)).all().at(-1)!.id
+  return (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).at(-1)!.id
 }
 
 /** Back-dates a lead: in its stage `hoursIn` hours, last contacted `contactHoursAgo` hours ago (null: never). */
-function age(testApp: TestApp, id: number, now: number, hoursIn: number, contactHoursAgo: number | null = null): void {
-  testApp.db
+async function age(testApp: TestApp, id: number, now: number, hoursIn: number, contactHoursAgo: number | null = null): Promise<void> {
+  await testApp.db
     .update(leads)
     .set({
       stageEnteredAt: new Date(now - hoursIn * HOUR),
       lastContactAt: contactHoursAgo === null ? null : new Date(now - contactHoursAgo * HOUR),
     })
     .where(eq(leads.id, id))
-    .run()
 }
 
-function stageOf(testApp: TestApp, id: number): number {
-  return testApp.db.select({ stageId: leads.currentStageId }).from(leads).where(eq(leads.id, id)).all()[0]!.stageId
+async function stageOf(testApp: TestApp, id: number): Promise<number> {
+  return (await testApp.db.select({ stageId: leads.currentStageId }).from(leads).where(eq(leads.id, id)))[0]!.stageId
 }
 
 function recorder() {
@@ -116,7 +116,7 @@ function recorder() {
 
 describe('rule configuration', () => {
   it('creates rules disabled and lists them', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const r = await rule(testApp, auth)
     expect(r).toMatchObject({ condition: 'time_in_stage', hours: 24, enabled: false })
@@ -126,9 +126,9 @@ describe('rule configuration', () => {
   })
 
   it('refuses enabled on create — ADR-0014', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
-    const [a, b] = funnel(testApp).stageIds
+    const [a, b] = (await funnel(testApp)).stageIds
     const created = await createRule(testApp, auth, { fromStageId: a, toStageId: b, condition: 'no_contact', hours: 1, enabled: true })
     expect(created.status).toBe(400)
     expect(created.body.error).toBe('invalid_enabled')
@@ -142,9 +142,9 @@ describe('rule configuration', () => {
     ['the same stage twice', { toStageId: 'same' }, 'invalid_stage'],
     ['a stage that does not exist', { toStageId: 999_999 }, 'invalid_stage'],
   ])('refuses %s', async (_label, override, error) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
-    const [a, b] = funnel(testApp).stageIds
+    const [a, b] = (await funnel(testApp)).stageIds
     const body: Record<string, unknown> = { fromStageId: a, toStageId: b, condition: 'time_in_stage', hours: 24, ...override }
     if (body['toStageId'] === 'same') body['toStageId'] = a
     const created = await createRule(testApp, auth, body)
@@ -153,31 +153,31 @@ describe('rule configuration', () => {
   })
 
   it('refuses a stage from another funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const made = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Other' }, { authorization: auth }))
     expect(made.status).toBe(201)
-    const other = testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, ((await made.json()) as { funnel: { id: number } }).funnel.id)).all()
-    const [a] = funnel(testApp).stageIds
+    const other = await testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, ((await made.json()) as { funnel: { id: number } }).funnel.id))
+    const [a] = (await funnel(testApp)).stageIds
     const created = await createRule(testApp, auth, { fromStageId: a, toStageId: other[0]!.id, condition: 'time_in_stage', hours: 1 })
     expect(created.body.error).toBe('invalid_stage')
   })
 
   it(`holds at most ${MAX_RULES} rules in a funnel`, async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     for (let i = 1; i <= MAX_RULES; i++) await rule(testApp, auth, { hours: i })
-    const [a, b] = funnel(testApp).stageIds
+    const [a, b] = (await funnel(testApp)).stageIds
     const over = await createRule(testApp, auth, { fromStageId: a, toStageId: b, condition: 'time_in_stage', hours: 99 })
     expect(over.status).toBe(409)
     expect(over.body.error).toBe('too_many_rules')
   })
 
   it('lets a user read rules but not change them — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const r = await rule(testApp, admin)
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     const listed = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
     expect((await createRule(testApp, user, { condition: 'time_in_stage' })).status).toBe(403)
@@ -187,21 +187,21 @@ describe('rule configuration', () => {
   })
 
   it('deletes a rule', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const r = await rule(testApp, auth)
-    const res = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, request('DELETE', undefined, auth))
+    const res = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, await request('DELETE', undefined, auth))
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toEqual({ rules: [] })
-    const again = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, request('DELETE', undefined, auth))
+    const again = await testApp.app.request(`/api/v1/funnels/${r.funnelId}/rules/${r.id}`, await request('DELETE', undefined, auth))
     expect(again.status).toBe(404)
   })
 
   it('keeps a stage a rule names from being deleted, and names the rule', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const r = await rule(testApp, auth)
-    const res = await testApp.app.request(`/api/v1/stages/${r.toStageId}`, request('DELETE', undefined, auth))
+    const res = await testApp.app.request(`/api/v1/stages/${r.toStageId}`, await request('DELETE', undefined, auth))
     expect(res.status).toBe(409)
     await expect(res.json()).resolves.toEqual({ error: 'stage_in_use', rules: [r.id] })
   })
@@ -209,13 +209,13 @@ describe('rule configuration', () => {
 
 describe('preview and enable', () => {
   it('previews who would move, then enables against that count', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const old = await submit(testApp, 'Old')
     const fresh = await submit(testApp, 'Fresh')
-    age(testApp, old, now, 30)
-    age(testApp, fresh, now, 2)
+    await age(testApp, old, now, 30)
+    await age(testApp, fresh, now, 2)
     const r = await rule(testApp, auth)
 
     const shown = await preview(testApp, auth, r)
@@ -236,23 +236,23 @@ describe('preview and enable', () => {
   })
 
   it('refuses to enable when more leads would move than were shown', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const r = await rule(testApp, auth)
     const shown = await preview(testApp, auth, r)
     expect(shown.body.total).toBe(0)
-    age(testApp, await submit(testApp, 'Late'), now, 48)
+    await age(testApp, await submit(testApp, 'Late'), now, 48)
     const refused = await enable(testApp, auth, r, { expectedCount: shown.body.total })
     expect(refused.status).toBe(409)
     expect(refused.body).toEqual({ error: 'preview_changed', count: 1 })
   })
 
   it('takes a count to change what a live rule tests, and none to turn it off', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
-    age(testApp, await submit(testApp, 'Waiting'), now, 10)
+    await age(testApp, await submit(testApp, 'Waiting'), now, 10)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 0 })
 
@@ -272,24 +272,24 @@ describe('preview and enable', () => {
 
 describe('the sweep', () => {
   it('moves leads past time in stage, as the rule, and publishes it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const old = await submit(testApp, 'Old')
     const fresh = await submit(testApp, 'Fresh')
-    age(testApp, old, now, 30)
-    age(testApp, fresh, now, 2)
+    await age(testApp, old, now, 30)
+    await age(testApp, fresh, now, 2)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 1 })
 
     const { calls, changes } = recorder()
     const result = await sweepRules(testApp.tenant, changes, new Date(now))
     expect(result.moved).toEqual([{ leadId: old, ruleId: r.id }])
-    expect(stageOf(testApp, old)).toBe(r.toStageId)
-    expect(stageOf(testApp, fresh)).toBe(r.fromStageId)
+    expect(await stageOf(testApp, old)).toBe(r.toStageId)
+    expect(await stageOf(testApp, fresh)).toBe(r.fromStageId)
     expect(calls).toEqual([{ type: 'lead.stage_changed', leadId: old, actor: `rule:${r.id}`, from: expect.objectContaining({ id: r.fromStageId }) }])
 
-    const [event] = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, old)).all().filter((e) => e.type === 'stage_changed')
+    const [event] = (await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, old))).filter((e) => e.type === 'stage_changed')
     expect(event!.actor).toBe(`rule:${r.id}`)
     expect(JSON.parse(String(event!.payload))).toMatchObject({ rule: r.id })
 
@@ -298,31 +298,31 @@ describe('the sweep', () => {
   })
 
   it('leaves disabled rules and spam alone', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const lead = await submit(testApp, 'Quiet')
-    age(testApp, lead, now, 100)
+    await age(testApp, lead, now, 100)
     const r = await rule(testApp, auth)
     expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([])
     await enable(testApp, auth, r, { expectedCount: 1 })
-    testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, lead)).run()
+    await testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, lead))
     expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([])
-    expect(stageOf(testApp, lead)).toBe(r.fromStageId)
+    expect(await stageOf(testApp, lead)).toBe(r.fromStageId)
   })
 
   it('measures no contact from the later of the last contact and the stage entry', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const brandNew = await submit(testApp, 'New') // never contacted, 1h in stage
     const stale = await submit(testApp, 'Stale') // never contacted, 60h in stage
     const recent = await submit(testApp, 'Recent') // 60h in stage, contacted 10h ago
     const lapsed = await submit(testApp, 'Lapsed') // 60h in stage, contacted 50h ago
-    age(testApp, brandNew, now, 1)
-    age(testApp, stale, now, 60)
-    age(testApp, recent, now, 60, 10)
-    age(testApp, lapsed, now, 60, 50)
+    await age(testApp, brandNew, now, 1)
+    await age(testApp, stale, now, 60)
+    await age(testApp, recent, now, 60, 10)
+    await age(testApp, lapsed, now, 60, 50)
     const r = await rule(testApp, auth, { condition: 'no_contact', hours: 48 })
     const shown = await preview(testApp, auth, r)
     expect(shown.body.leads.map((l) => l.name).toSorted()).toEqual(['Lapsed', 'Stale'])
@@ -332,51 +332,51 @@ describe('the sweep', () => {
   })
 
   it('lets the rule whose deadline passed first move the lead, the lower id breaking a tie', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
-    const [a, b, c] = funnel(testApp).stageIds
+    const [a, b, c] = (await funnel(testApp)).stageIds
     const lead = await submit(testApp, 'Both')
-    age(testApp, lead, now, 50)
+    await age(testApp, lead, now, 50)
     const slow = await rule(testApp, auth, { fromStageId: a, toStageId: b, hours: 40 })
     const quick = await rule(testApp, auth, { fromStageId: a, toStageId: c, hours: 10 })
     await enable(testApp, auth, slow, { expectedCount: 1 })
     await enable(testApp, auth, quick, { expectedCount: 1 })
     expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([{ leadId: lead, ruleId: quick.id }])
-    expect(stageOf(testApp, lead)).toBe(c)
+    expect(await stageOf(testApp, lead)).toBe(c)
 
     const tied = await submit(testApp, 'Tied')
-    age(testApp, tied, now, 50)
+    await age(testApp, tied, now, 50)
     const twin = await rule(testApp, auth, { fromStageId: a, toStageId: b, hours: 10 })
     await enable(testApp, auth, twin, { expectedCount: 1 })
     expect((await sweepRules(testApp.tenant, undefined, new Date(now))).moved).toEqual([{ leadId: tied, ruleId: quick.id }])
   })
 
   it('skips a lead a person contacted in the meantime', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const lead = await submit(testApp, 'Called')
-    age(testApp, lead, now, 60)
+    await age(testApp, lead, now, 60)
     const r = await rule(testApp, auth, { condition: 'no_contact', hours: 48 })
     await enable(testApp, auth, r, { expectedCount: 1 })
     const note = await testApp.app.request(`/api/v1/leads/${lead}/notes`, jsonPost({ note: 'Rang them', contact: 'call' }, { authorization: auth }))
     expect(note.status).toBeLessThan(300)
     expect((await sweepRules(testApp.tenant, undefined, new Date())).moved).toEqual([])
-    expect(stageOf(testApp, lead)).toBe(r.fromStageId)
+    expect(await stageOf(testApp, lead)).toBe(r.fromStageId)
   })
 })
 
 describe('the sweep re-checks each move', () => {
   /** Two due leads, oldest first; `between` runs after the first move is published. */
   async function twoDue(between: (testApp: TestApp, rule: Rule, second: number) => void) {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const first = await submit(testApp, 'First')
     const second = await submit(testApp, 'Second')
-    age(testApp, first, now, 50)
-    age(testApp, second, now, 30)
+    await age(testApp, first, now, 50)
+    await age(testApp, second, now, 30)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 2 })
     const changes: Pick<ChangeFeed, 'publishLead'> = {
@@ -389,37 +389,37 @@ describe('the sweep re-checks each move', () => {
   }
 
   it('skips the rest once the rule is turned off', async () => {
-    const { testApp, r, first, second, result } = await twoDue((t, live) => {
-      t.db.update(stageRules).set({ enabled: false }).where(eq(stageRules.id, live.id)).run()
+    const { testApp, r, first, second, result } = await twoDue(async (t, live) => {
+      await t.db.update(stageRules).set({ enabled: false }).where(eq(stageRules.id, live.id))
     })
     expect(result.moved).toEqual([{ leadId: first, ruleId: r.id }])
-    expect(stageOf(testApp, second)).toBe(r.fromStageId)
+    expect(await stageOf(testApp, second)).toBe(r.fromStageId)
   })
 
   it('tests the rule as it now stands, not as it was selected', async () => {
-    const { result, first, r } = await twoDue((t, live) => {
-      t.db.update(stageRules).set({ hours: 40 }).where(eq(stageRules.id, live.id)).run()
+    const { result, first, r } = await twoDue(async (t, live) => {
+      await t.db.update(stageRules).set({ hours: 40 }).where(eq(stageRules.id, live.id))
     })
     expect(result.moved).toEqual([{ leadId: first, ruleId: r.id }])
   })
 
   it('leaves a lead a person moved in the meantime', async () => {
-    const { testApp, result, first, second, r } = await twoDue((t, _rule, lead) => {
-      const other = funnel(t).stageIds[2]!
-      t.db.update(leads).set({ currentStageId: other }).where(eq(leads.id, lead)).run()
+    const { testApp, result, first, second, r } = await twoDue(async (t, _rule, lead) => {
+      const other = (await funnel(t)).stageIds[2]!
+      await t.db.update(leads).set({ currentStageId: other }).where(eq(leads.id, lead))
     })
     expect(result.moved).toEqual([{ leadId: first, ruleId: r.id }])
-    expect(stageOf(testApp, second)).toBe(funnel(testApp).stageIds[2])
+    expect(await stageOf(testApp, second)).toBe((await funnel(testApp)).stageIds[2])
   })
 
   it('moves at most the sweep limit, longest overdue first', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const newer = await submit(testApp, 'Newer')
     const older = await submit(testApp, 'Older')
-    age(testApp, newer, now, 30)
-    age(testApp, older, now, 90)
+    await age(testApp, newer, now, 30)
+    await age(testApp, older, now, 90)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 2 })
     expect((await sweepRules(testApp.tenant, undefined, new Date(now), 1)).moved).toEqual([{ leadId: older, ruleId: r.id }])
@@ -427,24 +427,24 @@ describe('the sweep re-checks each move', () => {
   })
 
   it('runs at start through the runner, and stops', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const lead = await submit(testApp, 'Waiting')
-    age(testApp, lead, Date.now(), 30)
+    await age(testApp, lead, Date.now(), 30)
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 1 })
     const { calls, changes } = recorder()
     const stop = startRuleRunner(testApp.tenant, changes, 60_000)
     await new Promise((resolve) => setTimeout(resolve, 20))
     stop()
-    expect(stageOf(testApp, lead)).toBe(r.toStageId)
+    expect(await stageOf(testApp, lead)).toBe(r.toStageId)
     expect(calls).toHaveLength(1)
   })
 })
 
 describe('rule scoping and input', () => {
   it('does not reach a rule through another funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const r = await rule(testApp, auth)
     const made = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Other' }, { authorization: auth }))
@@ -453,12 +453,12 @@ describe('rule scoping and input', () => {
     expect((await preview(testApp, auth, elsewhere)).status).toBe(404)
     expect((await enable(testApp, auth, elsewhere, { expectedCount: 0 })).status).toBe(404)
     expect((await patch(testApp, auth, elsewhere, { enabled: false })).status).toBe(404)
-    const deleted = await testApp.app.request(`/api/v1/funnels/${otherId}/rules/${r.id}`, request('DELETE', undefined, auth))
+    const deleted = await testApp.app.request(`/api/v1/funnels/${otherId}/rules/${r.id}`, await request('DELETE', undefined, auth))
     expect(deleted.status).toBe(404)
   })
 
   it('refuses an explicit null rather than keeping the stored value', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const r = await rule(testApp, auth)
     expect((await patch(testApp, auth, r, { hours: null })).body.error).toBe('invalid_hours')
@@ -468,15 +468,15 @@ describe('rule scoping and input', () => {
 
 describe('spam promotion', () => {
   it('restarts the time-in-stage clock — ADR-0014', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
     const lead = await submit(testApp, 'Held')
-    age(testApp, lead, now, 100)
-    testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, lead)).run()
+    await age(testApp, lead, now, 100)
+    await testApp.db.update(leads).set({ isSpam: true }).where(eq(leads.id, lead))
     const res = await testApp.app.request(`/api/v1/leads/${lead}/not-spam`, jsonPost({}, { authorization: auth }))
     expect(res.status).toBe(200)
-    const [row] = testApp.db.select({ at: leads.stageEnteredAt }).from(leads).where(eq(leads.id, lead)).all()
+    const [row] = await testApp.db.select({ at: leads.stageEnteredAt }).from(leads).where(eq(leads.id, lead))
     expect(row!.at.getTime()).toBeGreaterThan(now - 60_000)
   })
 })

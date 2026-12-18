@@ -26,8 +26,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -72,11 +72,10 @@ async function preview(
   return body.preview
 }
 
-function storedTemplate(testApp: TestApp, trigger: string): TemplateResponse | undefined {
-  return testApp.db
+async function storedTemplate(testApp: TestApp, trigger: string): Promise<TemplateResponse | undefined> {
+  return (await testApp.db
     .select()
-    .from(emailTemplates)
-    .all()
+    .from(emailTemplates))
     .map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }))
     .find((row) => row.trigger === trigger)
 }
@@ -93,13 +92,13 @@ async function submitLead(testApp: TestApp, payload: Record<string, unknown>): P
 
 describe('GET /api/v1/settings/email/templates', () => {
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(TEMPLATES_PATH)
     expect(res.status).toBe(401)
   })
 
   it('answers with the seeded pair, in seed order', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const templates = await listTemplates(testApp, authorization)
@@ -116,7 +115,7 @@ describe('GET /api/v1/settings/email/templates', () => {
 
 describe('GET /api/v1/settings/email/templates/:trigger', () => {
   it('answers one template', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/settings/email/templates/new_lead_ack', { headers: { authorization } })
     expect(res.status).toBe(200)
@@ -126,7 +125,7 @@ describe('GET /api/v1/settings/email/templates/:trigger', () => {
   })
 
   it('404s a trigger that does not exist', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/settings/email/templates/nope', { headers: { authorization } })
     expect(res.status).toBe(404)
@@ -135,7 +134,7 @@ describe('GET /api/v1/settings/email/templates/:trigger', () => {
 
 describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
   it('stores an edited subject and body', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -146,22 +145,22 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { template: TemplateResponse }
     expect(body.template.subject).toBe('Hello {{lead.name}}')
-    expect(storedTemplate(testApp, 'new_lead_ack')?.body).toBe('<p>Hi {{lead.name}}</p>')
+    expect((await storedTemplate(testApp, 'new_lead_ack'))?.body).toBe('<p>Hi {{lead.name}}</p>')
   })
 
   it('keeps what the patch leaves out', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     await testApp.app.request(NOTIFY_PATH, authed('PATCH', { enabled: false }, authorization))
 
-    const stored = storedTemplate(testApp, 'new_lead_notify')
+    const stored = await storedTemplate(testApp, 'new_lead_notify')
     expect(stored?.enabled).toBe(false)
     expect(stored?.subject).toBe(DEFAULT_EMAIL_TEMPLATES[0].subject)
   })
 
   it('refuses a subject that is not valid Handlebars, and stores nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -175,13 +174,13 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
     // The sentence, not just the code — it is what says where the mistake is.
     expect(body.detail).toBeTypeOf('string')
     expect(body.detail?.length).toBeGreaterThan(0)
-    expect(storedTemplate(testApp, 'new_lead_notify')?.subject).toBe(
+    expect((await storedTemplate(testApp, 'new_lead_notify'))?.subject).toBe(
       DEFAULT_EMAIL_TEMPLATES[0].subject,
     )
   })
 
   it('refuses a body that is not valid Handlebars, and stores nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -191,11 +190,11 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
 
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: string }).error).toBe('invalid_body_template')
-    expect(storedTemplate(testApp, 'new_lead_ack')?.body).toBe(DEFAULT_EMAIL_TEMPLATES[1].body)
+    expect((await storedTemplate(testApp, 'new_lead_ack'))?.body).toBe(DEFAULT_EMAIL_TEMPLATES[1].body)
   })
 
   it('refuses an empty subject or body', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const blankSubject = await testApp.app.request(
@@ -210,7 +209,7 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
   })
 
   it('refuses source past the length caps', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const longSubject = await testApp.app.request(
@@ -227,20 +226,20 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
   })
 
   it('still switches off a template whose stored source no longer renders', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     // Only reachable by writing around the API — but an operator staring at a
     // template that cannot send needs the off switch to work regardless.
-    testApp.db.update(emailTemplates).set({ subject: '{{#if}}' }).run()
+    await testApp.db.update(emailTemplates).set({ subject: '{{#if}}' })
 
     const res = await testApp.app.request(NOTIFY_PATH, authed('PATCH', { enabled: false }, authorization))
 
     expect(res.status).toBe(200)
-    expect(storedTemplate(testApp, 'new_lead_notify')?.enabled).toBe(false)
+    expect((await storedTemplate(testApp, 'new_lead_notify'))?.enabled).toBe(false)
   })
 
   it('404s a trigger that is not one of the pair', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -252,16 +251,16 @@ describe('PATCH /api/v1/settings/email/templates/:trigger', () => {
   })
 
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(NOTIFY_PATH, authed('PATCH', { enabled: false }, ''))
     expect(res.status).toBe(401)
-    expect(storedTemplate(testApp, 'new_lead_notify')?.enabled).toBe(true)
+    expect((await storedTemplate(testApp, 'new_lead_notify'))?.enabled).toBe(true)
   })
 })
 
 describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   it('renders the stored template against the sample lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const rendered = await preview(testApp, authorization, {})
@@ -273,7 +272,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   })
 
   it('renders the draft in the boxes without saving it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const rendered = await preview(testApp, authorization, {
@@ -283,13 +282,13 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
 
     expect(rendered.subject).toBe(`Draft: ${SAMPLE_LEAD.name}`)
     expect(rendered.body).toBe('<p>Hazmat, Tanker</p>')
-    expect(storedTemplate(testApp, 'new_lead_notify')?.subject).toBe(
+    expect((await storedTemplate(testApp, 'new_lead_notify'))?.subject).toBe(
       DEFAULT_EMAIL_TEMPLATES[0].subject,
     )
   })
 
   it('renders against a real lead when one is named', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com', endorsements: 'Doubles' })
     const leadId = (await listLeadIds(testApp, authorization))[0]
@@ -305,7 +304,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   })
 
   it('escapes what a stranger typed into the form', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await submitLead(testApp, { name: '<script>alert(1)</script>', email: 'dana@example.com' })
     const leadId = (await listLeadIds(testApp, authorization))[0]
@@ -317,7 +316,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   })
 
   it('refuses a lead that does not exist', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -330,7 +329,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   })
 
   it('reports what Handlebars said about a broken draft', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -345,7 +344,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/preview', () => {
   })
 
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(`${NOTIFY_PATH}/preview`, authed('POST', {}, ''))
     expect(res.status).toBe(401)
   })
@@ -357,8 +356,8 @@ async function listLeadIds(testApp: TestApp, authorization: string): Promise<num
   return body.leads.map((lead) => lead.id)
 }
 
-function withSender(sent: OutgoingEmail[], fail?: string) {
-  return createTestApp({
+async function withSender(sent: OutgoingEmail[], fail?: string) {
+  return await createTestApp({
     createEmailSender: () => async (email) => {
       if (fail !== undefined) throw new Error(fail)
       sent.push(email)
@@ -370,7 +369,7 @@ function withSender(sent: OutgoingEmail[], fail?: string) {
 describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
   it('sends the rendered draft to whoever is signed in', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -385,12 +384,12 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
     expect(sent[0]?.subject).toBe(`Draft: ${SAMPLE_LEAD.name}`)
     expect(sent[0]?.html).toBe('<p>Draft body</p>')
     // A test-send is a rehearsal, never a save.
-    expect(storedTemplate(testApp, 'new_lead_ack')?.body).toBe(DEFAULT_EMAIL_TEMPLATES[1].body)
+    expect((await storedTemplate(testApp, 'new_lead_ack'))?.body).toBe(DEFAULT_EMAIL_TEMPLATES[1].body)
   })
 
   it('carries the acknowledgment’s reply-to, as the real send does', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp, { replyTo: 'hello@example.com' })
 
@@ -404,7 +403,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
 
   it('falls back to the from address when no reply-to is set', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp, { replyTo: '' })
 
@@ -415,7 +414,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
 
   it('says so when SMTP has not been set up', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(`${ACK_PATH}/test`, authed('POST', {}, authorization))
@@ -426,7 +425,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
   })
 
   it('passes the SMTP server’s complaint back to the operator', async () => {
-    const testApp = withSender([], '535 authentication failed')
+    const testApp = await withSender([], '535 authentication failed')
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -438,7 +437,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
 
   it('refuses to send a draft that does not render', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -452,7 +451,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
   })
 
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(`${ACK_PATH}/test`, authed('POST', {}, ''))
     expect(res.status).toBe(401)
   })

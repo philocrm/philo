@@ -16,8 +16,8 @@ import {
 // ADR-0014's second slice: typed fields a funnel defines, their values, and
 // intake mapping.
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 interface Field {
@@ -49,12 +49,13 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-function defaultFunnelId(testApp: TestApp): number {
-  return testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1).all()[0]!.id
+async function defaultFunnelId(testApp: TestApp): Promise<number> {
+  return (await testApp.db.select({ id: stages.pipelineId }).from(stages).orderBy(asc(stages.id)).limit(1))[0]!.id
 }
 
-async function createField(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId = defaultFunnelId(testApp)) {
-  const res = await testApp.app.request(`/api/v1/funnels/${funnelId}/fields`, jsonPost(body, { authorization: auth }))
+async function createField(testApp: TestApp, auth: string, body: Record<string, unknown>, funnelId?: number) {
+  const id = funnelId ?? (await defaultFunnelId(testApp))
+  const res = await testApp.app.request(`/api/v1/funnels/${id}/fields`, jsonPost(body, { authorization: auth }))
   return { status: res.status, body: (await res.json()) as { field: Field; error?: string } }
 }
 
@@ -89,7 +90,7 @@ async function standardFields(testApp: TestApp, auth: string) {
 async function submit(testApp: TestApp, payload: Record<string, unknown>): Promise<number> {
   const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, jsonPost(payload))
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  return testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id)).all().at(-1)!.id
+  return (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).at(-1)!.id
 }
 
 async function getLead(testApp: TestApp, auth: string, id: number): Promise<Lead> {
@@ -110,9 +111,9 @@ async function names(testApp: TestApp, auth: string, query: string) {
 
 describe('field definitions', () => {
   it('creates, lists in order, edits, reorders and deletes', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
-    const funnelId = defaultFunnelId(testApp)
+    const funnelId = await defaultFunnelId(testApp)
     const years = await field(testApp, auth, { key: 'years', label: ' Years ', type: 'number', intakeKeys: [' years ', 'years'] })
     expect(years).toMatchObject({ key: 'years', label: 'Years', type: 'number', options: [], intakeKeys: ['years'], position: 0 })
     const cdl = await field(testApp, auth, { key: 'cdl', label: 'CDL', type: 'select', options: ['A', { value: 'b', label: 'Class B' }] })
@@ -149,7 +150,7 @@ describe('field definitions', () => {
     ['an over-long option', { key: 'y', label: 'Y', type: 'select', options: ['x'.repeat(101)] }, 400, 'invalid_options'],
     ['intake keys that are not strings', { key: 'y', label: 'Y', type: 'text', intakeKeys: [1] }, 400, 'invalid_intake_keys'],
   ])('refuses %s', async (_label, body, status, error) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const created = await createField(testApp, auth, body)
     expect(created.status).toBe(status)
@@ -157,7 +158,7 @@ describe('field definitions', () => {
   })
 
   it('refuses a key already used in the funnel, but not in another funnel', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await field(testApp, auth, { key: 'years', label: 'Years', type: 'number' })
     expect((await createField(testApp, auth, { key: 'years', label: 'Again', type: 'text' })).status).toBe(409)
@@ -168,7 +169,7 @@ describe('field definitions', () => {
   })
 
   it('keeps key and type fixed', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const years = await field(testApp, auth, { key: 'years', label: 'Years', type: 'number' })
     for (const patch of [{ key: 'experience' }, { type: 'text' }]) {
@@ -182,7 +183,7 @@ describe('field definitions', () => {
   })
 
   it(`holds at most ${MAX_FIELDS} fields in a funnel`, async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     for (let i = 0; i < MAX_FIELDS; i++) await field(testApp, auth, { key: `f${i}`, label: `F${i}`, type: 'text' })
     const over = await createField(testApp, auth, { key: 'one_more', label: 'More', type: 'text' })
@@ -191,10 +192,10 @@ describe('field definitions', () => {
   })
 
   it('lets a user read the fields but not change them — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const years = await field(testApp, admin, { key: 'years', label: 'Years', type: 'number' })
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
 
     const listed = await testApp.app.request(`/api/v1/funnels/${years.funnelId}/fields`, { headers: { authorization: user } })
     expect(listed.status).toBe(200)
@@ -207,7 +208,7 @@ describe('field definitions', () => {
   })
 
   it('404s a field of another funnel, and a funnel that does not exist', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const years = await field(testApp, auth, { key: 'years', label: 'Years', type: 'number' })
     const res = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Sales' }, { authorization: auth }))
@@ -221,7 +222,7 @@ describe('field definitions', () => {
 
 describe('intake mapping', () => {
   it('copies each mapped answer into its typed field and leaves fields as sent', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, {
@@ -249,7 +250,7 @@ describe('intake mapping', () => {
   })
 
   it('flags an answer that does not fit, writes no value for it, and still accepts the submission', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, {
@@ -269,7 +270,7 @@ describe('intake mapping', () => {
   })
 
   it('takes repeated form keys as a multi-select', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, {
@@ -278,12 +279,12 @@ describe('intake mapping', () => {
       body: 'email=sam%40example.com&endorsements=doubles&endorsements=Hazmat',
     })
     expect(res.status).toBe(201)
-    const id = testApp.db.select({ id: leads.id }).from(leads).all()[0]!.id
+    const id = (await testApp.db.select({ id: leads.id }).from(leads))[0]!.id
     expect((await getLead(testApp, auth, id)).fieldValues).toEqual({ endorsements: ['Doubles', 'Hazmat'] })
   })
 
   it('maps the answers of a lead filed through the API, and takes values outright', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const res = await testApp.app.request(
@@ -305,7 +306,7 @@ describe('intake mapping', () => {
   })
 
   it('maps nothing in a funnel with no fields', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const id = await submit(testApp, { email: 'dana@example.com', years_experience: '7' })
     const lead = await getLead(testApp, auth, id)
@@ -368,7 +369,7 @@ describe('coerceIntakeValue', () => {
 
 describe('field values', () => {
   it('sets values by type, records keys only, and clears an issue once written', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, { email: 'dana@example.com', years_experience: 'lots' })
@@ -394,7 +395,7 @@ describe('field values', () => {
     ['an over-long text', { notes: 'x'.repeat(2001) }, 'notes'],
     ['a value for a key the funnel does not define', { pets: 'cat' }, 'pets'],
   ])('422s %s, naming the key, and writes nothing', async (_label, values, key) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, { email: 'dana@example.com' })
@@ -406,7 +407,7 @@ describe('field values', () => {
   })
 
   it('400s a fieldValues that is not an object', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const id = await submit(testApp, { email: 'dana@example.com' })
     const res = await testApp.app.request(`/api/v1/leads/${id}`, request('PATCH', { fieldValues: ['x'] }, auth))
@@ -414,20 +415,20 @@ describe('field values', () => {
   })
 
   it('lets a user write values — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await standardFields(testApp, admin)
     const id = await submit(testApp, { email: 'dana@example.com' })
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     expect((await patchValues(testApp, user, id, { years: 2 })).status).toBe(200)
   })
 
   it('keeps values when their definition goes, drops the issue, and lets the extra be cleared', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, { email: 'dana@example.com', cdl: 'A', years_experience: 'many' })
-    const fields = await testApp.app.request(`/api/v1/funnels/${defaultFunnelId(testApp)}/fields`, { headers: { authorization: auth } })
+    const fields = await testApp.app.request(`/api/v1/funnels/${await defaultFunnelId(testApp)}/fields`, { headers: { authorization: auth } })
     const all = ((await fields.json()) as { fields: Field[] }).fields
     for (const key of ['cdl_class', 'years']) {
       const target = all.find((f) => f.key === key)!
@@ -443,7 +444,7 @@ describe('field values', () => {
   })
 
   it('keeps a value whose option was removed', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const cdl = await field(testApp, auth, { key: 'cdl', label: 'CDL', type: 'select', options: ['A', 'B'], intakeKeys: ['cdl'] })
     const id = await submit(testApp, { email: 'dana@example.com', cdl: 'B' })
@@ -452,14 +453,14 @@ describe('field values', () => {
   })
 
   it('drops the issues a new funnel has no field for when a lead moves there', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, { email: 'dana@example.com', years_experience: 'x', cdl: 'Z' })
     const res = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Sales' }, { authorization: auth }))
     const other = ((await res.json()) as { funnel: { id: number } }).funnel.id
     await field(testApp, auth, { key: 'years', label: 'Years', type: 'number' }, other)
-    const [firstStage] = testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, other)).orderBy(asc(stages.position)).all()
+    const [firstStage] = await testApp.db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, other)).orderBy(asc(stages.position))
 
     await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: firstStage!.id }, { authorization: auth }))
     const lead = await getLead(testApp, auth, id)
@@ -468,7 +469,7 @@ describe('field values', () => {
   })
 
   it('finds a lead by a text or date value, but not by a number', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const id = await submit(testApp, { email: 'dana@example.com' })
@@ -482,7 +483,7 @@ describe('field values', () => {
 
 describe('fill from intake answers', () => {
   it('fills only empty values, records each lead it fills, and flags answers that do not fit', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const a = await submit(testApp, { name: 'A', email: 'a@example.com', experience: '3' })
     const b = await submit(testApp, { name: 'B', email: 'b@example.com', experience: 'loads' })
@@ -517,7 +518,7 @@ describe('GET /api/v1/leads typed filters and sort', () => {
     (await names(testApp, auth, query)).body.leads.map((lead) => lead.name)
 
   it('filters by equality, range, any-of, emptiness and issues', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await three(testApp, auth)
     expect(await list(testApp, auth, '?f.cdl_class=a')).toEqual(['Ana'])
@@ -535,7 +536,7 @@ describe('GET /api/v1/leads typed filters and sort', () => {
   })
 
   it('names a choice by its value or its label, in any case', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await three(testApp, auth)
     expect(await list(testApp, auth, `?f.cdl_class=${encodeURIComponent('Class A')}`)).toEqual(['Ana'])
@@ -546,7 +547,7 @@ describe('GET /api/v1/leads typed filters and sort', () => {
   })
 
   it('reads a choice with a comma in it as one choice', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await field(testApp, auth, { key: 'shift', label: 'Shift', type: 'select', options: ['Days', 'Nights, weekends'], intakeKeys: ['shift'] })
     await submit(testApp, { name: 'Ana', email: 'ana@example.com', shift: 'Nights, weekends' })
@@ -556,7 +557,7 @@ describe('GET /api/v1/leads typed filters and sort', () => {
   })
 
   it('sorts by a field with empties last either way', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await three(testApp, auth)
     expect(await list(testApp, auth, '?sort=field:years&order=asc')).toEqual(['Ana', 'Ben', 'Cal'])
@@ -565,13 +566,13 @@ describe('GET /api/v1/leads typed filters and sort', () => {
   })
 
   it('narrows to the funnel the field belongs to', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await three(testApp, auth)
     const res = await testApp.app.request('/api/v1/funnels', jsonPost({ name: 'Sales' }, { authorization: auth }))
     const other = ((await res.json()) as { funnel: { id: number } }).funnel.id
     await field(testApp, auth, { key: 'cdl_class', label: 'Other', type: 'text' }, other)
-    const [form] = testApp.db.select({ formKey: intakeForms.formKey }).from(intakeForms).where(eq(intakeForms.pipelineId, other)).all()
+    const [form] = await testApp.db.select({ formKey: intakeForms.formKey }).from(intakeForms).where(eq(intakeForms.pipelineId, other))
     await testApp.app.request(`/api/intake/${form!.formKey}`, jsonPost({ name: 'Dee', email: 'dee@example.com' }))
 
     expect(await list(testApp, auth, '?f.years.empty=true')).toEqual(['Cal'])
@@ -592,7 +593,7 @@ describe('GET /api/v1/leads typed filters and sort', () => {
     ['an unknown operator', '?f.years.between=1', { error: 'invalid_request' }],
     ['a bad issue flag', '?fieldIssues=maybe', { error: 'invalid_request' }],
   ])('400s %s', async (_label, query, body) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     await standardFields(testApp, auth)
     const res = await names(testApp, auth, query)

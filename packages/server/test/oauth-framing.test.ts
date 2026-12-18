@@ -27,8 +27,8 @@ import {
  * consent HTML as the rejected-password case below, and is not driven here.
  */
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const ATTACKER_REDIRECT = 'https://attacker.example/callback'
@@ -159,7 +159,7 @@ function framingGaps(pages: readonly Page[]): string[] {
 
 describe('a framed approval hands the caller the operator’s tokens', () => {
   it('redirects a code to the registered https callback, and the dialog must refuse framing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const client = await register(testApp)
     const { verifier, challenge } = pkce()
@@ -225,7 +225,7 @@ describe('a framed approval hands the caller the operator’s tokens', () => {
     expect(renamed.status).toBe(200)
     expect(((await renamed.json()) as { lead: { name: string } }).lead.name).toBe('Renamed Applicant')
 
-    const colleague = createPerson(testApp, { email: 'colleague@example.com', role: 'user' })
+    const colleague = await createPerson(testApp, { email: 'colleague@example.com', role: 'user' })
     const promoted = await testApp.app.request(
       `/api/v1/users/${colleague}`,
       authed(tokens.access_token, 'PATCH', { role: 'admin' }),
@@ -253,7 +253,7 @@ describe('a framed approval hands the caller the operator’s tokens', () => {
 
 describe('every built-in sign-in HTML response refuses framing', () => {
   it('covers authorization, consent errors, and invite or reset pages', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const client = await register(testApp)
     const { challenge } = pkce()
@@ -279,7 +279,7 @@ describe('every built-in sign-in HTML response refuses framing', () => {
     expect(reset.status).toBe(200)
     const resetPath = new URL(((await reset.json()) as { resetUrl: string }).resetUrl).pathname
 
-    const busy = createTestApp({ authTuning: { maxConcurrentHashes: 0 } })
+    const busy = await createTestApp({ authTuning: { maxConcurrentHashes: 0 } })
     const busyAuthorization = await setupAdmin(busy)
     const busyFields = authorizeFields(await register(busy), challenge)
     const busyInvited = await busy.app.request('/api/v1/users', {
@@ -396,7 +396,7 @@ describe('every built-in sign-in HTML response refuses framing', () => {
   })
 
   it('covers the first-boot setup dialog, including its error pages', async () => {
-    const fresh = createTestApp()
+    const fresh = await createTestApp()
     const fields = firstPartyFields(pkce().challenge)
     const page = await fresh.app.request(`/oauth/authorize?${new URLSearchParams(fields)}`)
     const invalid = await fresh.app.request(
@@ -409,7 +409,7 @@ describe('every built-in sign-in HTML response refuses framing', () => {
         approve: '1',
       }),
     )
-    const busy = createTestApp({ authTuning: { maxConcurrentHashes: 0 } })
+    const busy = await createTestApp({ authTuning: { maxConcurrentHashes: 0 } })
     const waiting = await busy.app.request(
       '/oauth/authorize',
       formPost({

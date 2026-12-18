@@ -164,7 +164,7 @@ without.
 
 Schema changes go through drizzle-kit and have rules of their own, including one
 about the FTS triggers that will silently break search if ignored — see
-[CONTRIBUTING.md](CONTRIBUTING.md) before touching `packages/server/src/db/schema.ts`.
+[CONTRIBUTING.md](CONTRIBUTING.md) before touching `packages/server/src/db/sqlite/schema.ts` or `pg/schema.ts`.
 
 ## Shippability Bar
 

@@ -19,8 +19,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -69,7 +69,7 @@ async function call<T>(
 }
 
 async function setup(createEmailSender?: EmailSenderFactory) {
-  const testApp = createTestApp({ createEmailSender })
+  const testApp = await createTestApp({ createEmailSender })
   const authorization = await setupAdmin(testApp)
   return { testApp, authorization }
 }

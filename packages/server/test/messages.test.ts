@@ -9,6 +9,7 @@ import {
   createTestApp,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   type TestApp,
 } from './support/app.ts'
@@ -17,8 +18,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -30,10 +31,6 @@ function request(method: string, body: unknown, authorization: string): RequestI
   }
 }
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-}
-
 async function createLead(testApp: TestApp, authorization: string, contact: Record<string, string> = { email: 'dana@example.com' }) {
   const res = await testApp.app.request('/api/v1/leads', request('POST', { name: 'Dana', ...contact }, authorization))
   expect(res.status).toBe(201)
@@ -42,9 +39,9 @@ async function createLead(testApp: TestApp, authorization: string, contact: Reco
 
 async function setup(options: { failOn?: () => boolean } = {}) {
   const sender = recordingSender(options.failOn === undefined ? {} : { failOn: options.failOn })
-  const testApp = createTestApp({ createEmailSender: sender.factory, emailRetry: { maxAttempts: 2 } })
+  const testApp = await createTestApp({ createEmailSender: sender.factory, emailRetry: { maxAttempts: 2 } })
   await setupAdmin(testApp)
-  const user = await operatorAuth(testApp, createPerson(testApp))
+  const user = await operatorAuth(testApp, await createPerson(testApp))
   await configureEmail(testApp)
   const leadId = await createLead(testApp, user)
   return { testApp, sender, user, leadId }
@@ -70,23 +67,23 @@ describe('POST /api/v1/leads/:id/messages', () => {
     expect(email.html).toContain('&lt;b&gt;Tuesday&lt;/b&gt;')
     expect(email.messageId).toMatch(/^<[0-9a-f-]+@example\.com>$/)
 
-    const [row] = testApp.db.select().from(leadMessages).all()
+    const [row] = await testApp.db.select().from(leadMessages)
     expect(row).toMatchObject({ status: 'sent', kind: 'composed', attempts: 1, messageId: email.messageId })
-    const events = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all()
+    const events = await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId))
     const sent = events.find((event) => event.type === 'message_sent')
     expect(sent?.actor).toMatch(/^user:/)
     expect(JSON.parse(sent!.payload)).toEqual({ messageId: message.id, direction: 'out', kind: 'composed' })
-    const [lead] = testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId)).all()
+    const [lead] = await testApp.db.select({ lastContactAt: leads.lastContactAt }).from(leads).where(eq(leads.id, leadId))
     expect(lead?.lastContactAt).not.toBeNull()
   })
 
   it('sends from the funnel’s From address, with a Message-ID on its domain', async () => {
     const { testApp, sender, user, leadId } = await setup()
-    testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' }).run()
+    await testApp.db.update(pipelines).set({ fromAddress: 'recruiting@example.test' })
     await compose(testApp, user, leadId, { subject: 'Hi', body: 'Hello' })
     await settle()
     expect(sender.sent[0]!.messageId).toMatch(/^<[0-9a-f-]+@example\.test>$/)
-    const [row] = testApp.db.select().from(leadMessages).all()
+    const [row] = await testApp.db.select().from(leadMessages)
     expect(row).toMatchObject({ status: 'sent', fromAddr: 'recruiting@example.test' })
   })
 
@@ -105,20 +102,20 @@ describe('POST /api/v1/leads/:id/messages', () => {
     await configureEmail(testApp, { smtpHost: '' })
     const notConfigured = await compose(testApp, user, leadId, { subject: 'x', body: 'x' })
     expect(notConfigured.status).toBe(409)
-    expect(testApp.db.select().from(leadMessages).all()).toEqual([])
+    expect(await testApp.db.select().from(leadMessages)).toEqual([])
   })
 
   it('keeps a failed send queued, retries it, and records the failure once', async () => {
     const { testApp, sender, user, leadId } = await setup({ failOn: () => true })
     await compose(testApp, user, leadId, { subject: 'Hi', body: 'Hello' })
     await settle()
-    let [row] = testApp.db.select().from(leadMessages).all()
+    let [row] = await testApp.db.select().from(leadMessages)
     expect(row).toMatchObject({ status: 'queued', attempts: 1, lastError: 'smtp refused the message' })
 
     await sweepMessages({ tenant: testApp.tenant, createSender: sender.factory, retry: { maxAttempts: 2 } }, new Date(Date.now() + 3_600_000))
-    ;[row] = testApp.db.select().from(leadMessages).all()
+    ;[row] = await testApp.db.select().from(leadMessages)
     expect(row).toMatchObject({ status: 'failed', attempts: 2 })
-    const types = testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId)).all().map((e) => e.type)
+    const types = (await testApp.db.select().from(leadEvents).where(eq(leadEvents.leadId, leadId))).map((e) => e.type)
     expect(types.filter((type) => type === 'message_failed')).toHaveLength(1)
     expect(types).not.toContain('message_sent')
   })
@@ -131,7 +128,7 @@ describe('POST /api/v1/leads/:id/messages', () => {
     const working = recordingSender()
     await sweepMessages({ tenant: testApp.tenant, createSender: working.factory }, new Date(Date.now() + 3_600_000))
     expect(working.sent).toHaveLength(1)
-    expect(testApp.db.select().from(leadMessages).all()[0]?.status).toBe('sent')
+    expect((await testApp.db.select().from(leadMessages))[0]?.status).toBe('sent')
   })
 })
 
@@ -158,7 +155,7 @@ describe('GET /api/v1/leads/:id/messages', () => {
     await settle()
     const res = await testApp.app.request(`/api/v1/leads/${leadId}`, request('DELETE', undefined, user))
     expect(res.status).toBe(204)
-    expect(testApp.db.select().from(leadMessages).all()).toEqual([])
+    expect(await testApp.db.select().from(leadMessages)).toEqual([])
   })
 })
 

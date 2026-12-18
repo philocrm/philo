@@ -26,8 +26,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const KEYS_BASE = '/api/v1/api-keys'
@@ -59,7 +59,7 @@ async function submitLead(testApp: TestApp): Promise<number> {
     jsonPost({ name: 'Sam Rivera', email: 'sam@example.com' }),
   )
   if (!res.ok) throw new Error(`intake failed: ${res.status}`)
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).orderBy(desc(leads.id)).limit(1).all()
+  const [lead] = await testApp.db.select({ id: leads.id }).from(leads).orderBy(desc(leads.id)).limit(1)
   if (lead === undefined) throw new Error('intake stored no lead')
   return lead.id
 }
@@ -109,29 +109,28 @@ describe('api key values', () => {
 })
 
 /** The account a key belongs to — every key has one now (ADR-0007). */
-function owner(testApp: TestApp, email = 'owner@example.com'): number {
-  const [row] = testApp.db
+async function owner(testApp: TestApp, email = 'owner@example.com'): Promise<number> {
+  const [row] = await testApp.db
     .insert(users)
     .values({ email, passwordHash: 'unused', name: null })
     .returning({ id: users.id })
-    .all()
   if (row === undefined) throw new Error('no user inserted')
   return row.id
 }
 
 describe('api key storage', () => {
   it('stores a hash and a prefix, never the secret', async () => {
-    const testApp = createTestApp()
-    const { key } = await createApiKey(testApp.tenant, owner(testApp), 'Cron job')
+    const testApp = await createTestApp()
+    const { key } = await createApiKey(testApp.tenant, await owner(testApp), 'Cron job')
 
-    const [row] = testApp.db.select().from(apiKeys).all()
+    const [row] = await testApp.db.select().from(apiKeys)
     expect(row?.keyHash).toBe(hashApiKey(key))
     expect(JSON.stringify(row)).not.toContain(key.slice(API_KEY_PREFIX.length))
   })
 
   it('resolves a live key and refuses anything else', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
 
     expect(await resolveApiKey(testApp.tenant, key)).toEqual({ id: record.id, name: 'Cron job', userId })
@@ -142,8 +141,8 @@ describe('api key storage', () => {
   })
 
   it('stamps last use, then leaves it alone until the resolution has passed', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
     const start = new Date('2026-08-01T10:00:00.000Z')
 
@@ -164,8 +163,8 @@ describe('api key storage', () => {
   })
 
   it('revokes once, and says so when there is nothing left to revoke', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     const { key, record } = await createApiKey(testApp.tenant, userId, 'Cron job')
 
     expect(await revokeApiKey(testApp.tenant, userId, record.id)).toBe(true)
@@ -174,8 +173,8 @@ describe('api key storage', () => {
   })
 
   it('lists newest first', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     await createApiKey(testApp.tenant, userId, 'First')
     await createApiKey(testApp.tenant, userId, 'Second')
 
@@ -183,9 +182,9 @@ describe('api key storage', () => {
   })
 
   it('keeps each user to their own keys', async () => {
-    const testApp = createTestApp()
-    const mine = owner(testApp)
-    const theirs = owner(testApp, 'someone@example.com')
+    const testApp = await createTestApp()
+    const mine = await owner(testApp)
+    const theirs = await owner(testApp, 'someone@example.com')
     const { record } = await createApiKey(testApp.tenant, theirs, 'Theirs')
 
     expect(await listApiKeys(testApp.tenant, mine)).toEqual([])
@@ -194,28 +193,28 @@ describe('api key storage', () => {
   })
 
   it('resolves a key nobody owns to nobody', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     const { key, record } = await createApiKey(testApp.tenant, userId, 'Orphan')
-    testApp.db.update(apiKeys).set({ userId: null }).where(eq(apiKeys.id, record.id)).run()
+    await testApp.db.update(apiKeys).set({ userId: null }).where(eq(apiKeys.id, record.id))
 
     expect(await resolveApiKey(testApp.tenant, key)).toBeUndefined()
   })
 
   it('goes with its user', async () => {
-    const testApp = createTestApp()
-    const userId = owner(testApp)
+    const testApp = await createTestApp()
+    const userId = await owner(testApp)
     const { key } = await createApiKey(testApp.tenant, userId, 'Cron job')
-    testApp.db.delete(users).where(eq(users.id, userId)).run()
+    await testApp.db.delete(users).where(eq(users.id, userId))
 
     expect(await resolveApiKey(testApp.tenant, key)).toBeUndefined()
-    expect(testApp.db.select().from(apiKeys).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(apiKeys)).toHaveLength(0)
   })
 })
 
 describe('api key management', () => {
   it('hands the secret back exactly once', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(KEYS_BASE, asOperator(authorization, jsonPost({ name: 'Cron job' })))
@@ -234,7 +233,7 @@ describe('api key management', () => {
   })
 
   it('trims the name and refuses one that says nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const named = await testApp.app.request(KEYS_BASE, asOperator(authorization, jsonPost({ name: '  Cron  ' })))
@@ -248,7 +247,7 @@ describe('api key management', () => {
   })
 
   it('refuses an id that is not one', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     for (const id of ['abc', '0', '-1', '1.5']) {
@@ -261,7 +260,7 @@ describe('api key management', () => {
   })
 
   it('answers 404 for a key that is already gone', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { id } = await mintKey(testApp, authorization)
 
@@ -273,7 +272,7 @@ describe('api key management', () => {
   })
 
   it('is closed to anyone not signed in', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
 
     const res = await testApp.app.request(KEYS_BASE)
@@ -283,7 +282,7 @@ describe('api key management', () => {
 
 describe('bearer authentication', () => {
   it('authenticates a REST call, and stops the moment the key is revoked', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { id, secret } = await mintKey(testApp, authorization)
 
@@ -302,7 +301,7 @@ describe('bearer authentication', () => {
   })
 
   it('records the key on the timeline, not a user', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { id, secret } = await mintKey(testApp, authorization)
     const leadId = await submitLead(testApp)
@@ -323,7 +322,7 @@ describe('bearer authentication', () => {
   })
 
   it('accepts a state change from a caller with no browser behind it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
     const leadId = await submitLead(testApp)
@@ -341,7 +340,7 @@ describe('bearer authentication', () => {
   })
 
   it('records last use, so a stale key is visible as one', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
 
@@ -353,7 +352,7 @@ describe('bearer authentication', () => {
   })
 
   it('reaches everything its user can — ADR-0007', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
     await configureEmail(testApp)
@@ -372,7 +371,7 @@ describe('bearer authentication', () => {
   })
 
   it('changes the mail server as its user can, and still cannot read the password back', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
     await configureEmail(testApp)
@@ -387,7 +386,7 @@ describe('bearer authentication', () => {
   })
 
   it('mints a key for the same user, and names itself on the timeline, not the person', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { id, secret } = await mintKey(testApp, authorization)
 
@@ -403,7 +402,7 @@ describe('bearer authentication', () => {
   })
 
   it('leaves leads, the funnel and the email templates open to a key', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
 
@@ -424,7 +423,7 @@ describe('bearer authentication', () => {
   })
 
   it('does not authenticate the public intake endpoint into something more', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
 
@@ -436,7 +435,7 @@ describe('bearer authentication', () => {
     )
     expect(res.status).toBe(201)
 
-    const rows = testApp.db.select().from(apiKeys).where(eq(apiKeys.keyHash, hashApiKey(secret))).all()
+    const rows = await testApp.db.select().from(apiKeys).where(eq(apiKeys.keyHash, hashApiKey(secret)))
     expect(rows).toHaveLength(1)
   })
 })

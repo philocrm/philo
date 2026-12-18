@@ -327,22 +327,17 @@ export interface NoteInput {
 }
 
 /**
- * A search box is not a query language. FTS5's MATCH syntax has operators
- * (`AND`, `NEAR`, `-`, `^`, `:`) and would raise a syntax error on half of what
- * a person types, so the input is reduced to bare tokens and rebuilt as a
- * prefix query — every token must appear, which is FTS5's default conjunction.
- *
- * Quoting each token is what makes the rebuild safe: inside a quoted string
- * FTS5 hands the contents to the tokenizer instead of its parser, so no user
- * input can reach the grammar. Returns undefined when nothing tokenizable was
- * typed — a search for `***` matches nothing, which is not the same as no
- * search at all.
+ * A search box is not a query language: the input is reduced to bare tokens,
+ * each a prefix every match must contain. db/dialect.ts (leadSearchMatch)
+ * rebuilds them as the database's own query, so no user input reaches its
+ * grammar. Returns undefined when nothing tokenizable was typed — a search for
+ * `***` matches nothing, which is not the same as no search at all.
  */
-export function toMatchQuery(search: string): string | undefined {
+export function searchTokens(search: string): string[] | undefined {
   if (search.length > MAX_SEARCH_LENGTH) return undefined
   const tokens = search.match(/[\p{L}\p{N}_]+/gu)
   if (tokens === null || tokens.length === 0) return undefined
-  return tokens.map((token) => `"${token}"*`).join(' ')
+  return tokens
 }
 
 function parseJsonObject(raw: string): Record<string, unknown> {
@@ -441,7 +436,7 @@ function toRecord(
   }
 }
 
-function buildFilters(filters: ListLeadsFilters, match: string | undefined, clock: LocalClock): SQL | undefined {
+function buildFilters(filters: ListLeadsFilters, match: readonly string[] | undefined, clock: LocalClock): SQL | undefined {
   const conditions: SQL[] = [eq(leads.isSpam, filters.isSpam)]
   if (filters.stageId !== undefined) conditions.push(eq(leads.currentStageId, filters.stageId))
   if (filters.funnelId !== undefined) {
@@ -579,7 +574,7 @@ export async function listLeads(ctx: PhiloTenantContext, filters: ListLeadsFilte
   // search box still sends the key — so it is not the "matched nothing" case
   // below. Getting that wrong answers the funnel's main screen with "no leads".
   const search = filters.search?.trim() ?? ''
-  const match = search.length === 0 ? undefined : toMatchQuery(search)
+  const match = search.length === 0 ? undefined : searchTokens(search)
   // A search that tokenized to nothing matched nothing, which is not the same
   // answer as running the query with no search filter at all.
   if (search.length > 0 && match === undefined) {

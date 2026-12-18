@@ -17,8 +17,8 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -34,7 +34,7 @@ async function harness(): Promise<Harness> {
   const feed = new ChangeFeed()
   const events: ChangeEvent[] = []
   feed.listen((event) => events.push(event))
-  const testApp = createTestApp({ changeFeed: feed, liveTuning: { heartbeatMs: 60_000, maxDurationMs: 60_000 } })
+  const testApp = await createTestApp({ changeFeed: feed, liveTuning: { heartbeatMs: 60_000, maxDurationMs: 60_000 } })
   const authorization = await setupAdmin(testApp)
   const api = (path: string, init: RequestInit = {}) =>
     testApp.app.request(`/api/v1${path}`, {
@@ -47,7 +47,7 @@ async function harness(): Promise<Harness> {
 async function submit(testApp: TestApp, body: Record<string, unknown>, formKey = defaultFormKey(testApp)) {
   const res = await testApp.app.request(`/api/intake/${formKey}`, jsonPost(body))
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
-  const [row] = testApp.db.select({ id: leads.id }).from(leads).orderBy(desc(leads.id)).limit(1).all()
+  const [row] = await testApp.db.select({ id: leads.id }).from(leads).orderBy(desc(leads.id)).limit(1)
   return row!.id
 }
 

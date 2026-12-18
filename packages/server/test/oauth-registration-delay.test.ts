@@ -34,12 +34,12 @@ const ATTACKER = '203.0.113.10'
 const OPERATOR_REDIRECT = 'https://operator.example/callback'
 const ATTACKER_REDIRECT = 'https://attacker.example/callback'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
-function dynamicClients(testApp: TestApp) {
-  return testApp.db.select().from(oauthClients).where(ne(oauthClients.clientId, FIRST_PARTY_CLIENT_ID)).all()
+async function dynamicClients(testApp: TestApp) {
+  return await testApp.db.select().from(oauthClients).where(ne(oauthClients.clientId, FIRST_PARTY_CLIENT_ID))
 }
 
 function registrationBody(name: string, redirectUri: string): string {
@@ -108,7 +108,7 @@ describe('dynamic client registration budget', () => {
     // available and the socket went away before the write). Either way the
     // table must still hold only the first client. Both calls share the socket
     // peer, which is the budget key when the proxy header is not trusted.
-    const testApp = createTestApp({
+    const testApp = await createTestApp({
       authTuning: {
         throttle: { freeAttempts: 1, baseDelayMs: 5_000, maxDelayMs: 5_000, windowMs: 60_000 },
       },
@@ -121,12 +121,12 @@ describe('dynamic client registration budget', () => {
 
       await postAndHangUp(baseUrl, 200)
 
-      expect(dynamicClients(testApp).map((row) => row.clientId)).toEqual([kept.clientId])
+      expect((await dynamicClients(testApp)).map((row) => row.clientId)).toEqual([kept.clientId])
     })
   })
 
   it('refuses a concurrent burst from one address instead of inserting every request after the delay cap', async () => {
-    const testApp = createTestApp({ trustProxy: true, authTuning: { throttle: PRODUCTION_THROTTLE } })
+    const testApp = await createTestApp({ trustProxy: true, authTuning: { throttle: PRODUCTION_THROTTLE } })
     const burst = LOGIN_FREE_ATTEMPTS + 7
 
     await withServer(testApp, async (baseUrl) => {
@@ -139,18 +139,18 @@ describe('dynamic client registration budget', () => {
       const created = results.filter((result) => result.status === 201)
       expect(created.length).toBeLessThanOrEqual(LOGIN_FREE_ATTEMPTS)
       expect(results.some((result) => result.status !== 201)).toBe(true)
-      expect(dynamicClients(testApp)).toHaveLength(created.length)
+      expect(await dynamicClients(testApp)).toHaveLength(created.length)
       // A refusal must not be a delayed success: every accepted id is one of the responses.
-      expect(new Set(dynamicClients(testApp).map((row) => row.clientId))).toEqual(
+      expect(new Set((await dynamicClients(testApp)).map((row) => row.clientId))).toEqual(
         new Set(created.map((result) => result.clientId)),
       )
     })
   }, 15_000)
 
   it('does not delete a pending connector or a client that already holds a token when one address floods registration', async () => {
-    const testApp = createTestApp({ trustProxy: true, authTuning: { throttle: PRODUCTION_THROTTLE } })
+    const testApp = await createTestApp({ trustProxy: true, authTuning: { throttle: PRODUCTION_THROTTLE } })
     await setupAdmin(testApp)
-    const [admin] = testApp.db.select({ id: users.id }).from(users).where(eq(users.email, ADMIN_EMAIL)).all()
+    const [admin] = await testApp.db.select({ id: users.id }).from(users).where(eq(users.email, ADMIN_EMAIL))
     if (admin === undefined) throw new Error('operator account was not created')
 
     await withServer(testApp, async (baseUrl) => {
@@ -176,8 +176,8 @@ describe('dynamic client registration budget', () => {
       )
 
       const attackerCreated = flood.filter((result) => result.status === 201)
-      const floodRows = dynamicClients(testApp).filter((row) => row.clientName?.startsWith('flood-'))
-      const ids = testApp.db.select().from(oauthClients).all().map((row) => row.clientId)
+      const floodRows = (await dynamicClients(testApp)).filter((row) => row.clientName?.startsWith('flood-'))
+      const ids = (await testApp.db.select().from(oauthClients)).map((row) => row.clientId)
       // Soft, so a run reports the insert, the eviction, and the lost consent page together.
       expect.soft(attackerCreated.length).toBeLessThanOrEqual(LOGIN_FREE_ATTEMPTS)
       expect.soft(floodRows).toHaveLength(attackerCreated.length)

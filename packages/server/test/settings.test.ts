@@ -16,8 +16,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -50,13 +50,13 @@ async function readSettings(testApp: TestApp, authorization: string): Promise<Em
 
 describe('GET /api/v1/settings/email', () => {
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(EMAIL_PATH)
     expect(res.status).toBe(401)
   })
 
   it('answers with defaults on a fresh instance', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     expect(await readSettings(testApp, authorization)).toEqual({
       smtpHost: '',
@@ -74,7 +74,7 @@ describe('GET /api/v1/settings/email', () => {
   })
 
   it('never hands back the stored password', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -88,7 +88,7 @@ describe('GET /api/v1/settings/email', () => {
 
 describe('PATCH /api/v1/settings/email', () => {
   it('stores what it was given and answers with the result', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -121,7 +121,7 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 
   it('keeps the stored password when the patch does not mention it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -145,7 +145,7 @@ describe('PATCH /api/v1/settings/email', () => {
   ])('drops the stored password when the %s changes without a new one', async (_label, patch) => {
     // Otherwise the next send would hand a write-only secret to a server
     // nobody entered it for — a read-back by another route.
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -157,7 +157,7 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 
   it('takes a new server and its password together', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -170,7 +170,7 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 
   it('clears the password when the patch sends an empty one', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -181,7 +181,7 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 
   it('names the field it refused, and stores nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(
@@ -195,7 +195,7 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(
       EMAIL_PATH,
       authed('PATCH', { smtpHost: 'smtp.example.com' }, ''),
@@ -204,8 +204,8 @@ describe('PATCH /api/v1/settings/email', () => {
   })
 })
 
-function withSender(sent: OutgoingEmail[], fail?: string) {
-  return createTestApp({
+async function withSender(sent: OutgoingEmail[], fail?: string) {
+  return await createTestApp({
     createEmailSender: () => async (email) => {
       if (fail !== undefined) throw new Error(fail)
       sent.push(email)
@@ -217,7 +217,7 @@ function withSender(sent: OutgoingEmail[], fail?: string) {
 describe('POST /api/v1/settings/email/test', () => {
   it('sends with the stored settings', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -231,7 +231,7 @@ describe('POST /api/v1/settings/email/test', () => {
 
   it('refuses an address that is not one', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -244,7 +244,7 @@ describe('POST /api/v1/settings/email/test', () => {
 
   it('says so when SMTP has not been set up', async () => {
     const sent: OutgoingEmail[] = []
-    const testApp = withSender(sent)
+    const testApp = await withSender(sent)
     const authorization = await setupAdmin(testApp)
 
     const res = await testApp.app.request(TEST_PATH, authed('POST', { to: 'ops@example.com' }, authorization))
@@ -255,7 +255,7 @@ describe('POST /api/v1/settings/email/test', () => {
   })
 
   it('passes the SMTP server’s complaint back to the operator', async () => {
-    const testApp = withSender([], '535 authentication failed')
+    const testApp = await withSender([], '535 authentication failed')
     const authorization = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -266,7 +266,7 @@ describe('POST /api/v1/settings/email/test', () => {
   })
 
   it('refuses a caller without a session', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request(TEST_PATH, authed('POST', { to: 'ops@example.com' }, ''))
     expect(res.status).toBe(401)
   })

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { runCli } from '../src/cli/reset-link.ts'
 import { ADMIN_EMAIL, TEST_PUBLIC_BASE_URL, cleanupTestApps, createTestApp, setupAdmin } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 async function run(args: string[], env: NodeJS.ProcessEnv) {
@@ -15,9 +15,9 @@ async function run(args: string[], env: NodeJS.ProcessEnv) {
 
 describe('philo reset-link', () => {
   it('prints a working reset link for an address', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
-    const env = { PHILO_DATA_DIR: testApp.dataDir, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
+    const env = { ...testApp.env, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
 
     const { code, out } = await run(['reset-link', ADMIN_EMAIL.toUpperCase()], env)
     expect(code).toBe(0)
@@ -33,9 +33,9 @@ describe('philo reset-link', () => {
   })
 
   it('says so for an unknown address and bad usage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
-    const env = { PHILO_DATA_DIR: testApp.dataDir, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
+    const env = { ...testApp.env, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
     expect((await run(['reset-link', 'nobody@example.com'], env)).code).toBe(1)
     expect((await run(['reset-link'], env)).code).toBe(2)
     expect((await run(['something-else', ADMIN_EMAIL], env)).code).toBe(2)

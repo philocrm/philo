@@ -14,6 +14,7 @@ import {
   defaultFormKey,
   operatorAuth,
   recordingSender,
+  settle,
   setupAdmin,
   TEST_EMAIL_SETTINGS,
   type TestApp,
@@ -35,8 +36,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
   vi.restoreAllMocks()
 })
 
@@ -55,7 +56,7 @@ async function submitLead(testApp: TestApp, body: Record<string, unknown>): Prom
     body: JSON.stringify(body),
   })
   expect(res.status).toBe(201)
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).all().toReversed()
+  const [lead] = (await testApp.db.select({ id: leads.id }).from(leads)).toReversed()
   return lead!.id
 }
 
@@ -71,12 +72,11 @@ async function arrivalEmails(testApp: TestApp, lead: Record<string, unknown>) {
   return { leadId, notify, ack }
 }
 
-function storedTextBody(testApp: TestApp, trigger: 'new_lead_ack' | 'new_lead_notify'): string | null | undefined {
-  return testApp.db
+async function storedTextBody(testApp: TestApp, trigger: 'new_lead_ack' | 'new_lead_notify'): Promise<string | null | undefined> {
+  return (await testApp.db
     .select({ textBody: emailTemplates.textBody })
     .from(emailTemplates)
-    .where(eq(emailTemplates.trigger, trigger))
-    .all()[0]?.textBody
+    .where(eq(emailTemplates.trigger, trigger)))[0]?.textBody
 }
 
 describe('textOfHtml for an email text part', () => {
@@ -118,7 +118,7 @@ describe('textOfHtml for an email text part', () => {
 
 describe('arrival emails carry a plain-text part (#175)', () => {
   it('sends the notification and the acknowledgment with text made from their HTML', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     await configureEmail(testApp)
     const { leadId, notify, ack } = await arrivalEmails(testApp, { name: "Dana O'Rivers", email: 'dana@example.com' })
@@ -135,7 +135,7 @@ describe('arrival emails carry a plain-text part (#175)', () => {
   })
 
   it('sends the operator’s own text when the template has one, unescaped, and goes back to made text when it is cleared', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await configureEmail(testApp)
 
@@ -157,22 +157,22 @@ describe('arrival emails carry a plain-text part (#175)', () => {
 
     const cleared = await testApp.app.request(ACK, request('PATCH', { textBody: null }, admin))
     expect(cleared.status).toBe(200)
-    expect(storedTextBody(testApp, 'new_lead_ack')).toBeNull()
+    expect(await storedTextBody(testApp, 'new_lead_ack')).toBeNull()
     const second = await arrivalEmails(testApp, { name: 'Sam', email: 'sam@example.com' })
     expect(second.ack?.text).toMatch(/^Hi Sam,/)
   })
 
   it('treats a blank override as none', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await testApp.app.request(ACK, request('PATCH', { textBody: 'Own text' }, admin))
     const res = await testApp.app.request(ACK, request('PATCH', { textBody: '  \n ' }, admin))
     expect(res.status).toBe(200)
-    expect(storedTextBody(testApp, 'new_lead_ack')).toBeNull()
+    expect(await storedTextBody(testApp, 'new_lead_ack')).toBeNull()
   })
 
   it('refuses an override that is not Handlebars, or not text, and keeps what was stored', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await testApp.app.request(ACK, request('PATCH', { textBody: 'Kept' }, admin))
 
@@ -183,11 +183,11 @@ describe('arrival emails carry a plain-text part (#175)', () => {
     const wrongType = await testApp.app.request(ACK, request('PATCH', { textBody: 42 }, admin))
     expect(wrongType.status).toBe(400)
     expect(((await wrongType.json()) as { error: string }).error).toBe('invalid_text_body')
-    expect(storedTextBody(testApp, 'new_lead_ack')).toBe('Kept')
+    expect(await storedTextBody(testApp, 'new_lead_ack')).toBe('Kept')
   })
 
   it('falls back to made text when the override renders to nothing', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     await configureEmail(testApp)
     await testApp.app.request(ACK, request('PATCH', { textBody: '{{#if lead.phone}}Call us{{/if}}' }, admin))
@@ -198,7 +198,7 @@ describe('arrival emails carry a plain-text part (#175)', () => {
 
 describe('the editor’s Plain text tab', () => {
   it('previews made text, and the body source as a starting point for an override', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const res = await testApp.app.request(`${NOTIFY}/preview`, request('POST', {}, admin))
     expect(res.status).toBe(200)
@@ -212,12 +212,12 @@ describe('the editor’s Plain text tab', () => {
   })
 
   it('previews an unsaved override without saving it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const res = await testApp.app.request(`${ACK}/preview`, request('POST', { textBody: 'Hi {{lead.name}}' }, admin))
     const { preview } = (await res.json()) as { preview: { text: string; textGenerated: boolean } }
     expect(preview).toMatchObject({ text: `Hi ${SAMPLE_LEAD.name}`, textGenerated: false })
-    expect(storedTextBody(testApp, 'new_lead_ack')).toBeNull()
+    expect(await storedTextBody(testApp, 'new_lead_ack')).toBeNull()
 
     // `null` in a draft previews the made text even when an override is stored.
     await testApp.app.request(ACK, request('PATCH', { textBody: 'Stored' }, admin))
@@ -227,7 +227,7 @@ describe('the editor’s Plain text tab', () => {
 
   it('sends both parts in a template test', async () => {
     const sender = recordingSender()
-    const testApp = createTestApp({ createEmailSender: sender.factory })
+    const testApp = await createTestApp({ createEmailSender: sender.factory })
     const admin = await setupAdmin(testApp)
     await configureEmail(testApp)
     const res = await testApp.app.request(
@@ -251,11 +251,11 @@ describe('other template emails', () => {
 
   it('sends a stage email with the stage template’s own text, and hashes it into the preview', async () => {
     const sender = recordingSender()
-    const testApp = createTestApp({ createEmailSender: sender.factory })
+    const testApp = await createTestApp({ createEmailSender: sender.factory })
     const admin = await setupAdmin(testApp)
-    const user = await operatorAuth(testApp, createPerson(testApp))
+    const user = await operatorAuth(testApp, await createPerson(testApp))
     await configureEmail(testApp)
-    const [, stage] = testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position)).all()
+    const [, stage] = await testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position))
     const path = `${TEMPLATES}/stage_changed:${stage!.id}`
     expect(
       (await testApp.app.request(path, request('PATCH', { subject: 'Hi', body: '<p>Hi {{lead.name}}</p>' }, admin)))
@@ -289,8 +289,8 @@ describe('other template emails', () => {
       request('POST', { stageId: stage!.id, sendEmail: true, emailHash: after.hash }, user),
     )
     expect(moved.status).toBe(200)
-    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
-    const [row] = testApp.db.select({ bodyText: leadMessages.bodyText }).from(leadMessages).all()
+    await settle()
+    const [row] = await testApp.db.select({ bodyText: leadMessages.bodyText }).from(leadMessages)
     expect(row?.bodyText).toBe('Hello Dana, plain.')
     expect(sender.sent[0]?.text).toBe('Hello Dana, plain.')
     expect(sender.sent[0]?.html).toBe('<p>Hi Dana</p>')

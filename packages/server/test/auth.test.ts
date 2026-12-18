@@ -15,8 +15,8 @@ import {
   setupAdmin,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 function as(authorization: string, init: RequestInit = {}): RequestInit {
@@ -25,7 +25,7 @@ function as(authorization: string, init: RequestInit = {}): RequestInit {
 
 describe('bearer guard', () => {
   it('refuses an unauthenticated request with a bearer challenge', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/leads')
 
     expect(res.status).toBe(401)
@@ -34,7 +34,7 @@ describe('bearer guard', () => {
   })
 
   it('says the token is the problem when one was presented', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/leads', as('Bearer philo_at_never-issued'))
 
     expect(res.status).toBe(401)
@@ -42,38 +42,38 @@ describe('bearer guard', () => {
   })
 
   it('lets an operator token through', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     expect((await testApp.app.request('/api/v1/leads', as(authorization))).status).toBe(200)
   })
 
   it('stops accepting an operator token once it has expired', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    testApp.db.update(accessTokens).set({ expiresAt: new Date(Date.now() - 1000) }).run()
+    await testApp.db.update(accessTokens).set({ expiresAt: new Date(Date.now() - 1000) })
 
     expect((await testApp.app.request('/api/v1/leads', as(authorization))).status).toBe(401)
   })
 
   it('ignores cookies entirely, so a cross-site request arrives unauthenticated', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads', { headers: { cookie: 'philo_session=anything' } })
     expect(res.status).toBe(401)
   })
 
   it('records the person on the timeline for an operator token', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const created = await testApp.app.request('/api/v1/leads', as(authorization, jsonPost({ email: 'pat@example.com' })))
     expect(created.status).toBe(201)
 
-    const [event] = testApp.db.select().from(leadEvents).where(eq(leadEvents.type, 'created')).all()
+    const [event] = await testApp.db.select().from(leadEvents).where(eq(leadEvents.type, 'created'))
     expect(event?.actor).toBe('user:1')
   })
 
   it('gives a connector token everything its user has — ADR-0007', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const { authorization } = await agentAuth(testApp, 1)
 
@@ -85,10 +85,10 @@ describe('bearer guard', () => {
   })
 
   it('refuses a token whose user is gone', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const { authorization } = await agentAuth(testApp, 1)
-    testApp.db.delete(users).run()
+    await testApp.db.delete(users)
 
     expect((await testApp.app.request('/api/v1/leads', as(authorization))).status).toBe(401)
   })
@@ -96,7 +96,7 @@ describe('bearer guard', () => {
 
 describe('GET /api/v1/auth/config', () => {
   it('is public, and points the PWA at the built-in IdP', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/auth/config')
 
     expect(res.status).toBe(200)
@@ -113,7 +113,7 @@ describe('GET /api/v1/auth/config', () => {
 
 describe('GET /api/v1/auth/session', () => {
   it('describes the operator the token belongs to', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/auth/session', as(authorization))
     expect(await res.json()).toEqual({ user: { id: 1, email: ADMIN_EMAIL, name: 'Admin', role: 'admin' } })
@@ -122,7 +122,7 @@ describe('GET /api/v1/auth/session', () => {
 
 describe('GET /api/v1/auth/principal', () => {
   it('names the same user for the person and their agent, and tells the credentials apart', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const person = await setupAdmin(testApp)
     const { authorization, clientId } = await agentAuth(testApp, 1)
     const user = { id: 1, email: ADMIN_EMAIL, name: 'Admin', role: 'admin' as const }
@@ -140,14 +140,14 @@ describe('GET /api/v1/auth/principal', () => {
   })
 
   it('is refused without a credential', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     expect((await testApp.app.request('/api/v1/auth/principal')).status).toBe(401)
   })
 })
 
 describe('cross-origin access', () => {
   it('answers a preflight from any origin, allowing the bearer header', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/leads', {
       method: 'OPTIONS',
       headers: {
@@ -167,7 +167,7 @@ describe('cross-origin access', () => {
 
 describe('body limit', () => {
   it('refuses an oversized body before authenticating it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const res = await testApp.app.request('/api/v1/leads', jsonPost({ padding: 'x'.repeat(70 * 1024) }))
     expect(res.status).toBe(413)
   })
@@ -175,7 +175,7 @@ describe('body limit', () => {
 
 describe('route guard', () => {
   it('guards a route added after createApp, without a per-route opt-in', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const extra = new Hono()
     extra.get('/', (c) => c.json({ secret: true }))
     testApp.app.route('/api/v1/later', extra)
@@ -184,7 +184,7 @@ describe('route guard', () => {
   })
 
   it('leaves /version public, so healthchecks work before setup', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     expect((await testApp.app.request('/version')).status).toBe(200)
   })
 })
@@ -243,7 +243,7 @@ describe('external IdP', () => {
   }
 
   it('switches the built-in IdP off and points the PWA at the external one', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
 
     expect(await (await testApp.app.request('/api/v1/auth/config')).json()).toEqual({
       issuer: ISSUER,
@@ -256,7 +256,7 @@ describe('external IdP', () => {
   })
 
   it('tells the PWA the scope and resource indicators the operator configured', async () => {
-    const testApp = createTestApp({
+    const testApp = await createTestApp({
       externalIdp: { ...idp, scope: 'openid email offline_access', resource: ['https://crm.example.com/api'] },
     })
 
@@ -269,7 +269,7 @@ describe('external IdP', () => {
   })
 
   it('provisions the operator from the first token on an empty instance', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ azp: PWA_CLIENT, email: 'Owner@Example.com', email_verified: true, name: 'Owner' })
 
     const res = await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))
@@ -278,28 +278,28 @@ describe('external IdP', () => {
   })
 
   it('keeps the account\'s role confirmed, so turning the role scopes on later finds it fresh', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))
     const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000)
-    testApp.db.update(users).set({ roleConfirmedAt: old }).run()
+    await testApp.db.update(users).set({ roleConfirmedAt: old })
 
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))
-    const confirmed = testApp.db.select({ at: users.roleConfirmedAt }).from(users).all()[0]?.at
+    const confirmed = (await testApp.db.select({ at: users.roleConfirmedAt }).from(users))[0]?.at
     expect(confirmed!.getTime()).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('refuses a second person once the instance has its operator', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })}`))
 
     const other = await token({ azp: PWA_CLIENT, email: 'someone@example.com', email_verified: true }, { subject: 'someone-else' })
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${other}`))).status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(1)
+    expect(await testApp.db.select().from(users)).toHaveLength(1)
   })
 
   it('refuses a token held by a client nobody listed', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     // Another application registered at the same IdP: its tokens verify, and
     // must still get nothing here.
     const jwt = await token({ azp: 'unrelated-app', email: 'owner@example.com' })
@@ -307,19 +307,19 @@ describe('external IdP', () => {
   })
 
   it('refuses a token that names no client at all', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ email: 'owner@example.com' })
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`))).status).toBe(401)
   })
 
   it('refuses an id_token from a listed agent client too', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ azp: 'some-connector', typ: 'ID' })
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`))).status).toBe(401)
   })
 
   it('lets a listed agent client act as the user its token names', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })}`))
     // Same subject as the operator's own token: the IdP issued it to the connector on their behalf.
     const jwt = await token({ azp: 'some-connector' })
@@ -328,7 +328,7 @@ describe('external IdP', () => {
     expect((await testApp.app.request('/api/v1/api-keys', as(`Bearer ${jwt}`))).status).toBe(200)
     const created = await testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`, jsonPost({ phone: '555-0100' })))
     expect(created.status).toBe(201)
-    const [event] = testApp.db.select().from(leadEvents).where(eq(leadEvents.type, 'created')).all()
+    const [event] = await testApp.db.select().from(leadEvents).where(eq(leadEvents.type, 'created'))
     expect(event?.actor).toBe('oauth:some-connector')
   })
 
@@ -337,13 +337,13 @@ describe('external IdP', () => {
     ['the second listed audience', 'philo-mcp'],
     ['an aud array naming one listed audience', ['someone-else', 'philo-mcp']],
   ])('accepts a token for %s', async (_label, audience) => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true }, { audience })
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`))).status).toBe(200)
   })
 
   it('checks a single audience as before', async () => {
-    const testApp = createTestApp({ externalIdp: { ...idp, audience: ['philo-api'] } })
+    const testApp = await createTestApp({ externalIdp: { ...idp, audience: ['philo-api'] } })
     const claims = { azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true }
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(claims, { audience: 'philo-mcp' })}`))).status).toBe(401)
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(claims)}`))).status).toBe(200)
@@ -357,14 +357,14 @@ describe('external IdP', () => {
     ['an email nobody vouched for', { azp: PWA_CLIENT, email: 'owner@example.com' }, {}],
     ['no email', { azp: PWA_CLIENT }, {}],
   ])('refuses %s', async (_label, claims, options) => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token(claims, options)
     expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`))).status).toBe(401)
-    expect(testApp.db.select().from(users).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(users)).toHaveLength(0)
   })
 
   it('binds the operator to the subject, so a changed email at the IdP still signs them in', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })}`))
 
     const renamed = await token({ azp: PWA_CLIENT, email: 'new-address@example.com', email_verified: true })
@@ -374,7 +374,7 @@ describe('external IdP', () => {
   })
 
   it('refuses another subject that claims the operator\'s email', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })}`))
 
     const impostor = await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true }, { subject: 'impostor' })
@@ -382,13 +382,13 @@ describe('external IdP', () => {
   })
 
   it('binds an account from the built-in IdP era by its verified email, once', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
     const jwt = await token({ azp: PWA_CLIENT, email: ADMIN_EMAIL, email_verified: true })
     expect(await (await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))).json()).toMatchObject({
       user: { id: 1, email: ADMIN_EMAIL },
     })
-    const [row] = testApp.db.select().from(users).all()
+    const [row] = await testApp.db.select().from(users)
     expect(row?.externalSubject).toBe(`${ISSUER} external-sub`)
   })
 
@@ -396,7 +396,7 @@ describe('external IdP', () => {
     const BARE = { azp: PWA_CLIENT }
 
     it('provisions the operator from userinfo on an empty instance', async () => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       userinfo({ sub: 'external-sub', email: 'Owner@Example.com', email_verified: true, name: 'Owner' })
       const jwt = await token(BARE)
 
@@ -411,13 +411,13 @@ describe('external IdP', () => {
     })
 
     it('binds an account from the built-in IdP era by the email userinfo verifies', async () => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
       userinfo({ sub: 'external-sub', email: ADMIN_EMAIL, email_verified: true })
 
       const res = await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token(BARE)}`))
       expect(await res.json()).toMatchObject({ user: { id: 1, email: ADMIN_EMAIL } })
-      const [row] = testApp.db.select().from(users).all()
+      const [row] = await testApp.db.select().from(users)
       expect(row?.externalSubject).toBe(`${ISSUER} external-sub`)
     })
 
@@ -425,13 +425,13 @@ describe('external IdP', () => {
       ['a deactivated account', { disabledAt: new Date() }],
       ['an account with no role', { role: null }],
     ] as const)('binds %s by the email userinfo verifies, and still refuses it', async (_label, change) => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       await createFirstUser(testApp.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
-      testApp.db.update(users).set(change).run()
+      await testApp.db.update(users).set(change)
       userinfo({ sub: 'external-sub', email: ADMIN_EMAIL, email_verified: true })
 
       expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(BARE)}`))).status).toBe(401)
-      const [row] = testApp.db.select().from(users).all()
+      const [row] = await testApp.db.select().from(users)
       expect(row?.externalSubject).toBe(`${ISSUER} external-sub`)
       // Bound now, so the next request takes the bound path — refused there too.
       fetchSpy.mockClear()
@@ -440,7 +440,7 @@ describe('external IdP', () => {
     })
 
     it('never asks userinfo again once the subject is bound', async () => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       userinfo({ sub: 'external-sub', email: 'owner@example.com', email_verified: true })
       await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token(BARE)}`))
       fetchSpy.mockClear()
@@ -451,7 +451,7 @@ describe('external IdP', () => {
     })
 
     it('asks nothing of userinfo once every account is bound', async () => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       await testApp.app.request('/api/v1/auth/session', as(`Bearer ${await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })}`))
       userinfo({ sub: 'someone-else', email: 'someone@example.com', email_verified: true })
 
@@ -468,10 +468,10 @@ describe('external IdP', () => {
       ['no subject', { email: 'owner@example.com', email_verified: true }],
       ['something other than an object', ['owner@example.com']],
     ])('refuses when userinfo answers with %s', async (_label, body) => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       userinfo(body)
       expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(BARE)}`))).status).toBe(401)
-      expect(testApp.db.select().from(users).all()).toHaveLength(0)
+      expect(await testApp.db.select().from(users)).toHaveLength(0)
     })
 
     it.each([
@@ -480,10 +480,10 @@ describe('external IdP', () => {
       ['answers with something that is not JSON', new Response('<html>', { status: 200 })],
       ['answers with more than a profile', new Response(JSON.stringify({ sub: 'external-sub', email: 'owner@example.com', email_verified: true, pad: 'x'.repeat(100_000) }), { status: 200 })],
     ])('refuses when userinfo %s', async (_label, response) => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       fetchSpy.mockResolvedValue(response)
       expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(BARE)}`))).status).toBe(401)
-      expect(testApp.db.select().from(users).all()).toHaveLength(0)
+      expect(await testApp.db.select().from(users)).toHaveLength(0)
     })
 
     describe('parallel first requests', () => {
@@ -498,7 +498,7 @@ describe('external IdP', () => {
         })
       }
 
-      async function both(testApp: ReturnType<typeof createTestApp>, a: string, b: string): Promise<number[]> {
+      async function both(testApp: Awaited<ReturnType<typeof createTestApp>>, a: string, b: string): Promise<number[]> {
         const responses = await Promise.all([a, b].map((jwt) => testApp.app.request('/api/v1/leads', as(`Bearer ${jwt}`))))
         return responses.map((res) => res.status)
       }
@@ -507,13 +507,13 @@ describe('external IdP', () => {
         ['provisions the operator once on an empty instance', false],
         ['binds an account from the built-in IdP era once', true],
       ])('same subject: %s and lets both in', async (_label, builtin) => {
-        const current = createTestApp({ externalIdp: idp })
+        const current = await createTestApp({ externalIdp: idp })
         if (builtin) await createFirstUser(current.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
         slowUserinfo({ 'external-sub': builtin ? ADMIN_EMAIL : 'owner@example.com' })
 
         expect(await both(current, await token(BARE), await token(BARE))).toEqual([200, 200])
         expect(fetchSpy).toHaveBeenCalledTimes(2)
-        const rows = current.db.select().from(users).all()
+        const rows = await current.db.select().from(users)
         expect(rows).toHaveLength(1)
         expect(rows[0]?.externalSubject).toBe(`${ISSUER} external-sub`)
       })
@@ -522,7 +522,7 @@ describe('external IdP', () => {
         ['provision', false],
         ['bind', true],
       ])('a different subject that loses the %s race is still refused', async (_label, builtin) => {
-        const current = createTestApp({ externalIdp: idp })
+        const current = await createTestApp({ externalIdp: idp })
         if (builtin) await createFirstUser(current.tenant, { email: ADMIN_EMAIL, passwordHash: 'unused', name: 'Admin' })
         // On the bind path both vouch for the one unbound address.
         slowUserinfo(builtin
@@ -532,14 +532,14 @@ describe('external IdP', () => {
         const statuses = await both(current, await token(BARE), await token(BARE, { subject: 'someone-else' }))
         expect(statuses.toSorted()).toEqual([200, 401])
         const winner = statuses[0] === 200 ? 'external-sub' : 'someone-else'
-        const rows = current.db.select().from(users).all()
+        const rows = await current.db.select().from(users)
         expect(rows).toHaveLength(1)
         expect(rows[0]?.externalSubject).toBe(`${ISSUER} ${winner}`)
       })
     })
 
     it('refuses when the provider names no userinfo endpoint', async () => {
-      const testApp = createTestApp({ externalIdp: { ...idp, userinfoEndpoint: async () => undefined } })
+      const testApp = await createTestApp({ externalIdp: { ...idp, userinfoEndpoint: async () => undefined } })
       expect((await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(BARE)}`))).status).toBe(401)
       expect(fetchSpy).not.toHaveBeenCalled()
     })
@@ -549,23 +549,23 @@ describe('external IdP', () => {
       ['times out', () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))],
       ['fails on its side', async () => new Response(null, { status: 503 })],
     ])('fails the request, without a 401, when userinfo %s', async (_label, impl) => {
-      const testApp = createTestApp({ externalIdp: idp })
+      const testApp = await createTestApp({ externalIdp: idp })
       fetchSpy.mockImplementation(impl)
       const res = await testApp.app.request('/api/v1/leads', as(`Bearer ${await token(BARE)}`))
       expect(res.status).toBeGreaterThanOrEqual(500)
-      expect(testApp.db.select().from(users).all()).toHaveLength(0)
+      expect(await testApp.db.select().from(users)).toHaveLength(0)
     })
   })
 
   it('makes no userinfo call for a token that carries its own verified email', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })
     expect((await testApp.app.request('/api/v1/auth/session', as(`Bearer ${jwt}`))).status).toBe(200)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it('still accepts API keys', async () => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const operator = await token({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true })
     const minted = await testApp.app.request('/api/v1/api-keys', as(`Bearer ${operator}`, jsonPost({ name: 'cron' })))
     const { secret } = (await minted.json()) as { secret: string }

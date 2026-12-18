@@ -1,0 +1,805 @@
+import { sql } from 'drizzle-orm'
+import { blob, check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+
+/**
+ * Integer primary keys are rowid aliases, so they survive `VACUUM` — the
+ * `leads_fts` index is keyed on them (see the FTS migration). AUTOINCREMENT
+ * additionally stops a deleted row's id from being handed to a later row,
+ * which would silently repoint links and events at the wrong record.
+ */
+function id() {
+  return integer('id').primaryKey({ autoIncrement: true })
+}
+
+function timestamp(name: string) {
+  return integer(name, { mode: 'timestamp_ms' })
+}
+
+function createdAt() {
+  return timestamp('created_at')
+    .notNull()
+    .$defaultFn(() => new Date())
+}
+
+function updatedAt() {
+  return timestamp('updated_at')
+    .notNull()
+    .$defaultFn(() => new Date())
+    .$onUpdateFn(() => new Date())
+}
+
+/**
+ * A funnel — ADR-0009. The table keeps its kickoff name; everything above the
+ * schema says funnel. The lowest-numbered row is the default, which every route
+ * that names no funnel acts on.
+ */
+export const pipelines = sqliteTable('pipelines', {
+  id: id(),
+  name: text('name').notNull(),
+  /** From display name for this funnel's mail. Empty inherits `email.from_name`. */
+  fromName: text('from_name').notNull().default(''),
+  /**
+   * From address for this funnel's mail. Empty inherits `email.from_address`.
+   * The provider has to allow sending as it — docs/EMAIL.md.
+   */
+  fromAddress: text('from_address').notNull().default(''),
+  /** Where replies to this funnel's acknowledgment land. Empty inherits `email.reply_to`. */
+  replyTo: text('reply_to').notNull().default(''),
+  /** JSON array of addresses for the new-lead notification. Empty: everyone who can sign in. */
+  notifyRecipients: text('notify_recipients').notNull().default('[]'),
+  /**
+   * Approve before send — ADR-0019: `off`, `agents` (mail an API key or
+   * connector writes waits for a person) or `everyone` (all mail waits).
+   */
+  approval: text('approval', { enum: ['off', 'agents', 'everyone'] }).notNull().default('off'),
+  createdAt: createdAt(),
+})
+
+export const stages = sqliteTable(
+  'stages',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Sort order within the pipeline. Not unique: reordering swaps positions. */
+    position: integer('position').notNull(),
+    isTerminal: integer('is_terminal', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * A typed field of this funnel that the PWA asks for when a person moves a
+     * lead in — ADR-0024 (on a terminal stage, the close reason). Skippable,
+     * and never asked of a rule, the API or an agent. Deleting the field
+     * clears it.
+     */
+    askFieldId: integer('ask_field_id').references((): AnySQLiteColumn => funnelFields.id, { onDelete: 'set null' }),
+  },
+  (table) => [index('stages_pipeline_position_idx').on(table.pipelineId, table.position)],
+)
+
+/**
+ * A typed field a funnel defines — ADR-0014. `key` and `type` are fixed once
+ * created; label, options, intake keys and position can change. Values live on
+ * the lead, in `leads.field_values`, keyed by `key`.
+ */
+export const funnelFields = sqliteTable(
+  'funnel_fields',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    label: text('label').notNull(),
+    type: text('type', { enum: ['text', 'number', 'date', 'boolean', 'select', 'multi_select'] }).notNull(),
+    /** JSON array of `{ value, label }`; empty for every type but the two selects. */
+    options: text('options').notNull().default('[]'),
+    /** JSON array of the intake form keys that fill this field. */
+    intakeKeys: text('intake_keys').notNull().default('[]'),
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('funnel_fields_pipeline_key_idx').on(table.pipelineId, table.key),
+    index('funnel_fields_pipeline_position_idx').on(table.pipelineId, table.position),
+  ],
+)
+
+/**
+ * A screening checklist item a funnel defines — ADR-0014. `key` is fixed once
+ * created; the question and position can change. Results live on the lead, in
+ * `leads.checklist`, keyed by `key`.
+ */
+export const funnelChecklistItems = sqliteTable(
+  'funnel_checklist_items',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    question: text('question').notNull(),
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('funnel_checklist_items_pipeline_key_idx').on(table.pipelineId, table.key),
+    index('funnel_checklist_items_pipeline_position_idx').on(table.pipelineId, table.position),
+  ],
+)
+
+/**
+ * A stage-timer rule — ADR-0014: after a time condition in one stage, move the
+ * lead to another stage of the same funnel. Created disabled; enabled only
+ * against a preview's count. The one unattended writer in Philo.
+ */
+export const stageRules = sqliteTable(
+  'stage_rules',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    // The service refuses to delete a stage a rule names; the cascade is only
+    // for a whole funnel going, which takes its stages and rules together.
+    fromStageId: integer('from_stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'cascade' }),
+    /**
+     * The time condition, optional since ADR-0016: `condition` and `hours` are
+     * both set or both null, and a rule with neither tests only its answers.
+     */
+    condition: text('condition', { enum: ['time_in_stage', 'no_contact'] }),
+    hours: integer('hours'),
+    /** Answer conditions, all of which must hold — ADR-0016. A JSON list. */
+    answers: text('answers').notNull().default('[]'),
+    toStageId: integer('to_stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'cascade' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    createdAt: createdAt(),
+    /** Who created it, in the timeline's words. */
+    actor: text('actor').notNull(),
+  },
+  (table) => [
+    index('stage_rules_pipeline_idx').on(table.pipelineId),
+    index('stage_rules_from_stage_idx').on(table.fromStageId),
+    check('stage_rules_answers_json', sql`json_valid(${table.answers})`),
+    check('stage_rules_time_pair', sql`(${table.condition} IS NULL) = (${table.hours} IS NULL)`),
+  ],
+)
+
+export const intakeForms = sqliteTable('intake_forms', {
+  id: id(),
+  name: text('name').notNull(),
+  /** Unguessable slug in the public POST URL. Identifies a form; never authenticates. */
+  formKey: text('form_key').notNull().unique(),
+  /** JSON array of origins echoed on CORS preflight. */
+  allowedOrigins: text('allowed_origins').notNull().default('[]'),
+  /**
+   * The funnel a submission is filed into — ADR-0009. Nullable only because
+   * SQLite cannot add a NOT NULL foreign key to existing rows; null means the
+   * default funnel.
+   */
+  pipelineId: integer('pipeline_id').references(() => pipelines.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+})
+
+export const leads = sqliteTable(
+  'leads',
+  {
+    id: id(),
+    name: text('name'),
+    email: text('email'),
+    phone: text('phone'),
+    source: text('source'),
+    /** Null for leads created through REST or MCP rather than an intake form. */
+    formId: integer('form_id').references(() => intakeForms.id, { onDelete: 'set null' }),
+    currentStageId: integer('current_stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'restrict' }),
+    /** Raw intake payload minus the reserved keys — see ADR-0003. */
+    fields: text('fields').notNull().default('{}'),
+    /** What users and agents add as the lead moves through the funnel — ADR-0008. */
+    details: text('details').notNull().default('{}'),
+    isSpam: integer('is_spam', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * When the lead entered `current_stage_id` — ADR-0014. Written with every
+     * insert and every stage change, in the same statement. The SQL default only
+     * exists so the column could be added to a table with rows; the migration
+     * backfilled those, and every write since sets it.
+     */
+    stageEnteredAt: timestamp('stage_entered_at')
+      .notNull()
+      .default(sql`0`)
+      .$defaultFn(() => new Date()),
+    /**
+     * The latest time the business reached the lead — ADR-0014. Until two-way
+     * email, only a note logged as a contact moves it, and never backwards.
+     */
+    lastContactAt: timestamp('last_contact_at'),
+    /**
+     * The latest reply from the lead — ADR-0019: the date of a matched inbound
+     * message that is not an auto-reply, clamped to now and to the lead's
+     * creation, never moved backwards.
+     */
+    lastReplyAt: timestamp('last_reply_at'),
+    /**
+     * The local part of the lead's reply address — ADR-0019, ADR-0020: 10
+     * random base32 characters, made when the first email with it is sent and
+     * never reused. Goes with the row, so mail to a deleted lead is refused.
+     */
+    replyToken: text('reply_token'),
+    /**
+     * The next thing promised to the lead — ADR-0017: local wall-clock text in
+     * the instance's time zone, `YYYY-MM-DD` (a day) or `YYYY-MM-DDTHH:MM` (a
+     * time that day). Null when nothing is owed. ISO text sorts as stored.
+     */
+    nextStepAt: text('next_step_at'),
+    /** A short note on the next step, up to 200 characters. Null without `next_step_at`. */
+    nextStepNote: text('next_step_note'),
+    /**
+     * Typed values for the fields the lead's funnel defines, keyed by field key
+     * — ADR-0014. The service checks types; the database only that it is JSON.
+     * Its `json_valid` CHECK is on the column itself, written by hand in
+     * 0016_typed_fields.sql: as a table-level check here, drizzle-kit would
+     * rebuild `leads` to add it, dropping the FTS triggers.
+     */
+    fieldValues: text('field_values').notNull().default('{}'),
+    /** JSON array of field keys whose intake answer did not fit the field's type. No values. */
+    fieldIssues: text('field_issues').notNull().default('[]'),
+    /**
+     * Checklist results by item key — ADR-0014: `{ result, answer, at, by }`.
+     * The overall result is derived from the funnel's current items, never
+     * stored. Not searched. Its `json_valid` CHECK is on the column, written by
+     * hand in its migration, for the reason given on `field_values`.
+     */
+    checklist: text('checklist').notNull().default('{}'),
+    /**
+     * Where the lead came from — ADR-0018: UTM tags, the referrer's host, the
+     * landing path and platform click ids, filled once at intake and never
+     * changed. Not searched (the same values are in `fields`). Its `json_valid`
+     * CHECK is on the column, for the reason given on `field_values`.
+     */
+    attribution: text('attribution').notNull().default('{}'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index('leads_current_stage_idx').on(table.currentStageId),
+    index('leads_stage_entered_at_idx').on(table.stageEnteredAt),
+    index('leads_last_contact_at_idx').on(table.lastContactAt),
+    index('leads_last_reply_at_idx').on(table.lastReplyAt),
+    uniqueIndex('leads_reply_token_idx').on(table.replyToken),
+    index('leads_next_step_at_idx').on(table.nextStepAt),
+    index('leads_created_at_idx').on(table.createdAt),
+    index('leads_email_idx').on(table.email),
+    index('leads_is_spam_idx').on(table.isSpam),
+    // The FTS trigger walks this with `json_tree`, which errors on malformed
+    // input; rejecting it at write time keeps a bad write from wedging inserts.
+    check('leads_fields_json', sql`json_valid(${table.fields})`),
+    check('leads_details_json', sql`json_valid(${table.details})`),
+  ],
+)
+
+/**
+ * Append-only timeline. A log, never the source of truth — nothing replays it,
+ * and on disagreement the row it describes wins.
+ */
+export const leadEvents = sqliteTable(
+  'lead_events',
+  {
+    id: id(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    type: text('type', {
+      enum: [
+        'created',
+        'stage_changed',
+        'note_added',
+        'email_sent',
+        'details_changed',
+        'attachment_added',
+        'attachment_removed',
+        'fields_changed',
+        'checklist_updated',
+        'next_step_changed',
+        'message_sent',
+        'message_failed',
+        'message_received',
+        'message_drafted',
+      ],
+    }).notNull(),
+    payload: text('payload').notNull().default('{}'),
+    /**
+     * Who caused it: `user:<id>`, `api_key:<id>`, `oauth:<client_id>`,
+     * `form:<form_key>`, `system`.
+     */
+    actor: text('actor').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('lead_events_lead_created_idx').on(table.leadId, table.createdAt),
+    check('lead_events_payload_json', sql`json_valid(${table.payload})`),
+  ],
+)
+
+/**
+ * Every email to (and, from 5.3, from) a lead — ADR-0019. The timeline's
+ * `message_*` events carry only the id; the body lives here and goes with the
+ * lead. A queued row is the durable send queue: the sender retries from
+ * `next_attempt_at`, so a restart loses nothing.
+ */
+export const leadMessages = sqliteTable(
+  'lead_messages',
+  {
+    id: id(),
+    leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['out', 'in'] }).notNull(),
+    /** `received` is inbound filed on a lead; `unmatched` waits in the review queue with no lead. */
+    status: text('status', { enum: ['draft', 'queued', 'sent', 'failed', 'received', 'unmatched'] }).notNull(),
+    /** `imported`: forwarded to the lead's address by someone in the business, or uploaded as a .eml (5.5). */
+    kind: text('kind', { enum: ['composed', 'stage_email', 'reply', 'imported'] }).notNull(),
+    fromAddr: text('from_addr').notNull(),
+    toAddr: text('to_addr').notNull(),
+    subject: text('subject').notNull(),
+    bodyText: text('body_text').notNull(),
+    /** Outbound from a template only: the HTML the operator wrote, rendered. Never inbound HTML. */
+    bodyHtml: text('body_html'),
+    /**
+     * The RFC 5322 Message-ID, angle brackets included: the one Philo set, or
+     * the sender's on inbound mail. A second copy of an inbound Message-ID is
+     * the same mail delivered again, and is not filed twice.
+     */
+    messageId: text('message_id').notNull(),
+    /** Inbound: the `In-Reply-To` header as received, for threading. */
+    inReplyTo: text('in_reply_to'),
+    /** Inbound: an auto-reply or bulk mail, which never moves `last_reply_at`. */
+    auto: integer('auto', { mode: 'boolean' }).notNull().default(false),
+    /**
+   * JSON list of labels on the message: `unverified` (failed DMARC, ADR-0020),
+   * `unsplit` (a forward kept whole), `sensitive` plus `id_number`,
+   * `birth_date` or `document` (ADR-0019 D1, a label only).
+   */
+    flags: text('flags').notNull().default('[]'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at'),
+    lastError: text('last_error'),
+    actor: text('actor').notNull(),
+    /** Approve before send — ADR-0019: the person whose approval sent a draft, and when. */
+    approvedBy: text('approved_by'),
+    approvedAt: timestamp('approved_at'),
+    createdAt: createdAt(),
+    sentAt: timestamp('sent_at'),
+  },
+  (table) => [
+    index('lead_messages_lead_idx').on(table.leadId, table.id),
+    index('lead_messages_queue_idx').on(table.status, table.nextAttemptAt),
+    uniqueIndex('lead_messages_message_id_idx').on(table.messageId),
+  ],
+)
+
+/**
+ * Attachments on mail waiting in the review queue — ADR-0019 (5.5). Held here,
+ * with no lead, until the message is assigned (they become lead attachments
+ * then) or discarded or purged (they go with it).
+ */
+export const heldAttachments = sqliteTable(
+  'held_attachments',
+  {
+    id: id(),
+    messageId: integer('message_id')
+      .notNull()
+      .references(() => leadMessages.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    size: integer('size').notNull(),
+    /** Bytes from before ADR-0027, until the boot move empties it. New rows use `blobKey`. */
+    data: blob('data', { mode: 'buffer' }),
+    /** Where the bytes live in the blob store — ADR-0027. Null only on a row not yet moved. */
+    blobKey: text('blob_key'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('held_attachments_message_idx').on(table.messageId),
+    uniqueIndex('held_attachments_blob_key_idx').on(table.blobKey),
+  ],
+)
+
+/**
+ * Files on a lead — ADR-0008. The bytes live in the blob store under `blob_key`
+ * (ADR-0027); rows from before it keep them in `lead_attachment_blobs` until
+ * the boot move carries them over.
+ */
+export const leadAttachments = sqliteTable(
+  'lead_attachments',
+  {
+    id: id(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    /** Where the bytes live in the blob store — ADR-0027. Null only on a row not yet moved. */
+    blobKey: text('blob_key'),
+    /** Same vocabulary as `lead_events.actor`. */
+    actor: text('actor').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('lead_attachments_lead_idx').on(table.leadId),
+    uniqueIndex('lead_attachments_blob_key_idx').on(table.blobKey),
+  ],
+)
+
+/**
+ * Blob keys whose row is gone, waiting for their bytes to be deleted — ADR-0027.
+ * Filled by triggers on `lead_attachments` and `held_attachments`, so every way
+ * a row goes (its own delete, a lead's or a message's cascade) is caught in the
+ * same transaction. A key still named by a row is skipped, not deleted.
+ */
+export const blobDeletions = sqliteTable('blob_deletions', {
+  blobKey: text('blob_key').primaryKey(),
+  createdAt: createdAt(),
+})
+
+/** Pre-ADR-0027 attachment bytes. Emptied by the boot move; dropped in a later release. */
+export const leadAttachmentBlobs = sqliteTable('lead_attachment_blobs', {
+  attachmentId: integer('attachment_id')
+    .primaryKey()
+    .references(() => leadAttachments.id, { onDelete: 'cascade' }),
+  data: blob('data', { mode: 'buffer' }).notNull(),
+})
+
+/** One per trigger per funnel — ADR-0009. */
+export const emailTemplates = sqliteTable(
+  'email_templates',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    /**
+     * `new_lead_notify`, `new_lead_ack`, or `stage_changed:<stage id>` for an
+     * email a person may send on moving a lead into that stage — ADR-0019.
+     * Checked by `isEmailTrigger` in email/templates.ts; SQLite holds text.
+     */
+    trigger: text('trigger').$type<'new_lead_notify' | 'new_lead_ack' | `stage_changed:${number}`>().notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    /**
+     * The plain-text part's Handlebars source, when the operator wrote one
+     * (#175). Null: it is made from the rendered HTML each time it is sent.
+     */
+    textBody: text('text_body'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex('email_templates_pipeline_trigger_idx').on(table.pipelineId, table.trigger)],
+)
+
+/** Everything configurable that the process does not need before it can serve. */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: updatedAt(),
+})
+
+export const users = sqliteTable('users', {
+  id: id(),
+  email: text('email').notNull().unique(),
+  /** argon2id. */
+  passwordHash: text('password_hash').notNull(),
+  name: text('name'),
+  /**
+   * `<iss> <sub>` from an external IdP — ADR-0006. The stable identity the
+   * operator is bound to once seen; an email address can change at the IdP,
+   * this cannot.
+   */
+  externalSubject: text('external_subject').unique(),
+  /**
+   * `user` or `admin` — ADR-0012. Null means the account has no access (an
+   * external IdP stopped granting it a scope). Enforced in code rather than by
+   * a CHECK, which SQLite could only add by rebuilding the table.
+   */
+  role: text('role', { enum: ['user', 'admin'] }),
+  /** When the role was last confirmed by the IdP; API keys of an external account depend on it. */
+  roleConfirmedAt: timestamp('role_confirmed_at'),
+  /** Set when an admin deactivates the account. Every credential it holds is refused. */
+  disabledAt: timestamp('disabled_at'),
+  /**
+   * Whether the daily follow-up digest reaches this person — ADR-0017. On by
+   * default; each person turns it off for themselves, both channels at once.
+   */
+  followUpDigest: integer('follow_up_digest', { mode: 'boolean' }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
+/**
+ * One-time links into the built-in IdP — ADR-0012. An `invite` lets a new
+ * person set their name and password; a `reset` sets a new password. Hashed
+ * at rest, like every other credential: the row is the secret until it is used.
+ */
+export const accountLinks = sqliteTable(
+  'account_links',
+  {
+    id: id(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    purpose: text('purpose', { enum: ['invite', 'reset'] }).notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    /** Voiding a link moves this to the moment it was voided, so an unused one still says an invite is pending. */
+    expiresAt: timestamp('expires_at').notNull(),
+    /** The admin who issued it. Null when the server's command printed it. */
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    usedAt: timestamp('used_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('account_links_user_idx').on(table.userId)],
+)
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    /** The session token itself, hashed — a stolen DB must not yield live sessions. */
+    tokenHash: text('token_hash').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [index('sessions_expires_at_idx').on(table.expiresAt)],
+)
+
+export const apiKeys = sqliteTable('api_keys', {
+  id: id(),
+  name: text('name').notNull(),
+  keyHash: text('key_hash').notNull().unique(),
+  /** Leading `philo_…` characters, so the UI can label a key it can never show again. */
+  keyPrefix: text('key_prefix').notNull(),
+  /**
+   * Whose key it is: the key acts with this user's authority — ADR-0007.
+   * Nullable only because SQLite cannot add a NOT NULL column to existing
+   * rows; the migration backfills it, and a key without one resolves to nobody.
+   */
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp('last_used_at'),
+})
+
+/**
+ * Clients registered through RFC 7591 dynamic registration — DESIGN.md (Auth and
+ * access). Nobody types these in: an MCP client that wants OAuth registers
+ * itself, so the table is written by strangers and pruned in clients.ts.
+ */
+export const oauthClients = sqliteTable('oauth_clients', {
+  /** The `client_id` handed out at registration. A UUID; never guessed, only echoed. */
+  clientId: text('client_id').primaryKey(),
+  /** SHA-256 of the issued secret. Null for a public client (`token_endpoint_auth_method: none`). */
+  clientSecretHash: text('client_secret_hash'),
+  /** Whatever the client called itself. Untrusted display text — escape it. */
+  clientName: text('client_name'),
+  /** JSON array of registered redirect URIs. */
+  redirectUris: text('redirect_uris').notNull(),
+  clientUri: text('client_uri'),
+  tokenEndpointAuthMethod: text('token_endpoint_auth_method').notNull(),
+  createdAt: createdAt(),
+})
+
+/**
+ * One-shot authorization codes. Hashed at rest for the same reason session
+ * tokens are: the row is the credential until it is redeemed.
+ */
+export const authorizationCodes = sqliteTable(
+  'authorization_codes',
+  {
+    codeHash: text('code_hash').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Where the code was sent. The token request must present the same one. */
+    redirectUri: text('redirect_uri').notNull(),
+    /** PKCE S256 challenge. Only S256 is accepted, so the method needs no column. */
+    codeChallenge: text('code_challenge').notNull(),
+    /** RFC 8707 target, when the client named one. */
+    resource: text('resource'),
+    scope: text('scope').notNull(),
+    /** OIDC: echoed into the id_token so the client can tie it to its request. */
+    nonce: text('nonce'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [index('authorization_codes_expires_at_idx').on(table.expiresAt)],
+)
+
+export const accessTokens = sqliteTable(
+  'access_tokens',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    resource: text('resource'),
+    scope: text('scope').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [index('access_tokens_expires_at_idx').on(table.expiresAt)],
+)
+
+/** Rotated on every use: redeeming one deletes it and issues its replacement. */
+export const refreshTokens = sqliteTable(
+  'refresh_tokens',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    resource: text('resource'),
+    scope: text('scope').notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [index('refresh_tokens_expires_at_idx').on(table.expiresAt)],
+)
+
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: id(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('push_subscriptions_endpoint_idx').on(table.endpoint)],
+)
+
+/**
+ * Outbound change notifications — ADR-0010. The secret is kept as-is because
+ * every delivery is signed with it; it is shown once, at creation.
+ */
+export const webhooks = sqliteTable('webhooks', {
+  id: id(),
+  url: text('url').notNull(),
+  /** Null: every funnel. */
+  pipelineId: integer('pipeline_id').references(() => pipelines.id, { onDelete: 'cascade' }),
+  /** JSON array of change types; empty means every type. */
+  events: text('events').notNull().default('[]'),
+  secret: text('secret').notNull(),
+  /**
+   * One header a receiver authenticates by, sent beside the signature — ADR-0011.
+   * Both null or both set; the value is kept as-is because it is sent, and never listed.
+   */
+  authHeaderName: text('auth_header_name'),
+  authHeaderValue: text('auth_header_value'),
+  /** The credential that registered it, as the timeline names actors. */
+  actor: text('actor').notNull(),
+  createdAt: createdAt(),
+  /** The last attempt's outcome, for the settings screen. Null until the first one. */
+  lastAttemptAt: timestamp('last_attempt_at'),
+  /** The HTTP status; null when there was none — a timeout or a refused connection. */
+  lastStatus: integer('last_status'),
+  lastError: text('last_error'),
+})
+
+/**
+ * A funnel's link to one ad platform account — ADR-0015. Off when created. The
+ * provider is code, never configuration: `provider` names an adapter shipped in
+ * this release. `secret` holds the adapter's credentials, kept as-is because
+ * sending needs them, and never listed.
+ */
+export const conversionConnections = sqliteTable(
+  'conversion_connections',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    /** JSON object: the adapter's non-secret settings, such as an account id. */
+    config: text('config').notNull().default('{}'),
+    /** JSON object of the adapter's credentials, or null when none are set. */
+    secret: text('secret'),
+    /** JSON array of `{ stageId, eventName }`: the stages reported, and what each is called. */
+    stageEvents: text('stage_events').notNull().default('[]'),
+    /** JSON object: the adapter's id type to the intake key in `fields` that holds it. */
+    clickIdKeys: text('click_id_keys').notNull().default('{}'),
+    /** JSON array of the contact identifiers sent, hashed: `"email"`, `"phone"` — ADR-0023. */
+    contactFields: text('contact_fields').notNull().default('["email","phone"]'),
+    requirePlatformId: integer('require_platform_id', { mode: 'boolean' }).notNull().default(true),
+    /** Intake key whose answer must be true for a lead to be sent. Empty: not checked. */
+    consentKey: text('consent_key').notNull().default(''),
+    /** Calling code for a phone written without `+`. Empty: such a number is not sent. */
+    phoneCountryCode: text('phone_country_code').notNull().default(''),
+    actor: text('actor').notNull(),
+    createdAt: createdAt(),
+    lastAttemptAt: timestamp('last_attempt_at'),
+    /** The HTTP status; null when there was none — a timeout or a refused connection. */
+    lastStatus: integer('last_status'),
+    lastError: text('last_error'),
+  },
+  (table) => [uniqueIndex('conversion_connections_pipeline_provider_idx').on(table.pipelineId, table.provider)],
+)
+
+/**
+ * What each connection already reported — ADR-0023: one row per lead, event and
+ * connection, claimed when the conversion is queued and stamped when it went.
+ * A row whose `sent_at` is null is a send in flight.
+ */
+export const conversionSends = sqliteTable(
+  'conversion_sends',
+  {
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => conversionConnections.id, { onDelete: 'cascade' }),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    eventName: text('event_name').notNull(),
+    sentAt: timestamp('sent_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.leadId, table.eventName] })],
+)
+
+/**
+ * People who asked not to be shared with ad platforms — ADR-0023. Hashes only,
+ * and no link to a lead, so an entry outlives the lead it came from.
+ */
+export const conversionSuppressions = sqliteTable(
+  'conversion_suppressions',
+  {
+    id: id(),
+    /** `email` or `phone`. */
+    kind: text('kind').notNull(),
+    /** SHA-256 hex of the normalized email or the E.164 digits. */
+    hash: text('hash').notNull(),
+    actor: text('actor').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('conversion_suppressions_kind_hash_idx').on(table.kind, table.hash)],
+)
+
+/**
+ * A saved view on the lead list — ADR-0024: a name, a search string in the
+ * ADR-0022 syntax and an optional sort. The server stores the string and never
+ * parses it. `ownerId` null means shared; `createdBy` is who may change it
+ * besides an admin, and outlives a deleted user as null.
+ */
+export const savedViews = sqliteTable(
+  'saved_views',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    query: text('query').notNull(),
+    /** A `GET /leads` sort key, or null for the list's default order. */
+    sort: text('sort'),
+    /** `asc` or `desc`; null takes the sort's own default. */
+    sortOrder: text('sort_order'),
+    ownerId: integer('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index('saved_views_owner_idx').on(table.ownerId)],
+)

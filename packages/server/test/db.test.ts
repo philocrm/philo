@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Db } from '../src/db/index.ts'
 import { DB_FILENAME, MIGRATIONS_DIR, openDatabase } from '../src/db/index.ts'
-import * as schema from '../src/db/schema.ts'
+import * as schema from '../src/db/sqlite/schema.ts'
 import {
   DEFAULT_EMAIL_TEMPLATES,
   DEFAULT_PIPELINE_NAME,

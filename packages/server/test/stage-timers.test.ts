@@ -15,8 +15,8 @@ import {
 
 // ADR-0014's first slice: time in stage, last contact, and the timeline read.
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 const HOUR = 3_600_000
@@ -45,7 +45,7 @@ async function submit(testApp: TestApp, payload: Record<string, unknown>): Promi
     body: JSON.stringify(payload),
   })
   if (res.status !== 201) throw new Error(`intake failed: ${res.status} ${await res.text()}`)
-  const [lead] = testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id)).all().slice(-1)
+  const [lead] = (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).slice(-1)
   return lead!.id
 }
 
@@ -65,14 +65,14 @@ function note(testApp: TestApp, authorization: string, id: number, body: Record<
   return testApp.app.request(`/api/v1/leads/${id}/notes`, jsonPost(body, { authorization }))
 }
 
-function stageIds(testApp: TestApp): number[] {
-  return testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position)).all().map((s) => s.id)
+async function stageIds(testApp: TestApp): Promise<number[]> {
+  return (await testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position))).map((s) => s.id)
 }
 
 /** Ages a lead: as if it arrived, entered its stage, or was last contacted that many hours ago. */
-function age(testApp: TestApp, id: number, set: { created?: number; entered?: number; contacted?: number | null }) {
+async function age(testApp: TestApp, id: number, set: { created?: number; entered?: number; contacted?: number | null }) {
   const at = (hours: number) => new Date(Date.now() - hours * HOUR)
-  testApp.db
+  await testApp.db
     .update(leads)
     .set({
       ...(set.created === undefined ? {} : { createdAt: at(set.created) }),
@@ -80,12 +80,11 @@ function age(testApp: TestApp, id: number, set: { created?: number; entered?: nu
       ...(set.contacted === undefined ? {} : { lastContactAt: set.contacted === null ? null : at(set.contacted) }),
     })
     .where(eq(leads.id, id))
-    .run()
 }
 
 describe('stage_entered_at', () => {
   it('is the creation instant for a lead from intake, with no contact yet', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -95,7 +94,7 @@ describe('stage_entered_at', () => {
   })
 
   it('is the creation instant for a lead filed through the API', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request('/api/v1/leads', jsonPost({ name: 'Pat', phone: '555-0100' }, { authorization }))
     expect(res.status).toBe(201)
@@ -105,11 +104,11 @@ describe('stage_entered_at', () => {
   })
 
   it('restarts when the lead changes stage, and not on a move to the stage it is in', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const [newStage, contacted] = stageIds(testApp)
-    age(testApp, id, { created: 50, entered: 50 })
+    const [newStage, contacted] = await stageIds(testApp)
+    await age(testApp, id, { created: 50, entered: 50 })
     const before = (await getLead(testApp, authorization, id)).stageEnteredAt
 
     await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: newStage }, { authorization }))
@@ -125,7 +124,7 @@ describe('stage_entered_at', () => {
 
 describe('contact notes', () => {
   it('a note without a contact kind is not a contact', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -137,7 +136,7 @@ describe('contact notes', () => {
   })
 
   it('a contact note sets last contact to now and records its kind', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -153,10 +152,10 @@ describe('contact notes', () => {
   })
 
   it('a backdated contact counts from when it happened', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    age(testApp, id, { created: 72 })
+    await age(testApp, id, { created: 72 })
     const yesterday = new Date(Date.now() - 24 * HOUR).toISOString()
 
     const res = await note(testApp, authorization, id, { note: 'Spoke yesterday.', contact: 'meeting', contactedAt: yesterday })
@@ -167,10 +166,10 @@ describe('contact notes', () => {
   })
 
   it('a late entry for an older contact never moves the clock backwards', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    age(testApp, id, { created: 72 })
+    await age(testApp, id, { created: 72 })
     const recent = new Date(Date.now() - 2 * HOUR).toISOString()
     const older = new Date(Date.now() - 48 * HOUR).toISOString()
 
@@ -183,11 +182,11 @@ describe('contact notes', () => {
   })
 
   it('accepts a bare date, as midnight UTC', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const day = new Date(Date.now() - 5 * 24 * HOUR).toISOString().slice(0, 10)
-    age(testApp, id, { created: 24 * 10 })
+    await age(testApp, id, { created: 24 * 10 })
 
     const res = await note(testApp, authorization, id, { note: 'Called.', contact: 'call', contactedAt: day })
     expect(res.status).toBe(200)
@@ -196,7 +195,7 @@ describe('contact notes', () => {
   })
 
   it('treats a time a little ahead of the server as now', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const ahead = new Date(Date.now() + CONTACTED_AT_SKEW_MS / 2).toISOString()
@@ -217,7 +216,7 @@ describe('contact notes', () => {
 
     ['a time in the future', { note: 'Hi', contact: 'call', contactedAt: new Date(Date.now() + 2 * HOUR).toISOString() }, 'invalid_contacted_at'],
   ])('400s %s and writes nothing', async (_label, body, error) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -232,10 +231,10 @@ describe('contact notes', () => {
   it.each(['2025-02-30T10:00:00Z', '2025-02-30', '2025-13-01', '2025-06-10T24:00:00Z', '2025-06-10T10:60:00Z'])(
     'refuses %s, which is not a real time, even for a lead old enough to have one',
     async (contactedAt) => {
-      const testApp = createTestApp()
+      const testApp = await createTestApp()
       const authorization = await setupAdmin(testApp)
       const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-      age(testApp, id, { created: 24 * 365 * 3 })
+      await age(testApp, id, { created: 24 * 365 * 3 })
 
       const res = await note(testApp, authorization, id, { note: 'Called.', contact: 'call', contactedAt })
       expect(res.status).toBe(400)
@@ -244,7 +243,7 @@ describe('contact notes', () => {
   )
 
   it("takes today's date for a lead that came in today, recorded no earlier than the lead", async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const today = new Date().toISOString().slice(0, 10)
@@ -257,7 +256,7 @@ describe('contact notes', () => {
   })
 
   it("takes tomorrow's UTC date as today for a caller ahead of UTC, but not a day past that", async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
@@ -272,10 +271,10 @@ describe('contact notes', () => {
   })
 
   it('refuses a contact dated before the lead existed', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    age(testApp, id, { created: 10 })
+    await age(testApp, id, { created: 10 })
 
     const res = await note(testApp, authorization, id, {
       note: 'Called.',
@@ -293,13 +292,13 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
     const fresh = await submit(testApp, { name: 'Fresh', email: 'fresh@example.com' })
     const stale = await submit(testApp, { name: 'Stale', email: 'stale@example.com' })
     const old = await submit(testApp, { name: 'Old', email: 'old@example.com' })
-    age(testApp, fresh, { created: 1, entered: 1, contacted: null })
-    age(testApp, stale, { created: 100, entered: 30, contacted: 60 })
-    age(testApp, old, { created: 200, entered: 200, contacted: 5 })
+    await age(testApp, fresh, { created: 1, entered: 1, contacted: null })
+    await age(testApp, stale, { created: 100, entered: 30, contacted: 60 })
+    await age(testApp, old, { created: 200, entered: 200, contacted: 5 })
   }
 
   it('filters by hours in stage', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await three(testApp)
     expect(await listNames(testApp, authorization, '?inStageOver=24')).toEqual(['Stale', 'Old'])
@@ -307,7 +306,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
   })
 
   it('filters by hours without contact, counting a never-contacted lead as over', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await three(testApp)
     expect(await listNames(testApp, authorization, '?noContactOver=48')).toEqual(['Fresh', 'Stale'])
@@ -315,7 +314,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
   })
 
   it('sorts by time entered, either way', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await three(testApp)
     expect(await listNames(testApp, authorization, '?sort=stageEntered&order=asc')).toEqual(['Old', 'Stale', 'Fresh'])
@@ -323,7 +322,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
   })
 
   it('sorts by last contact with never-contacted leads last, either way', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await three(testApp)
     expect(await listNames(testApp, authorization, '?sort=lastContact&order=desc')).toEqual(['Old', 'Stale', 'Fresh'])
@@ -331,7 +330,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
   })
 
   it('keeps creation order newest first by default', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     await three(testApp)
     expect(await listNames(testApp, authorization, '')).toEqual(['Fresh', 'Stale', 'Old'])
@@ -347,7 +346,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
     '?sort=relevance',
     '?order=sideways',
   ])('400s %s', async (query) => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const res = await testApp.app.request(`/api/v1/leads${query}`, { headers: { authorization } })
     expect(res.status).toBe(400)
@@ -357,7 +356,7 @@ describe('GET /api/v1/leads timer filters and sorts', () => {
 describe('GET /api/v1/leads/:id/events', () => {
   async function busyLead(testApp: TestApp, authorization: string): Promise<number> {
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    const [, contacted] = stageIds(testApp)
+    const [, contacted] = await stageIds(testApp)
     await note(testApp, authorization, id, { note: 'First.' })
     await testApp.app.request(`/api/v1/leads/${id}/stage`, jsonPost({ stageId: contacted }, { authorization }))
     await note(testApp, authorization, id, { note: 'Called.', contact: 'call' })
@@ -370,7 +369,7 @@ describe('GET /api/v1/leads/:id/events', () => {
   }
 
   it('pages the timeline newest first', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await busyLead(testApp, authorization)
 
@@ -386,7 +385,7 @@ describe('GET /api/v1/leads/:id/events', () => {
   })
 
   it('narrows to the types asked for', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await busyLead(testApp, authorization)
 
@@ -399,7 +398,7 @@ describe('GET /api/v1/leads/:id/events', () => {
   })
 
   it('400s an unknown type or a bad page, and 404s an unknown lead', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -412,17 +411,17 @@ describe('GET /api/v1/leads/:id/events', () => {
   })
 
   it('is open to a user as well as an admin — ADR-0012', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)
     const id = await busyLead(testApp, admin)
-    const user = await operatorAuth(testApp, createPerson(testApp, { role: 'user' }))
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
     const page = await events(testApp, user, id)
     expect(page.status).toBe(200)
     expect(page.body.total).toBe(4)
   })
 
   it('requires a credential', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const res = await testApp.app.request(`/api/v1/leads/${id}/events`)

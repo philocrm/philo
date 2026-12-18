@@ -24,8 +24,8 @@ import {
   type TestApp,
 } from './support/app.ts'
 
-afterEach(() => {
-  cleanupTestApps()
+afterEach(async () => {
+  await cleanupTestApps()
 })
 
 function as(authorization: string, init: RequestInit = {}): RequestInit {
@@ -39,7 +39,7 @@ function json(method: string, body: unknown, authorization: string): RequestInit
 /** An admin (the first account) and a user, each with a PWA token. */
 async function twoPeople(testApp: TestApp): Promise<{ admin: string; user: string; userId: number }> {
   const admin = await setupAdmin(testApp)
-  const userId = createPerson(testApp)
+  const userId = await createPerson(testApp)
   return { admin, user: await operatorAuth(testApp, userId), userId }
 }
 
@@ -111,7 +111,7 @@ async function call(
 
 describe('the route walk — ADR-0012, deny by default', () => {
   it('classifies every route the server registers', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, user } = await twoPeople(testApp)
     const userRoutes = new Set(USER_API_ROUTES.map(([method, path]) => `${method} ${path}`))
 
@@ -141,14 +141,14 @@ describe('the route walk — ADR-0012, deny by default', () => {
     expect(wrong).toEqual([])
   })
 
-  it('lists no user route the server does not have', () => {
-    const testApp = createTestApp()
+  it('lists no user route the server does not have', async () => {
+    const testApp = await createTestApp()
     const registered = new Set(registeredRoutes(testApp).map(({ method, path }) => `${method} ${path}`))
     expect(USER_API_ROUTES.map(([method, path]) => `${method} ${path}`).filter((key) => !registered.has(key))).toEqual([])
   })
 
   it('keeps a route added later admin-only until someone lists it', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, user } = await twoPeople(testApp)
     const { Hono } = await import('hono')
     const extra = new Hono()
@@ -160,7 +160,7 @@ describe('the route walk — ADR-0012, deny by default', () => {
   })
 
   it('answers HEAD like GET', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { user } = await twoPeople(testApp)
     expect((await testApp.app.request(`${API_PREFIX}/stages`, as(user, { method: 'HEAD' }))).ok).toBe(true)
     expect((await testApp.app.request(`${API_PREFIX}/webhooks`, as(user, { method: 'HEAD' }))).status).toBe(403)
@@ -169,7 +169,7 @@ describe('the route walk — ADR-0012, deny by default', () => {
 
 describe('what a user may do', () => {
   it('works a lead end to end', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { user } = await twoPeople(testApp)
     const api = (path: string, init?: RequestInit) => testApp.app.request(`${API_PREFIX}${path}`, init)
 
@@ -202,7 +202,7 @@ describe('what a user may do', () => {
   })
 
   it('manages their own API keys and devices', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { user } = await twoPeople(testApp)
     const api = (path: string, init?: RequestInit) => testApp.app.request(`${API_PREFIX}${path}`, init)
 
@@ -219,7 +219,7 @@ describe('what a user may do', () => {
   })
 
   it('is refused configuration, reads included', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { user } = await twoPeople(testApp)
     const refused: [string, string, unknown?][] = [
       ['POST', '/funnels', { name: 'Sales' }],
@@ -257,7 +257,7 @@ describe('what a user may do', () => {
 
 describe('what an admin may do', () => {
   it('configures the instance', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin } = await twoPeople(testApp)
     const api = (path: string, init?: RequestInit) => testApp.app.request(`${API_PREFIX}${path}`, init)
 
@@ -271,7 +271,7 @@ describe('what an admin may do', () => {
 
 describe('roles on every credential', () => {
   it('reports the role with the session and the principal', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { admin, user, userId } = await twoPeople(testApp)
 
     expect(await (await testApp.app.request(`${API_PREFIX}/auth/session`, as(admin))).json()).toMatchObject({
@@ -285,7 +285,7 @@ describe('roles on every credential', () => {
   })
 
   it("gives a user's API key and connector token the user's role, no more", async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { userId } = await twoPeople(testApp)
     const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
     const { authorization: connector } = await agentAuth(testApp, userId)
@@ -300,43 +300,43 @@ describe('roles on every credential', () => {
   })
 
   it('takes a role change on the next request of every credential', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { userId } = await twoPeople(testApp)
     const pwa = await operatorAuth(testApp, userId)
     const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
 
-    testApp.db.update(users).set({ role: 'admin' }).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set({ role: 'admin' }).where(eq(users.id, userId))
     for (const credential of [pwa, key]) {
       expect((await testApp.app.request(`${API_PREFIX}/webhooks`, as(credential))).ok).toBe(true)
     }
 
-    testApp.db.update(users).set({ role: 'user' }).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set({ role: 'user' }).where(eq(users.id, userId))
     for (const credential of [pwa, key]) {
       expect((await testApp.app.request(`${API_PREFIX}/webhooks`, as(credential))).status).toBe(403)
     }
   })
 
   it('refuses every credential of a deactivated or no-access account', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const { userId } = await twoPeople(testApp)
     const pwa = await operatorAuth(testApp, userId)
     const key = `Bearer ${(await createApiKey(testApp.tenant, userId, 'agent')).key}`
 
-    testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userId))
     for (const credential of [pwa, key]) {
       expect((await testApp.app.request(`${API_PREFIX}/leads`, as(credential))).status).toBe(401)
     }
 
-    testApp.db.update(users).set({ disabledAt: null, role: null }).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set({ disabledAt: null, role: null }).where(eq(users.id, userId))
     for (const credential of [pwa, key]) {
       expect((await testApp.app.request(`${API_PREFIX}/leads`, as(credential))).status).toBe(401)
     }
   })
 
   it('makes the first-boot account an admin', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     await setupAdmin(testApp)
-    const [row] = testApp.db.select({ role: users.role, confirmed: users.roleConfirmedAt }).from(users).all()
+    const [row] = await testApp.db.select({ role: users.role, confirmed: users.roleConfirmedAt }).from(users)
     expect(row).toMatchObject({ role: 'admin', confirmed: expect.any(Date) })
   })
 })
@@ -415,14 +415,14 @@ const PWA_REDIRECT = `${TEST_APP_URL}/auth/callback`
 /** The first account, with a real password the dialog can check. */
 async function accountWithPassword(testApp: TestApp): Promise<number> {
   await setupAdmin(testApp)
-  return testApp.db.select({ id: users.id }).from(users).all()[0]!.id
+  return (await testApp.db.select({ id: users.id }).from(users))[0]!.id
 }
 
 describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
   it('in the sign-in dialog, with the generic message and no code', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const userId = await accountWithPassword(testApp)
-    testApp.db.update(users).set(change).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set(change).where(eq(users.id, userId))
 
     const res = await testApp.app.request(
       '/oauth/authorize',
@@ -442,11 +442,11 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
     expect(res.status).toBe(401)
     expect(res.headers.get('location')).toBeNull()
     expect(await res.text()).toContain('That email or password is not right.')
-    expect(testApp.db.select().from(authorizationCodes).all()).toHaveLength(0)
+    expect(await testApp.db.select().from(authorizationCodes)).toHaveLength(0)
   })
 
   it('at the token endpoint, for a code issued before access went', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const userId = await accountWithPassword(testApp)
     const { verifier, challenge } = pkcePair()
     const code = await createAuthorizationCode(testApp.tenant, {
@@ -458,8 +458,8 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
       scope: 'openid operator',
       nonce: null,
     })
-    testApp.db.update(users).set(change).where(eq(users.id, userId)).run()
-    const before = testApp.db.select().from(accessTokens).all().length
+    await testApp.db.update(users).set(change).where(eq(users.id, userId))
+    const before = (await testApp.db.select().from(accessTokens)).length
 
     const res = await testApp.app.request(
       '/oauth/token',
@@ -475,11 +475,11 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
     const body = (await res.json()) as Record<string, unknown>
     expect(body.error).toBe('invalid_grant')
     expect(body).not.toHaveProperty('id_token')
-    expect(testApp.db.select().from(accessTokens).all()).toHaveLength(before)
+    expect(await testApp.db.select().from(accessTokens)).toHaveLength(before)
   })
 
   it('at the token endpoint, for a refresh token', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const userId = await accountWithPassword(testApp)
     const { refreshToken } = await issueTokens(testApp.tenant, {
       clientId: FIRST_PARTY_CLIENT_ID,
@@ -487,8 +487,8 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
       resource: null,
       scope: 'openid operator',
     })
-    testApp.db.update(users).set(change).where(eq(users.id, userId)).run()
-    const before = testApp.db.select().from(accessTokens).all().length
+    await testApp.db.update(users).set(change).where(eq(users.id, userId))
+    const before = (await testApp.db.select().from(accessTokens)).length
 
     const res = await testApp.app.request(
       '/oauth/token',
@@ -498,16 +498,16 @@ describe.each(NO_ACCESS)('the built-in IdP refuses %s', (_label, change) => {
     const body = (await res.json()) as Record<string, unknown>
     expect(body.error).toBe('invalid_grant')
     expect(body).not.toHaveProperty('id_token')
-    expect(testApp.db.select().from(accessTokens).all()).toHaveLength(before)
+    expect(await testApp.db.select().from(accessTokens)).toHaveLength(before)
   })
 
   it('at /oauth/userinfo', async () => {
-    const testApp = createTestApp()
+    const testApp = await createTestApp()
     const userId = await accountWithPassword(testApp)
     const authorization = await operatorAuth(testApp, userId)
     expect((await testApp.app.request('/oauth/userinfo', as(authorization))).status).toBe(200)
 
-    testApp.db.update(users).set(change).where(eq(users.id, userId)).run()
+    await testApp.db.update(users).set(change).where(eq(users.id, userId))
     const res = await testApp.app.request('/oauth/userinfo', as(authorization))
     expect(res.status).toBe(401)
     expect(await res.json()).toEqual({ error: 'invalid_token' })
@@ -547,13 +547,13 @@ describe('an external IdP token for a bound account without access', () => {
       .sign(privateKey)
 
   it.each(NO_ACCESS)('refuses %s with 401', async (_label, change) => {
-    const testApp = createTestApp({ externalIdp: idp })
+    const testApp = await createTestApp({ externalIdp: idp })
     const jwt = `Bearer ${await token()}`
     expect((await testApp.app.request(`${API_PREFIX}/leads`, as(jwt))).status).toBe(200)
-    const [row] = testApp.db.select({ id: users.id, subject: users.externalSubject }).from(users).all()
+    const [row] = await testApp.db.select({ id: users.id, subject: users.externalSubject }).from(users)
     expect(row?.subject).toBe(`${ISSUER} external-sub`)
 
-    testApp.db.update(users).set(change).where(eq(users.id, row!.id)).run()
+    await testApp.db.update(users).set(change).where(eq(users.id, row!.id))
     expect((await testApp.app.request(`${API_PREFIX}/leads`, as(jwt))).status).toBe(401)
   })
 })

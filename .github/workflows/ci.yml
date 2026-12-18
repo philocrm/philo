@@ -41,3 +41,34 @@ jobs:
       # sharper failures. It still earns its place by catching what they miss
       # — bundler and emit errors — while the change is still a PR.
       - run: npm run build
+
+  # The server, MCP and standalone suites again on Postgres (ADR-0027): every
+  # test gets a database copied from a migrated template.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: philo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PHILO_DB: postgres
+      PHILO_TEST_DATABASE_URL: postgres://postgres:philo@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test -w @philo/server -w @philo/mcp -w @philo/standalone
