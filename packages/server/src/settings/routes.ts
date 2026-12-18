@@ -86,10 +86,10 @@ const TEMPLATE_STATUS: Record<EmailTemplateError, ContentfulStatusCode> = {
  * The funnel a template route means — ADR-0009: `?funnel=<id>`, or the default
  * funnel when absent. A malformed id is a 400; one that names no funnel, a 404.
  */
-function templateFunnel(c: Context<AuthEnv>, db: Db): number | Response {
+async function templateFunnel(c: Context<AuthEnv>, db: Db): Promise<number | Response> {
   const requested = parseFunnelParam(c.req.query('funnel'))
   if (requested === null) return c.json({ error: 'invalid_request' }, 400)
-  const funnelId = resolveFunnelId(db, requested)
+  const funnelId = await resolveFunnelId(db, requested)
   if (funnelId === undefined) return c.json({ error: 'funnel_not_found' }, 404)
   return funnelId
 }
@@ -163,13 +163,13 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
   })
 
   routes.get('/email/templates', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     return c.json({ templates: await listEmailTemplates(deps.tenant, funnelId) })
   })
 
   routes.get('/email/templates/:trigger', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     const trigger = c.req.param('trigger')
     const template = isEmailTrigger(trigger) ? await getEmailTemplate(deps.tenant, funnelId, trigger) : undefined
@@ -178,7 +178,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
   })
 
   routes.patch('/email/templates/:trigger', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     const trigger = c.req.param('trigger')
     if (!isEmailTrigger(trigger)) return c.json({ error: 'not_found' }, 404)
@@ -192,7 +192,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
 
   /** A stage's email only — ADR-0019. Saving one with PATCH is what creates it. */
   routes.delete('/email/templates/:trigger', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     const trigger = c.req.param('trigger')
     if (!isEmailTrigger(trigger)) return c.json({ error: 'not_found' }, 404)
@@ -206,7 +206,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
    * on a template without committing anything a real lead would then be sent.
    */
   routes.post('/email/templates/:trigger/preview', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     const trigger = c.req.param('trigger')
     if (!isEmailTrigger(trigger)) return c.json({ error: 'not_found' }, 404)
@@ -225,7 +225,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
    * this read right in my mail client", and only that inbox can answer it.
    */
   routes.post('/email/templates/:trigger/test', async (c) => {
-    const funnelId = templateFunnel(c, deps.tenant.db)
+    const funnelId = await templateFunnel(c, deps.tenant.db)
     if (funnelId instanceof Response) return funnelId
     const trigger = c.req.param('trigger')
     if (!isEmailTrigger(trigger)) return c.json({ error: 'not_found' }, 404)
@@ -236,7 +236,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (!rendered.ok) return templateError(c, rendered)
 
     // Sent as the funnel sends it: its sender name and reply-to, not the instance's.
-    const config = withFunnelOverrides(await readEmailSettings(deps.tenant.db), readFunnelEmailSettings(deps.tenant.db, funnelId))
+    const config = withFunnelOverrides(await readEmailSettings(deps.tenant.db), await readFunnelEmailSettings(deps.tenant.db, funnelId))
     const result = await sendTestEmail(
       { createSender: deps.createEmailSender },
       config,

@@ -190,7 +190,7 @@ async function editBase(
   trigger: EmailTrigger,
 ): Promise<{ fields: TemplateFields; stored: boolean } | undefined> {
   const stored = await getEmailTemplate(ctx, funnelId, trigger)
-  if (stored !== undefined) return { fields: fieldsOf(stored), stored: true }
+  if (stored !== undefined) return { fields: await fieldsOf(stored), stored: true }
   const stageId = stageIdOf(trigger)
   if (stageId === undefined || !(await stageInFunnel(ctx.db, funnelId, stageId))) return undefined
   return { fields: { subject: '', body: '', textBody: null, enabled: true }, stored: false }
@@ -285,7 +285,7 @@ async function previewContext(
   funnelId: number,
   rawLeadId: unknown,
 ): Promise<TemplateResult<{ context: TemplateContext; leadId: number | null }>> {
-  const funnel = readFunnelEmailSettings(db, funnelId)
+  const funnel = await readFunnelEmailSettings(db, funnelId)
   const config = withFunnelOverrides(await readEmailSettings(db), funnel)
   const options = {
     businessName: config.businessName,

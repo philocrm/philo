@@ -196,7 +196,7 @@ export async function createWebhook(
   let funnelId: number | null = null
   if (input.funnelId !== undefined && input.funnelId !== null) {
     if (!Number.isSafeInteger(input.funnelId) || (input.funnelId as number) <= 0) return err('invalid_funnel')
-    const resolved = resolveFunnelId(db, input.funnelId as number)
+    const resolved = await resolveFunnelId(db, input.funnelId as number)
     if (resolved === undefined) return err('invalid_funnel')
     funnelId = resolved
   }

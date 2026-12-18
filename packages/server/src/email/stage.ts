@@ -102,7 +102,7 @@ export async function planStageEmail(
   const to = lead.email === null ? undefined : normalizeEmailAddress(lead.email)
   if (to === undefined) return { ok: false, reason: 'no_email' }
 
-  const funnel = readFunnelEmailSettings(db, lead.funnelId)
+  const funnel = await readFunnelEmailSettings(db, lead.funnelId)
   const config = withFunnelOverrides(await readEmailSettings(db), funnel)
   if (!isEmailConfigured(config)) return { ok: false, reason: 'not_configured' }
 

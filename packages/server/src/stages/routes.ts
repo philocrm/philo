@@ -90,7 +90,7 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await createStage(deps.tenant, body, funnel)
     if (!result.ok) return fail(c, result.error)
-    changed(c, resolveFunnelId(deps.tenant.db, funnel))
+    changed(c, await resolveFunnelId(deps.tenant.db, funnel))
     return c.json({ stage: result.value }, 201)
   })
 
@@ -108,7 +108,7 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await reorderStages(deps.tenant, body['stageIds'], funnel)
-    return respondList(c, result, resolveFunnelId(deps.tenant.db, funnel))
+    return respondList(c, result, await resolveFunnelId(deps.tenant.db, funnel))
   })
 
   routes.patch('/:id', async (c) => {

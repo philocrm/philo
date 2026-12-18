@@ -73,8 +73,8 @@ export interface FunnelEmailSettings {
   approval: FunnelApproval
 }
 
-export function defaultFunnelId(db: Db): number | undefined {
-  const [row] = db.select({ id: pipelines.id }).from(pipelines).orderBy(asc(pipelines.id)).limit(1).all()
+export async function defaultFunnelId(db: Db): Promise<number | undefined> {
+  const [row] = await db.select({ id: pipelines.id }).from(pipelines).orderBy(asc(pipelines.id)).limit(1)
   return row?.id
 }
 
@@ -83,9 +83,9 @@ export function defaultFunnelId(db: Db): number | undefined {
  * none. Undefined when the named one does not exist — never the default in its
  * place, since acting on a funnel the caller did not ask for is the worse error.
  */
-export function resolveFunnelId(db: Db, requested: number | undefined): number | undefined {
-  if (requested === undefined) return defaultFunnelId(db)
-  const [row] = db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, requested)).limit(1).all()
+export async function resolveFunnelId(db: Db, requested: number | undefined): Promise<number | undefined> {
+  if (requested === undefined) return await defaultFunnelId(db)
+  const [row] = await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, requested)).limit(1)
   return row?.id
 }
 
@@ -120,8 +120,8 @@ const FUNNEL_COLUMNS = {
   createdAt: pipelines.createdAt,
 } as const
 
-export function readFunnelEmailSettings(db: Db, id: number): FunnelEmailSettings | undefined {
-  const [row] = db.select(FUNNEL_COLUMNS).from(pipelines).where(eq(pipelines.id, id)).limit(1).all()
+export async function readFunnelEmailSettings(db: Db, id: number): Promise<FunnelEmailSettings | undefined> {
+  const [row] = await db.select(FUNNEL_COLUMNS).from(pipelines).where(eq(pipelines.id, id)).limit(1)
   if (row === undefined) return undefined
   return {
     id: row.id,
@@ -135,14 +135,13 @@ export function readFunnelEmailSettings(db: Db, id: number): FunnelEmailSettings
 }
 
 /** The funnel a lead is in: its current stage's. */
-export function funnelOfLead(db: Db, leadId: number): number | undefined {
-  const [row] = db
+export async function funnelOfLead(db: Db, leadId: number): Promise<number | undefined> {
+  const [row] = await db
     .select({ id: stages.pipelineId })
     .from(leads)
     .innerJoin(stages, eq(stages.id, leads.currentStageId))
     .where(eq(leads.id, leadId))
     .limit(1)
-    .all()
   return row?.id
 }
 
@@ -298,7 +297,7 @@ export async function updateFunnel(
     set.approval = approval as FunnelApproval
   }
 
-  if (resolveFunnelId(ctx.db, id) === undefined) return err('not_found')
+  if (await resolveFunnelId(ctx.db, id) === undefined) return err('not_found')
   if (Object.keys(set).length > 0) await ctx.db.update(pipelines).set(set).where(eq(pipelines.id, id))
 
   const record = await getFunnel(ctx, id)
@@ -326,7 +325,7 @@ export async function deleteFunnel(ctx: PhiloTenantContext, id: number): Promise
 
     // Forms written before ADR-0009 carry no funnel and mean the default; if
     // this is the default, they are this funnel's, and cascade with it too.
-    if (defaultFunnelId(tx) === id) {
+    if (await defaultFunnelId(tx) === id) {
       await tx.delete(intakeForms).where(sql`${intakeForms.pipelineId} IS NULL`)
     }
     await tx.delete(pipelines).where(eq(pipelines.id, id))

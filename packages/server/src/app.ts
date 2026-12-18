@@ -404,7 +404,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     app.route(
       LINK_PATH,
       createAccountLinkRoutes({
-        db: options.tenant.db,
+        tenant: options.tenant,
         publicBaseUrl: options.publicBaseUrl,
         appUrl: options.appUrl,
         trustProxy: options.trustProxy,

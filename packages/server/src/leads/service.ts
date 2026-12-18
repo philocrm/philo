@@ -3,7 +3,7 @@ import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import { truncateWal, type Db } from '../db/index.ts'
 import { jsonArrayAtHasAny, jsonArrayLength, jsonText, jsonValue, leadSearchMatch } from '../db/dialect.ts'
-import { transaction } from '../db/transaction.ts'
+import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadAttachments, leadEvents, leads, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
@@ -876,7 +876,7 @@ export async function createLead(
   ) {
     return err('invalid_funnel')
   }
-  const funnelId = resolveFunnelId(db, requestedFunnel as number | undefined)
+  const funnelId = await resolveFunnelId(db, requestedFunnel as number | undefined)
   if (funnelId === undefined) return err(requestedFunnel === undefined ? 'no_stage' : 'invalid_funnel')
 
   const outcome = await transaction(ctx, async (tx) => {
@@ -900,7 +900,7 @@ export async function createLead(
 
     // `fields` maps onto the funnel's typed fields exactly as intake's answers
     // do — ADR-0014 — and values given outright win over what it mapped to.
-    const definitions = fieldsOf(tx, stage.pipelineId)
+    const definitions = await fieldsOf(tx, stage.pipelineId)
     const mapped = intakeFieldValues(definitions, JSON.parse(fields) as Record<string, unknown>)
     let fieldValues: Record<string, unknown> = mapped.values
     let fieldIssues = mapped.issues
@@ -1026,7 +1026,7 @@ export async function updateLead(
       const mergedValues = mergeFieldValues(
         parseJsonObject(current.fieldValues),
         valuesPatch,
-        fieldsOf(tx, current.funnelId),
+        await fieldsOf(tx, current.funnelId),
       )
       if (!mergedValues.ok) return { invalidKey: mergedValues.key }
       changedValues = mergedValues.changed
@@ -1046,7 +1046,7 @@ export async function updateLead(
       const mergedChecklist = mergeChecklist(
         parseChecklist(current.checklist),
         resultsPatch,
-        checklistOf(tx, current.funnelId),
+        await checklistOf(tx, current.funnelId),
         actor,
         now,
       )
@@ -1107,7 +1107,7 @@ export async function updateLead(
       await tx.insert(leadEvents)
         .values({ leadId: id, type: 'checklist_updated', payload: JSON.stringify(change), actor, createdAt: now })
     }
-    if (nextStepChange !== undefined) recordNextStep(tx, id, nextStepChange.event, actor)
+    if (nextStepChange !== undefined) await recordNextStep(tx, id, nextStepChange.event, actor)
     return 'updated' as const
   })
 
@@ -1120,7 +1120,6 @@ export async function updateLead(
   return await requireLead(db, id)
 }
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 interface NextStepChange {
   set: { nextStepAt: string | null; nextStepNote: string | null }
@@ -1146,8 +1145,8 @@ function nextStepUpdate(
  * after, never the note, which is free text held only on the lead (ADR-0008).
  * A change to the note alone is recorded with equal dates.
  */
-function recordNextStep(tx: Tx | Db, id: number, event: NextStepChange['event'], actor: string): void {
-  tx.insert(leadEvents).values({ leadId: id, type: 'next_step_changed', payload: JSON.stringify(event), actor }).run()
+async function recordNextStep(tx: Executor, id: number, event: NextStepChange['event'], actor: string): Promise<void> {
+  await tx.insert(leadEvents).values({ leadId: id, type: 'next_step_changed', payload: JSON.stringify(event), actor })
 }
 
 export type MoveOutcome = 'moved' | 'unchanged' | 'not_found' | 'invalid_stage'
@@ -1157,36 +1156,33 @@ export type MoveOutcome = 'moved' | 'unchanged' | 'not_found' | 'invalid_stage'
  * something first (the stage-rule runner) does the check and the move as one.
  * `extra` is merged into the `stage_changed` payload — a rule's id, say.
  */
-export function moveLeadInTx(
-  tx: Tx | Db,
+export async function moveLeadInTx(
+  tx: Executor,
   id: number,
   targetId: number,
   actor: string,
   extra: Record<string, unknown> = {},
-): MoveOutcome {
-  const [lead] = tx
+): Promise<MoveOutcome> {
+  const [lead] = await tx
     .select({ currentStageId: leads.currentStageId, fieldIssues: leads.fieldIssues })
     .from(leads)
     .where(eq(leads.id, id))
     .limit(1)
-    .all()
   if (lead === undefined) return 'not_found'
 
-  const [target] = tx
+  const [target] = await tx
     .select({ id: stages.id, name: stages.name, pipelineId: stages.pipelineId })
     .from(stages)
     .where(eq(stages.id, targetId))
     .limit(1)
-    .all()
   if (target === undefined) return 'invalid_stage'
   if (lead.currentStageId === target.id) return 'unchanged'
 
-  const [from] = tx
+  const [from] = await tx
     .select({ id: stages.id, name: stages.name, pipelineId: stages.pipelineId })
     .from(stages)
     .where(eq(stages.id, lead.currentStageId))
     .limit(1)
-    .all()
 
   // Into another funnel (ADR-0009, still silent): an issue about a key the new
   // funnel does not define is about nothing, so it goes — ADR-0014. Values
@@ -1194,7 +1190,7 @@ export function moveLeadInTx(
   // becomes that field's value.
   let fieldIssues: string | undefined
   if (from !== undefined && from.pipelineId !== target.pipelineId) {
-    const defined = new Set(fieldsOf(tx, target.pipelineId).map((field) => field.key))
+    const defined = new Set((await fieldsOf(tx, target.pipelineId)).map((field) => field.key))
     const issues = parseFieldIssues(lead.fieldIssues)
     const kept = issues.filter((key) => defined.has(key))
     if (kept.length !== issues.length) fieldIssues = JSON.stringify(kept)
@@ -1203,12 +1199,11 @@ export function moveLeadInTx(
   // The stage clock restarts with the move, in the same write — ADR-0014 —
   // at the same instant the event records, so the two never disagree.
   const movedAt = new Date()
-  tx.update(leads)
+  await tx.update(leads)
     .set({ currentStageId: target.id, stageEnteredAt: movedAt, ...(fieldIssues === undefined ? {} : { fieldIssues }) })
     .where(eq(leads.id, id))
-    .run()
   // Same transaction as the move it records — DESIGN.md (Data model).
-  tx.insert(leadEvents)
+  await tx.insert(leadEvents)
     .values({
       leadId: id,
       type: 'stage_changed',
@@ -1220,7 +1215,6 @@ export function moveLeadInTx(
       actor,
       createdAt: movedAt,
     })
-    .run()
   return 'moved'
 }
 
@@ -1240,7 +1234,7 @@ export async function moveLeadStage(
   // Validated here rather than in the handler, so the MCP surface (#15) does not
   // have to re-implement it to get the same answer.
   if (!Number.isSafeInteger(stageId) || (stageId as number) <= 0) return err('invalid_stage')
-  const outcome = await transaction(ctx, async (tx) => moveLeadInTx(tx, id, stageId as number, actor))
+  const outcome = await transaction(ctx, async (tx) => await moveLeadInTx(tx, id, stageId as number, actor))
   if (outcome === 'not_found' || outcome === 'invalid_stage') return err(outcome)
   return await requireLead(db, id)
 }
@@ -1363,7 +1357,7 @@ export async function addLeadNote(
     const nextStepChange = nextStep === undefined ? undefined : nextStepUpdate(lead, nextStep)
     if (nextStepChange !== undefined) {
       await tx.update(leads).set(nextStepChange.set).where(eq(leads.id, id))
-      recordNextStep(tx, id, nextStepChange.event, actor)
+      await recordNextStep(tx, id, nextStepChange.event, actor)
     }
     return 'added' as const
   })
@@ -1396,7 +1390,7 @@ export async function deleteLead(ctx: PhiloTenantContext, id: number, actor: str
 
   console.log(`lead ${id} deleted by ${actor}`)
   // Its files, and those held on its queued mail, went with the rows — ADR-0027.
-  kickBlobDeletions(db, ctx.blobs)
+  kickBlobDeletions(ctx)
   scrubWal(db, id)
   return true
 }

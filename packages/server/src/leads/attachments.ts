@@ -245,7 +245,7 @@ export async function removeAttachment(
   attachmentId: number,
   actor: string,
 ): Promise<Result<LeadDetail, AttachmentError>> {
-  const { db, blobs } = ctx
+  const { db } = ctx
   const outcome = await transaction(ctx, async (tx) => {
     const [row] = await tx
       .delete(leadAttachments)
@@ -263,6 +263,6 @@ export async function removeAttachment(
   })
 
   if (outcome !== 'removed') return err(outcome)
-  kickBlobDeletions(db, blobs)
+  kickBlobDeletions(ctx)
   return await answer(db, leadId)
 }

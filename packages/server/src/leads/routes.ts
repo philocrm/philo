@@ -250,19 +250,19 @@ function choicesNamed(field: FieldDefinition, raw: string): string[] | undefined
  * rather than a list that quietly matches nothing. A choice is named by its
  * value or its label, any case, as intake reads one.
  */
-function parseFieldQuery(
+async function parseFieldQuery(
   db: Db,
   query: Record<string, string>,
   funnelId: number | undefined,
-): Result<Pick<ListLeadsFilters, 'funnelId' | 'fieldFilters' | 'sortField'>, 'invalid_request' | 'unknown_field'> {
+): Promise<Result<Pick<ListLeadsFilters, 'funnelId' | 'fieldFilters' | 'sortField'>, 'invalid_request' | 'unknown_field'>> {
   const keys = Object.keys(query).filter((name) => name.startsWith('f.'))
   const sort = query['sort']
   const sortKey = sort?.startsWith('field:') === true ? sort.slice('field:'.length) : undefined
   if (keys.length === 0 && sortKey === undefined) return ok({})
 
-  const scoped = resolveFunnelId(db, funnelId)
+  const scoped = await resolveFunnelId(db, funnelId)
   if (scoped === undefined) return err('invalid_request')
-  const definitions = fieldsOf(db, scoped)
+  const definitions = await fieldsOf(db, scoped)
   const find = (key: string) => definitions.find((field) => field.key === key)
 
   const fieldFilters: FieldFilter[] = []
@@ -312,16 +312,16 @@ const CHECK_PARAM = /^check\.([a-z][a-z0-9_]{0,63})$/
  * means something only within one funnel, so these scope the list to the
  * funnel named, or the default. A key the funnel's checklist lacks is a 400.
  */
-function parseCheckQuery(
+async function parseCheckQuery(
   db: Db,
   query: Record<string, string>,
   funnelId: number | undefined,
-): Result<Pick<ListLeadsFilters, 'funnelId' | 'itemFilters'>, 'invalid_request' | 'unknown_checklist_item'> {
+): Promise<Result<Pick<ListLeadsFilters, 'funnelId' | 'itemFilters'>, 'invalid_request' | 'unknown_checklist_item'>> {
   const names = Object.keys(query).filter((name) => name.startsWith('check.'))
   if (names.length === 0) return ok({})
-  const scoped = resolveFunnelId(db, funnelId)
+  const scoped = await resolveFunnelId(db, funnelId)
   if (scoped === undefined) return err('invalid_request')
-  const items = checklistOf(db, scoped)
+  const items = await checklistOf(db, scoped)
   const itemFilters: { key: string; result: ChecklistResult }[] = []
   for (const name of names) {
     const match = CHECK_PARAM.exec(name)
@@ -399,9 +399,9 @@ async function parseListQuery(c: Context, db: Db): Promise<Result<ListLeadsFilte
     return err('invalid_request')
   }
 
-  const typed = parseFieldQuery(db, query, funnelId)
+  const typed = await parseFieldQuery(db, query, funnelId)
   if (!typed.ok) return typed
-  const checks = parseCheckQuery(db, query, funnelId)
+  const checks = await parseCheckQuery(db, query, funnelId)
   if (!checks.ok) return checks
 
   return ok({

@@ -209,7 +209,7 @@ function isSupportedContentType(c: Context): boolean {
 async function createLead(ctx: PhiloTenantContext, form: IntakeForm, submission: Submission): Promise<CreatedLead | undefined> {
   return transaction(ctx, async (tx) => {
     // The first stage of the form's own funnel — ADR-0009.
-    const funnelId = form.pipelineId ?? defaultFunnelId(tx)
+    const funnelId = form.pipelineId ?? await defaultFunnelId(tx)
     if (funnelId === undefined) return undefined
     const [stage] = await tx
       .select({ id: stages.id })
@@ -222,7 +222,7 @@ async function createLead(ctx: PhiloTenantContext, form: IntakeForm, submission:
     // Answers the form maps onto the funnel's typed fields are copied there,
     // coerced; one that does not fit is flagged, never refused — ADR-0014.
     // `fields` keeps every answer as sent.
-    const typed = intakeFieldValues(fieldsOf(tx, funnelId), submission.fields)
+    const typed = intakeFieldValues(await fieldsOf(tx, funnelId), submission.fields)
 
     // One instant for both, so a new lead's time in stage is exactly its age — ADR-0014.
     const now = new Date()

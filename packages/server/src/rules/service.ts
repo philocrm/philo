@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, lte, or, type SQL } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads, pipelines, stageRules, stages } from '../db/schema.ts'
@@ -107,7 +107,7 @@ function toRule(row: typeof stageRules.$inferSelect): StageRule {
   }
 }
 
-type Reader = Pick<Db, 'select'>
+type Reader = Executor
 
 async function funnelExists(db: Reader, funnelId: number): Promise<boolean> {
   return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
@@ -165,8 +165,8 @@ function isHours(raw: unknown): raw is number {
 }
 
 /** The rule's funnel's fields and checklist items, as they stand now. */
-function contextOf(db: Reader, funnelId: number): AnswerContext {
-  return answerContext(fieldsOf(db, funnelId), checklistOf(db, funnelId))
+async function contextOf(db: Reader, funnelId: number): Promise<AnswerContext> {
+  return answerContext(await fieldsOf(db, funnelId), await checklistOf(db, funnelId))
 }
 
 /**
@@ -206,7 +206,7 @@ async function previewShape(db: Reader, shape: RuleShape, now: Date): Promise<Ru
   const rows = await db
     .select({ id: leads.id, name: leads.name, stageEnteredAt: leads.stageEnteredAt, lastContactAt: leads.lastContactAt })
     .from(leads)
-    .where(dueWhere(shape, now, contextOf(db, shape.funnelId)))
+    .where(dueWhere(shape, now, await contextOf(db, shape.funnelId)))
     .orderBy(asc(leads.stageEnteredAt), asc(leads.id))
   return {
     total: rows.length,
@@ -251,7 +251,7 @@ async function shapeOf(db: Reader, funnelId: number, base: Partial<StageRule>, i
   }
   let answers: AnswerCondition[] = base.answers ?? []
   if (input.answers !== undefined) {
-    const parsed = parseAnswers(input.answers, contextOf(db, funnelId))
+    const parsed = parseAnswers(input.answers, await contextOf(db, funnelId))
     if (parsed === undefined) return err('invalid_answers')
     answers = parsed
   }
@@ -444,7 +444,7 @@ export async function sweepRules(
     const due = await db
       .select({ id: leads.id, stageEnteredAt: leads.stageEnteredAt, lastContactAt: leads.lastContactAt })
       .from(leads)
-      .where(dueWhere(rule, now, contextOf(db, rule.funnelId)))
+      .where(dueWhere(rule, now, await contextOf(db, rule.funnelId)))
     for (const lead of due) {
       const at = deadline(rule, lead)
       const current = best.get(lead.id)
@@ -475,10 +475,10 @@ export async function sweepRules(
         .select({ stageId: leads.currentStageId, stageName: stages.name, funnelId: stages.pipelineId })
         .from(leads)
         .innerJoin(stages, eq(stages.id, leads.currentStageId))
-        .where(and(eq(leads.id, leadId), dueWhere(live, now, contextOf(tx, live.funnelId))))
+        .where(and(eq(leads.id, leadId), dueWhere(live, now, await contextOf(tx, live.funnelId))))
         .limit(1)
       if (still === undefined) return undefined
-      const result = moveLeadInTx(tx, leadId, live.toStageId, actor, { rule: live.id })
+      const result = await moveLeadInTx(tx, leadId, live.toStageId, actor, { rule: live.id })
       return result === 'moved' ? still : undefined
     })
     if (outcome === undefined) continue

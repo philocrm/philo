@@ -245,7 +245,7 @@ async function main(): Promise<void> {
     writeTimezone(db, TIMEZONE)
 
     // The first funnel: a driver-hiring pipeline with fields, a checklist and rules.
-    const drivers = defaultFunnelId(db)!
+    const drivers = (await defaultFunnelId(db))!
     must(await updateFunnel(tenant, drivers, { name: 'Driver applicants' }), 'renaming the funnel')
     const [newStage, contacted, qualified, closed] = must(await listStages(tenant, drivers), 'listing stages')
     must(await updateStage(tenant, contacted!.id, { name: 'Phone screen' }), 'renaming a stage')

@@ -57,7 +57,7 @@ export function bootServer(config: Config): BootedServer {
   // File bytes beside the database — ADR-0027. One tenant: the operator's.
   const blobs = new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))
   const tenancy = new SingleTenantProvider(db, blobs)
-  for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant.db, tenant.blobs)
+  for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
 
   // After openDatabase, which is what creates the data dir.
   const signingKey = loadOrCreateSigningKey(config.dataDir)

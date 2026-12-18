@@ -1,5 +1,4 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
 import { jsonArrayHas, jsonArrayWithout } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -94,13 +93,12 @@ function toDefinition(row: typeof funnelFields.$inferSelect): FieldDefinition {
 }
 
 /** A funnel's fields in their order. Empty for a funnel that defines none, or does not exist. */
-export function fieldsOf(db: Pick<Db, 'select'>, funnelId: number): FieldDefinition[] {
-  return db
+export async function fieldsOf(db: Executor, funnelId: number): Promise<FieldDefinition[]> {
+  return (await db
     .select()
     .from(funnelFields)
     .where(eq(funnelFields.pipelineId, funnelId))
-    .orderBy(asc(funnelFields.position), asc(funnelFields.id))
-    .all()
+    .orderBy(asc(funnelFields.position), asc(funnelFields.id)))
     .map(toDefinition)
 }
 
@@ -108,9 +106,8 @@ async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
   return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
-/** Still synchronous inside: fieldsOf is shared with intake and leads, which convert later. */
 export async function listFields(ctx: PhiloTenantContext, funnelId: number): Promise<Result<FieldDefinition[], FieldError>> {
-  return (await funnelExists(ctx.db, funnelId)) ? ok(fieldsOf(ctx.db, funnelId)) : err('funnel_not_found')
+  return (await funnelExists(ctx.db, funnelId)) ? ok(await fieldsOf(ctx.db, funnelId)) : err('funnel_not_found')
 }
 
 function label(raw: unknown): string | undefined {
@@ -264,7 +261,7 @@ export async function updateField(
  * ADR-0016: a rule's option list never silently loses a value.
  */
 export async function removedOptionsInUse(
-  db: Pick<Db, 'select'>,
+  db: Executor,
   field: FieldDefinition,
   next: readonly FieldOption[],
 ): Promise<number[]> {
@@ -301,7 +298,7 @@ export async function deleteField(
       .set({ fieldIssues: jsonArrayWithout(leads.fieldIssues, current.key) })
       .where(and(inFunnel(funnelId), jsonArrayHas(leads.fieldIssues, current.key)))
   })
-  return ok(fieldsOf(db, funnelId))
+  return ok(await fieldsOf(db, funnelId))
 }
 
 /** The whole funnel's fields in their new order, as reorderStages takes stages. */
@@ -327,7 +324,7 @@ export async function reorderFields(
     }
     return true
   })
-  return applied ? ok(fieldsOf(db, funnelId)) : err('invalid_order')
+  return applied ? ok(await fieldsOf(db, funnelId)) : err('invalid_order')
 }
 
 // ---------------------------------------------------------------------------

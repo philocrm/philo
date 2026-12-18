@@ -153,7 +153,7 @@ describe('DELETE /api/v1/leads/:id', () => {
     expect(readableMarkers(testApp)).toEqual(MARKERS)
 
     expect((await remove(testApp, authorization, id)).status).toBe(204)
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
 
     expect(readableMarkers(testApp)).toEqual([])
   })
@@ -176,7 +176,7 @@ describe('DELETE /api/v1/leads/:id', () => {
 
       reader.prepare('COMMIT').run()
       vi.advanceTimersByTime(WAL_RETRY_MS)
-      await drainBlobDeletions(testApp.db, testApp.blobs)
+      await drainBlobDeletions(testApp.tenant)
 
       expect(readableMarkers(testApp)).toEqual([])
     } finally {

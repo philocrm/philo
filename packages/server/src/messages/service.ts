@@ -170,7 +170,7 @@ export async function listMessages(
 
 /** The funnel's view of the mail settings — its sender name and reply-to. */
 export async function funnelMailConfig(db: Db, funnelId: number): Promise<EmailSettings> {
-  return withFunnelOverrides(await readEmailSettings(db), readFunnelEmailSettings(db, funnelId))
+  return withFunnelOverrides(await readEmailSettings(db), await readFunnelEmailSettings(db, funnelId))
 }
 
 /** A Message-ID on the From address's domain, so it reads as ours. */
@@ -345,7 +345,7 @@ export function needsApproval(approval: FunnelApproval, actor: string): boolean 
 export async function approvalForLead(db: Db, leadId: number): Promise<FunnelApproval> {
   const lead = await findLead(db, leadId)
   if (lead === undefined) return 'off'
-  return readFunnelEmailSettings(db, lead.funnelId)?.approval ?? 'off'
+  return (await readFunnelEmailSettings(db, lead.funnelId))?.approval ?? 'off'
 }
 
 /**
@@ -424,7 +424,7 @@ export async function composeMessage(
   const config = await funnelMailConfig(db, lead.funnelId)
   if (!isEmailConfigured(config)) return err('not_configured')
 
-  const approval = readFunnelEmailSettings(db, lead.funnelId)?.approval ?? 'off'
+  const approval = (await readFunnelEmailSettings(db, lead.funnelId))?.approval ?? 'off'
   return ok(
     await queueMessage(ctx, {
       leadId,

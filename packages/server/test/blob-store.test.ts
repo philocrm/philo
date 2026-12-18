@@ -167,12 +167,12 @@ describe('attachment bytes in the blob store', () => {
       headers: { authorization },
     })
     expect(removed.status).toBe(200)
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
     expect(await keys(testApp.blobs)).toHaveLength(1)
 
     const deleted = await testApp.app.request(`/api/v1/leads/${id}`, { method: 'DELETE', headers: { authorization } })
     expect(deleted.status).toBe(204)
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
     expect(await keys(testApp.blobs)).toEqual([])
     expect(testApp.db.select().from(blobDeletions).all()).toEqual([])
   })
@@ -207,7 +207,7 @@ describe('attachment bytes in the blob store', () => {
 
     const assigned = await assignUnmatched(testApp.tenant, message!.id, leadId, 'system', DEFAULT_ATTACHMENT_QUOTA)
     expect(assigned.ok).toBe(true)
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
     expect(testApp.db.select().from(heldAttachments).all()).toEqual([])
     const [onLead] = testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId)).all()
     expect(onLead?.filename).toBe('cv.txt')
@@ -244,7 +244,7 @@ describe('the move out of SQLite', () => {
 
     expect(await (await download(testApp, authorization, leadId, attachmentId)).text()).toBe('from an older release')
 
-    expect(await moveLegacyBlobs(testApp.db, testApp.blobs)).toBe(2)
+    expect(await moveLegacyBlobs(testApp.tenant)).toBe(2)
     expect(testApp.db.select().from(leadAttachmentBlobs).all()).toEqual([])
     const [row] = testApp.db.select().from(leadAttachments).all()
     expect(await read(testApp.blobs, row!.blobKey!)).toBe('from an older release')
@@ -253,7 +253,7 @@ describe('the move out of SQLite', () => {
     expect(await read(testApp.blobs, held!.blobKey!)).toBe('held')
     expect(await (await download(testApp, authorization, leadId, attachmentId)).text()).toBe('from an older release')
     // Nothing left to move: a second run is a no-op.
-    expect(await moveLegacyBlobs(testApp.db, testApp.blobs)).toBe(0)
+    expect(await moveLegacyBlobs(testApp.tenant)).toBe(0)
   })
 
   it('leaves a file whose bytes do not match their digest where it is', async () => {
@@ -261,7 +261,7 @@ describe('the move out of SQLite', () => {
     const authorization = await setupAdmin(testApp)
     const leadId = await createLead(testApp, authorization, 'a@example.com')
     legacyAttachment(testApp, leadId, Buffer.from('corrupt'), '0'.repeat(64))
-    expect(await moveLegacyBlobs(testApp.db, testApp.blobs)).toBe(0)
+    expect(await moveLegacyBlobs(testApp.tenant)).toBe(0)
     expect(testApp.db.select().from(leadAttachmentBlobs).all()).toHaveLength(1)
     expect(await keys(testApp.blobs)).toEqual([])
   })
@@ -282,7 +282,7 @@ describe('the orphan sweep', () => {
     // Only the orphan is old by `later`: the recent one is re-dated to then.
     utimesSync(join(testApp.blobs.root, recent.slice(0, 2), recent), later, later)
 
-    expect(await sweepOrphanBlobs(testApp.db, testApp.blobs, later)).toBe(1)
+    expect(await sweepOrphanBlobs(testApp.tenant, later)).toBe(1)
     expect(await keys(testApp.blobs)).toEqual([named!.blobKey, recent].toSorted())
   })
 })

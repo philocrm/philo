@@ -2,7 +2,6 @@ import { and, asc, eq, ne } from 'drizzle-orm'
 import { ACCOUNT_COLUMNS, activeAdmins, hasAccess, type AccessPolicy, type AccountRow } from '../auth/access.ts'
 import { hashPassword } from '../auth/password.ts'
 import type { Role } from '../auth/session.ts'
-import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import {
@@ -50,14 +49,14 @@ function toPerson(row: AccountRow, mode: PeopleMode, invited: Set<number>, now: 
 }
 
 export async function listPeople(ctx: PhiloTenantContext, mode: PeopleMode, now = new Date()): Promise<Person[]> {
-  const invited = invitedAccountIds(ctx.db)
+  const invited = await invitedAccountIds(ctx.db)
   const rows = await ctx.db.select(ACCOUNT_COLUMNS).from(users).orderBy(asc(users.id))
   return rows.map((row) => toPerson(row, mode, invited, now))
 }
 
 async function getPerson(db: Executor, mode: PeopleMode, id: number, now = new Date()): Promise<Person | undefined> {
   const [row] = await db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, id)).limit(1)
-  return row === undefined ? undefined : toPerson(row, mode, invitedAccountIds(db), now)
+  return row === undefined ? undefined : toPerson(row, mode, await invitedAccountIds(db), now)
 }
 
 /** No password anyone knows: an invited account can sign in only once its link set one. */
@@ -78,7 +77,7 @@ export async function invitePerson(
       .insert(users)
       .values({ email: input.email, name: input.name, passwordHash, role: input.role, roleConfirmedAt: new Date() })
       .returning({ id: users.id })
-    return { id: row!.id, link: issueLink(tx, row!.id, 'invite', createdBy) }
+    return { id: row!.id, link: await issueLink(tx, row!.id, 'invite', createdBy) }
   })
   if (created === undefined) return err('email_taken')
   return ok({ person: (await getPerson(ctx.db, mode, created.id))!, link: created.link })
@@ -94,7 +93,7 @@ export async function reinvitePerson(
   if (person === undefined) return err('not_found')
   if (person.status === 'disabled') return err('account_disabled')
   if (person.status !== 'invited') return err('not_invited')
-  return ok({ person, link: issueLink(ctx.db, id, 'invite', createdBy) })
+  return ok({ person, link: await issueLink(ctx.db, id, 'invite', createdBy) })
 }
 
 /** For the API, refusing yourself; for the server's command, `actorId` is null. */
@@ -108,7 +107,7 @@ export async function issueResetLink(
   if (person === undefined) return err('not_found')
   if (actorId === id) return err('cannot_change_self')
   if (person.status === 'disabled') return err('account_disabled')
-  return ok(issueLink(ctx.db, id, 'reset', actorId))
+  return ok(await issueLink(ctx.db, id, 'reset', actorId))
 }
 
 export type PersonPatch = { role?: Role; disabled?: boolean }
@@ -157,10 +156,9 @@ export function updatePerson(
 async function deactivate(tx: Executor, id: number, now: Date): Promise<void> {
   await tx.update(users).set({ disabledAt: now }).where(eq(users.id, id))
   await tx.delete(apiKeys).where(eq(apiKeys.userId, id))
-  // Still synchronous: the OAuth domain shares them and converts later (ADR-0028).
-  revokeGrants(tx, id)
-  forgetDevices(tx, id)
-  voidLinks(tx, id, now)
+  await revokeGrants(tx, id)
+  await forgetDevices(tx, id)
+  await voidLinks(tx, id, now)
 }
 
 /**
@@ -169,16 +167,16 @@ async function deactivate(tx: Executor, id: number, now: Date): Promise<void> {
  * keep receiving each new lead. The person's own browsers register again on
  * their next signed-in load.
  */
-export function forgetDevices(tx: Pick<Db, 'delete'>, id: number): void {
-  tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, id)).run()
+export async function forgetDevices(tx: Executor, id: number): Promise<void> {
+  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, id))
 }
 
 /** Every OAuth grant the account holds: access and refresh tokens and unredeemed codes. */
-export function revokeGrants(tx: Pick<Db, 'delete'>, id: number): void {
-  tx.delete(accessTokens).where(eq(accessTokens.userId, id)).run()
-  tx.delete(refreshTokens).where(eq(refreshTokens.userId, id)).run()
-  tx.delete(authorizationCodes).where(eq(authorizationCodes.userId, id)).run()
-  tx.delete(sessions).where(eq(sessions.userId, id)).run()
+export async function revokeGrants(tx: Executor, id: number): Promise<void> {
+  await tx.delete(accessTokens).where(eq(accessTokens.userId, id))
+  await tx.delete(refreshTokens).where(eq(refreshTokens.userId, id))
+  await tx.delete(authorizationCodes).where(eq(authorizationCodes.userId, id))
+  await tx.delete(sessions).where(eq(sessions.userId, id))
 }
 
 /**
@@ -198,14 +196,14 @@ export async function changePassword(
 ): Promise<void> {
   await transaction(ctx, async (tx) => {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, id))
-    voidLinks(tx, id)
-    forgetDevices(tx, id)
+    await voidLinks(tx, id)
+    await forgetDevices(tx, id)
     const [current] =
       currentTokenHash === undefined
         ? []
         : await tx.select().from(accessTokens).where(eq(accessTokens.tokenHash, currentTokenHash)).limit(1)
     if (current === undefined || current.userId !== id) {
-      revokeGrants(tx, id)
+      await revokeGrants(tx, id)
       return
     }
     await tx.delete(accessTokens).where(and(eq(accessTokens.userId, id), ne(accessTokens.tokenHash, current.tokenHash)))

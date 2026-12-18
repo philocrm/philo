@@ -328,7 +328,7 @@ describe('lead attachment quotas', () => {
     })
     expect(removed.status).toBe(200)
     // The row goes in the request; its bytes right after — ADR-0027.
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
     expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES - file.size)
 
     const again = await upload(testApp, other, leadB, new Uint8Array(file.size).fill(5), 'restored.bin')
@@ -622,7 +622,7 @@ describe('lead attachment upload slots and refusals', () => {
 
     const deleted = await testApp.app.request(`/api/v1/leads/${leadA}`, { method: 'DELETE', headers: { authorization } })
     expect(deleted.status).toBe(204)
-    await drainBlobDeletions(testApp.db, testApp.blobs)
+    await drainBlobDeletions(testApp.tenant)
     expect(storedBytes(testApp)).toBe(MAX_INSTANCE_ATTACHMENT_BYTES - MAX_LEAD_ATTACHMENT_BYTES)
 
     const accepted = await upload(testApp, authorization, leadC, new Uint8Array(MAX_ATTACHMENT_BYTES).fill(1), 'c.bin')

@@ -1,5 +1,4 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { funnelChecklistItems, leads, pipelines, stages } from '../db/schema.ts'
@@ -72,13 +71,12 @@ function toItem(row: typeof funnelChecklistItems.$inferSelect): ChecklistItem {
 }
 
 /** A funnel's items in their order. Empty for a funnel with none, or that does not exist. */
-export function checklistOf(db: Pick<Db, 'select'>, funnelId: number): ChecklistItem[] {
-  return db
+export async function checklistOf(db: Executor, funnelId: number): Promise<ChecklistItem[]> {
+  return (await db
     .select()
     .from(funnelChecklistItems)
     .where(eq(funnelChecklistItems.pipelineId, funnelId))
-    .orderBy(asc(funnelChecklistItems.position), asc(funnelChecklistItems.id))
-    .all()
+    .orderBy(asc(funnelChecklistItems.position), asc(funnelChecklistItems.id)))
     .map(toItem)
 }
 
@@ -86,12 +84,11 @@ async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
   return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
-/** Still synchronous inside: checklistOf is shared with leads and rules, which convert later. */
 export async function listChecklistItems(
   ctx: PhiloTenantContext,
   funnelId: number,
 ): Promise<Result<ChecklistItem[], ChecklistError>> {
-  return (await funnelExists(ctx.db, funnelId)) ? ok(checklistOf(ctx.db, funnelId)) : err('funnel_not_found')
+  return (await funnelExists(ctx.db, funnelId)) ? ok(await checklistOf(ctx.db, funnelId)) : err('funnel_not_found')
 }
 
 function question(raw: unknown): string | undefined {
@@ -181,7 +178,7 @@ export async function deleteChecklistItem(
   const naming = await rulesNamingItem(db, funnelId, item.key)
   if (naming.length > 0) return errRules('checklist_item_in_use', naming)
   await db.delete(funnelChecklistItems).where(eq(funnelChecklistItems.id, itemId))
-  return ok(checklistOf(db, funnelId))
+  return ok(await checklistOf(db, funnelId))
 }
 
 /** The whole funnel's items in their new order. */
@@ -210,7 +207,7 @@ export async function reorderChecklistItems(
     }
     return true
   })
-  return applied ? ok(checklistOf(db, funnelId)) : err('invalid_order')
+  return applied ? ok(await checklistOf(db, funnelId)) : err('invalid_order')
 }
 
 // ---------------------------------------------------------------------------

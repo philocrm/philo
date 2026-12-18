@@ -130,7 +130,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
       return c.json({ error: 'message_not_found' }, 404)
     }
     // A queued message's held files go with it — ADR-0027.
-    kickBlobDeletions(deps.tenant.db, deps.tenant.blobs)
+    kickBlobDeletions(deps.tenant)
     return c.body(null, 204)
   })
 

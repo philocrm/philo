@@ -46,8 +46,8 @@ export interface StageRecord {
  * The funnel a call acts on — ADR-0009: the one named, or the default. Every
  * query here is scoped to it, so one funnel's edit can never reach another's.
  */
-function scope(db: Db, funnelId: number | undefined): Result<number, StageError> {
-  const id = resolveFunnelId(db, funnelId)
+async function scope(db: Db, funnelId: number | undefined): Promise<Result<number, StageError>> {
+  const id = await resolveFunnelId(db, funnelId)
   if (id !== undefined) return ok(id)
   return err(funnelId === undefined ? 'no_pipeline' : 'funnel_not_found')
 }
@@ -83,7 +83,7 @@ export async function listStages(
   ctx: PhiloTenantContext,
   funnelId?: number,
 ): Promise<Result<StageRecord[], StageError>> {
-  const scoped = scope(ctx.db, funnelId)
+  const scoped = await scope(ctx.db, funnelId)
   if (!scoped.ok) return funnelId === undefined ? ok([]) : scoped
   return ok(await stagesOf(ctx.db, scoped.value))
 }
@@ -133,7 +133,7 @@ export async function createStage(
   }
   const isTerminal = input.isTerminal ?? false
 
-  const scoped = scope(db, funnelId)
+  const scoped = await scope(db, funnelId)
   if (!scoped.ok) return scoped
   const pipelineId = scoped.value
   const askFieldId = await askField(db, input.askFieldId, pipelineId)
@@ -217,7 +217,7 @@ export async function reorderStages(
   const order = requested as number[]
   if (new Set(order).size !== order.length) return err('invalid_order')
 
-  const scoped = scope(ctx.db, funnelId)
+  const scoped = await scope(ctx.db, funnelId)
   if (!scoped.ok) return scoped
   const pipelineId = scoped.value
 

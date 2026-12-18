@@ -306,7 +306,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
     // what keeps an agent-filed lead from being emailed at the next boot.
     if (wasEntered(lead.events)) return failures
 
-    const funnel = readFunnelEmailSettings(deps.tenant.db, lead.funnelId)
+    const funnel = await readFunnelEmailSettings(deps.tenant.db, lead.funnelId)
     const config = withFunnelOverrides(await readEmailSettings(deps.tenant.db), funnel)
     if (!isEmailConfigured(config)) {
       // Not a failure to retry: nothing about waiting a minute changes it, and

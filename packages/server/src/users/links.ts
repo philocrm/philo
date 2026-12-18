@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
+import type { Executor } from '../db/transaction.ts'
 import { accountLinks } from '../db/schema.ts'
 
 /**
@@ -33,26 +33,23 @@ export interface IssuedLink {
   expiresAt: Date
 }
 
-type Tx = Pick<Db, 'select' | 'insert' | 'update'>
-
 /**
  * Issues a link, voiding the account's earlier unused ones of the same
  * purpose, so only the newest link an admin handed out works. Run inside the
  * caller's transaction when it decides anything else.
  */
-export function issueLink(
-  db: Tx,
+export async function issueLink(
+  db: Executor,
   userId: number,
   purpose: LinkPurpose,
   createdBy: number | null,
   now = new Date(),
-): IssuedLink {
-  voidLinks(db, userId, now, purpose)
+): Promise<IssuedLink> {
+  await voidLinks(db, userId, now, purpose)
   const token = `${LINK_PREFIX}${randomBytes(TOKEN_BYTES).toString('base64url')}`
   const expiresAt = new Date(now.getTime() + (purpose === 'invite' ? INVITE_TTL_MS : RESET_TTL_MS))
-  db.insert(accountLinks)
+  await db.insert(accountLinks)
     .values({ userId, purpose, tokenHash: hashLinkToken(token), expiresAt, createdBy, createdAt: now })
-    .run()
   return { token, expiresAt }
 }
 
@@ -61,8 +58,8 @@ export function issueLink(
  * them used: an unused invite still says the person never set a password,
  * which is what `invited` means.
  */
-export function voidLinks(db: Tx, userId: number, now = new Date(), purpose?: LinkPurpose): void {
-  db.update(accountLinks)
+export async function voidLinks(db: Executor, userId: number, now = new Date(), purpose?: LinkPurpose): Promise<void> {
+  await db.update(accountLinks)
     .set({ expiresAt: now })
     .where(
       and(
@@ -72,7 +69,6 @@ export function voidLinks(db: Tx, userId: number, now = new Date(), purpose?: Li
         purpose === undefined ? undefined : eq(accountLinks.purpose, purpose),
       ),
     )
-    .run()
 }
 
 export interface UsableLink {
@@ -82,15 +78,14 @@ export interface UsableLink {
 }
 
 /** The link behind a token, while it is unused and unexpired. */
-export function findUsableLink(db: Pick<Db, 'select'>, token: string, now = new Date()): UsableLink | undefined {
+export async function findUsableLink(db: Executor, token: string, now = new Date()): Promise<UsableLink | undefined> {
   if (!token.startsWith(LINK_PREFIX)) return undefined
-  const [row] = db
+  const [row] = await db
     .select({ id: accountLinks.id, userId: accountLinks.userId, purpose: accountLinks.purpose })
     .from(accountLinks)
     .where(
       and(eq(accountLinks.tokenHash, hashLinkToken(token)), isNull(accountLinks.usedAt), gt(accountLinks.expiresAt, now)),
     )
-    .all()
   return row
 }
 
@@ -99,13 +94,12 @@ export function findUsableLink(db: Pick<Db, 'select'>, token: string, now = new 
  * password of their own yet. A reset link sets a password too, so using one
  * ends an invitation just as using the invite does.
  */
-export function invitedAccountIds(db: Pick<Db, 'select'>): Set<number> {
+export async function invitedAccountIds(db: Executor): Promise<Set<number>> {
   const invited = new Set<number>()
   const used = new Set<number>()
-  for (const row of db
+  for (const row of await db
     .select({ userId: accountLinks.userId, purpose: accountLinks.purpose, usedAt: accountLinks.usedAt })
-    .from(accountLinks)
-    .all()) {
+    .from(accountLinks)) {
     if (row.purpose === 'invite') invited.add(row.userId)
     if (row.usedAt !== null) used.add(row.userId)
   }
