@@ -85,7 +85,18 @@ the schema:
     npm run db:generate -- --name=short_description
 
 Commit the generated `.sql` file and the `meta/` update together with the
-schema change. **Never edit a migration that has already shipped** — an
+schema change.
+
+Postgres (ADR-0027) has its own schema module, `src/db/pg/schema.ts`, and its
+own migrations in `packages/server/drizzle-pg/`. Make the same change there and
+run
+
+    npm run db:generate:pg -- --name=short_description
+
+`test/pg-schema.test.ts` fails until both modules describe the same tables,
+columns, indexes, keys and checks. Lead search on Postgres is a generated
+`tsvector` column (`drizzle-pg/0001_search_triggers_defaults.sql`), so a
+change to what search covers goes in both places too. **Never edit a migration that has already shipped** — an
 installed instance has recorded it as applied and will not re-run it; correct
 it with a new migration instead.
 
