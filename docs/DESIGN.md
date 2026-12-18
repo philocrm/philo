@@ -284,7 +284,8 @@ Full rationale for the generality decision:
 `DELETE /api/v1/leads/{id}` is a hard delete, open to any user's credential
 (ADR-0007, ADR-0012) — an erasure request does not wait for an admin. `lead_events`, `lead_messages`, `lead_attachments` and `lead_attachment_blobs`
 cascade from `leads`, the attachments' bytes are deleted from the blob store
-as soon as the delete commits (ADR-0027), review-queue mail from the lead's address is deleted
+as soon as the delete commits (ADR-0027; in an S3 bucket with versioning on,
+older versions stay until the operator's lifecycle rule expires them), review-queue mail from the lead's address is deleted
 with it, and `leads_fts_delete` drops the search row. Nothing is
 written in its place — a timeline entry or tombstone that named the person
 would keep the thing that was asked to go; the server log gets the id and the

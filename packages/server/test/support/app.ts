@@ -1,6 +1,7 @@
 import type { SQL } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { BLOB_DIRNAME, FsBlobStore } from '../../src/blobs/fs-store.ts'
+import type { BlobStore } from '@philo/contracts'
 import { SingleTenantProvider, type PhiloTenantContext } from '../../src/tenancy/single-tenant.ts'
 import type { ConversionTuning } from '../../src/conversions/dispatch.ts'
 import { serve, type ServerType } from '@hono/node-server'
@@ -38,8 +39,8 @@ import type { LiveFeed, LiveTuning } from '../../src/push/live.ts'
 export interface TestApp {
   app: ReturnType<typeof createApp>
   db: Db
-  /** The filesystem store under `dataDir`, as boot makes it. */
-  blobs: FsBlobStore
+  /** The file store: the filesystem one under `dataDir`, as boot makes it, unless a test passed its own. */
+  blobs: BlobStore
   /** The one tenant, as converted services take it — ADR-0028. */
   tenant: PhiloTenantContext
   dataDir: string
@@ -140,6 +141,8 @@ export async function createTestApp(
     conversionTuning?: ConversionTuning | undefined
     webHost?: WebHostConfig | undefined
     emailRetry?: RetryTuning | undefined
+    /** Overrides the filesystem store, e.g. with an S3 one. */
+    blobStore?: BlobStore | undefined
   } = {},
 ): Promise<TestApp> {
   const dataDir = mkdtempSync(join(tmpdir(), 'philo-app-'))
@@ -149,7 +152,7 @@ export async function createTestApp(
   const vapidPublicKey = loadOrCreateVapidKeys(dataDir).keys.publicKey
   const signingKey = loadOrCreateSigningKey(dataDir)
   const publicBaseUrl = options.publicBaseUrl ?? TEST_PUBLIC_BASE_URL
-  const blobs = new FsBlobStore(join(dataDir, BLOB_DIRNAME))
+  const blobs = options.blobStore ?? new FsBlobStore(join(dataDir, BLOB_DIRNAME))
   const tenant = new SingleTenantProvider(db, blobs).resolve()
   const app = createApp({
     tenant,

@@ -3,24 +3,15 @@ import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { link, mkdir, open, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { BLOB_KEY, checkedBlobKey } from './key.ts'
 import { Readable } from 'node:stream'
 
 /** The blob directory inside PHILO_DATA_DIR — ADR-0027. Backup copies it with the database. */
 export const BLOB_DIRNAME = 'files'
 
-const KEY = /^[0-9a-f]{32}$/
 const STALE_TEMP_MS = 60 * 60 * 1000
 
-/** A fresh key: 128 random bits, never derived from anything a user sent. */
-export function newBlobKey(): string {
-  return randomBytes(16).toString('hex')
-}
-
-
-function checked(key: string): string {
-  if (!KEY.test(key)) throw new Error('invalid blob key')
-  return key
-}
+export { newBlobKey } from './key.ts'
 
 /**
  * Bytes as files under the data dir — ADR-0027, the default store. A key's
@@ -38,7 +29,7 @@ export class FsBlobStore implements BlobStore {
   }
 
   private pathOf(key: string): string {
-    const k = checked(key)
+    const k = checkedBlobKey(key)
     return join(this.root, k.slice(0, 2), k)
   }
 
@@ -111,7 +102,7 @@ export class FsBlobStore implements BlobStore {
           if (Date.now() - storedAt.getTime() > STALE_TEMP_MS) await rm(path, { force: true })
           continue
         }
-        if (KEY.test(name) && name.slice(0, 2) === shard) yield { key: name, storedAt }
+        if (BLOB_KEY.test(name) && name.slice(0, 2) === shard) yield { key: name, storedAt }
       }
     }
   }

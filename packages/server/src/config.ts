@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { awsS3Endpoint, type S3StoreConfig } from './blobs/s3-store.ts'
 import { DEFAULT_ATTACHMENT_QUOTA, type AttachmentQuota } from './leads/attachments.ts'
 
 export interface Config {
@@ -12,6 +13,11 @@ export interface Config {
    * secrets stay in `dataDir` either way.
    */
   database: DatabaseConfig
+  /**
+   * `PHILO_STORAGE` and `PHILO_S3_*` — ADR-0027: attachment bytes under
+   * `dataDir/files` (the default), or in an S3 bucket.
+   */
+  storage: StorageConfig
   /** Externally reachable origin, used to build absolute links. No trailing slash. */
   publicBaseUrl: string
   /**
@@ -672,6 +678,48 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
   return { kind, url }
 }
 
+export type StorageConfig = { kind: 'fs' } | ({ kind: 's3' } & S3StoreConfig)
+
+function required(env: NodeJS.ProcessEnv, name: string): string {
+  const value = env[name]?.trim()
+  if (value === undefined || value === '') throw new ConfigError(`PHILO_STORAGE=s3 needs ${name}`)
+  return value
+}
+
+function parseStorage(env: NodeJS.ProcessEnv): StorageConfig {
+  const kind = env['PHILO_STORAGE'] || 'fs'
+  if (kind === 'fs') {
+    // Set without PHILO_STORAGE, the bucket would be silently ignored and
+    // files written to the data dir instead.
+    if (env['PHILO_S3_BUCKET']) throw new ConfigError('PHILO_S3_BUCKET is set, so set PHILO_STORAGE=s3 too (or unset it)')
+    return { kind }
+  }
+  if (kind !== 's3') throw new ConfigError(`PHILO_STORAGE must be fs or s3, got ${JSON.stringify(kind)}`)
+  const bucket = required(env, 'PHILO_S3_BUCKET')
+  const region = env['PHILO_S3_REGION']?.trim() || 'us-east-1'
+  const rawEndpoint = env['PHILO_S3_ENDPOINT']?.trim() || undefined
+  const endpoint = rawEndpoint === undefined ? awsS3Endpoint(region) : new URL(parseUrl('PHILO_S3_ENDPOINT', rawEndpoint)).origin
+  const rawPathStyle = env['PHILO_S3_PATH_STYLE']?.trim().toLowerCase() || undefined
+  let pathStyle: boolean
+  if (rawPathStyle === undefined) pathStyle = rawEndpoint !== undefined
+  else if (rawPathStyle === 'true' || rawPathStyle === '1') pathStyle = true
+  else if (rawPathStyle === 'false' || rawPathStyle === '0') pathStyle = false
+  else throw new ConfigError(`PHILO_S3_PATH_STYLE must be true or false, got ${JSON.stringify(env['PHILO_S3_PATH_STYLE'])}`)
+  const rawPrefix = env['PHILO_S3_PREFIX']?.trim() ?? ''
+  const trimmed = rawPrefix.replace(/^\/+/, '')
+  const prefix = trimmed === '' || trimmed.endsWith('/') ? trimmed : `${trimmed}/`
+  return {
+    kind,
+    bucket,
+    region,
+    endpoint,
+    pathStyle,
+    accessKeyId: required(env, 'PHILO_S3_ACCESS_KEY_ID'),
+    secretAccessKey: required(env, 'PHILO_S3_SECRET_ACCESS_KEY'),
+    prefix,
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = parsePort(env['PHILO_PORT'])
   // An empty value counts as unset — `-e PHILO_DATA_DIR=` or an unexpanded
@@ -684,6 +732,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port,
     dataDir: resolve(dataDir),
     database: parseDatabase(env),
+    storage: parseStorage(env),
     publicBaseUrl,
     trustProxy: parseTrustProxy(env['PHILO_TRUSTED_PROXY']),
     appUrl: parseOptionalUrl('PHILO_APP_URL', env['PHILO_APP_URL'], publicBaseUrl),

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { configWarnings, loadConfig } from '../src/config.ts'
+import { ConfigError, configWarnings, loadConfig } from '../src/config.ts'
 import { DEFAULT_ATTACHMENT_QUOTA } from '../src/leads/attachments.ts'
 
 describe('loadConfig', () => {
@@ -60,6 +60,7 @@ describe('loadConfig', () => {
       webAssetOrigins: [],
       attachmentQuota: { leadBytes: 50 * 1024 * 1024, totalBytes: 2048 * 1024 * 1024 },
       smtpReceiver: undefined,
+      storage: { kind: 'fs' },
     })
   })
 
@@ -364,4 +365,48 @@ describe('loadConfig', () => {
       expect(() => loadConfig({ PHILO_PUBLIC_BASE_URL: url })).toThrow(/PHILO_PUBLIC_BASE_URL/)
     },
   )
+})
+
+describe('file storage', () => {
+  const s3 = {
+    PHILO_STORAGE: 's3',
+    PHILO_S3_BUCKET: 'philo-files',
+    PHILO_S3_ACCESS_KEY_ID: 'KEYID',
+    PHILO_S3_SECRET_ACCESS_KEY: 'secret',
+  }
+
+  it('keeps files on disk by default', () => {
+    expect(loadConfig({}).storage).toEqual({ kind: 'fs' })
+    expect(loadConfig({ PHILO_STORAGE: 'fs' }).storage).toEqual({ kind: 'fs' })
+  })
+
+  it('reads an AWS bucket, addressed by host name', () => {
+    expect(loadConfig({ ...s3, PHILO_S3_REGION: 'eu-west-1' }).storage).toEqual({
+      kind: 's3',
+      bucket: 'philo-files',
+      region: 'eu-west-1',
+      endpoint: 'https://s3.eu-west-1.amazonaws.com',
+      pathStyle: false,
+      accessKeyId: 'KEYID',
+      secretAccessKey: 'secret',
+      prefix: '',
+    })
+  })
+
+  it('reads an S3-compatible endpoint, path style unless told otherwise', () => {
+    const storage = loadConfig({ ...s3, PHILO_S3_ENDPOINT: 'https://files.example.com/ignored', PHILO_S3_PREFIX: '/philo' })
+      .storage
+    expect(storage).toMatchObject({ endpoint: 'https://files.example.com', pathStyle: true, prefix: 'philo/', region: 'us-east-1' })
+    expect(loadConfig({ ...s3, PHILO_S3_ENDPOINT: 'https://files.example.com', PHILO_S3_PATH_STYLE: 'false' }).storage)
+      .toMatchObject({ pathStyle: false })
+  })
+
+  it('refuses incomplete or contradictory settings', () => {
+    expect(() => loadConfig({ PHILO_STORAGE: 'gcs' })).toThrow(ConfigError)
+    expect(() => loadConfig({ PHILO_S3_BUCKET: 'philo-files' })).toThrow(ConfigError)
+    expect(() => loadConfig({ ...s3, PHILO_S3_BUCKET: '' })).toThrow(ConfigError)
+    expect(() => loadConfig({ ...s3, PHILO_S3_SECRET_ACCESS_KEY: undefined })).toThrow(/PHILO_S3_SECRET_ACCESS_KEY/)
+    expect(() => loadConfig({ ...s3, PHILO_S3_PATH_STYLE: 'maybe' })).toThrow(ConfigError)
+    expect(() => loadConfig({ ...s3, PHILO_S3_ENDPOINT: 'not a url' })).toThrow(ConfigError)
+  })
 })

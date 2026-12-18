@@ -1,5 +1,4 @@
-import { join } from 'node:path'
-import { BLOB_DIRNAME, FsBlobStore } from '../blobs/fs-store.ts'
+import { openConfiguredBlobStore } from '../blobs/open.ts'
 import { SingleTenantProvider } from '../tenancy/single-tenant.ts'
 import { eq } from 'drizzle-orm'
 import { accessPolicyOf } from '../auth/access.ts'
@@ -40,7 +39,7 @@ export async function runCli(args: readonly string[], env: NodeJS.ProcessEnv, io
     return 2
   }
   const db = await openConfiguredDatabase(config)
-  const tenant = new SingleTenantProvider(db, new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))).resolve()
+  const tenant = new SingleTenantProvider(db, openConfiguredBlobStore(config)).resolve()
   try {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
     if (row === undefined) {

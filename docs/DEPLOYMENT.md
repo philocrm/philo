@@ -102,6 +102,13 @@ stages, email templates) lives in the database and is edited in the app.
 | `PHILO_ATTACHMENT_LEAD_LIMIT_MB` | `20` | Megabytes of files one lead may hold, whatever uploaded them. Each file is also capped at 10 MB. A whole number from 1 up; anything else is a startup error. |
 | `PHILO_ATTACHMENT_TOTAL_LIMIT_MB` | `30` | Megabytes of files the whole instance may hold. Files live in the same SQLite database as everything else, so keep this well under the free space on the data dir's disk: a full disk stops intake too. Uploads past either limit are refused with `413 attachment_quota_exceeded`. |
 
+| `PHILO_STORAGE` | `fs` | Where attachment files go. `fs` keeps them in `files/` in the data dir. `s3` keeps them in an S3 bucket instead. See [S3 file storage](#s3-file-storage). |
+| `PHILO_S3_BUCKET` | unset | Required with `PHILO_STORAGE=s3`, refused without it. |
+| `PHILO_S3_REGION` | `us-east-1` | The bucket's region, used to sign requests. |
+| `PHILO_S3_ENDPOINT` | AWS for the region | An S3-compatible service's origin, such as `https://files.example.com`. Unset, Philo talks to AWS. |
+| `PHILO_S3_PATH_STYLE` | `true` with an endpoint, else `false` | `true` addresses the bucket in the path (`endpoint/bucket/key`), which most S3-compatible services want. `false` puts it in the host name, as AWS prefers. |
+| `PHILO_S3_PREFIX` | empty | Text put in front of every object's name, such as `philo/`, to share a bucket. |
+| `PHILO_S3_ACCESS_KEY_ID` / `PHILO_S3_SECRET_ACCESS_KEY` | unset | Required with `PHILO_STORAGE=s3`. The key needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket, nothing more. |
 | `PHILO_SMTP_LISTEN` | unset | Runs Philo's own receiver for replies on `host:port`, such as `0.0.0.0:2525` ([ADR-0020](adr/0020-inbound-smtp-receiver.md)). Unset, Philo sends but does not receive. See [Receiving replies](#receiving-replies). |
 | `PHILO_SMTP_TLS_CERT` / `PHILO_SMTP_TLS_KEY` | unset | PEM files for the receiver's STARTTLS, set together. Unset, a built-in self-signed pair is offered; senders rarely check an MX's certificate. |
 | `PHILO_SMTP_MAX_CLIENTS` | `10` | Connections the receiver takes at once. One connecting address may hold at most half of them. |
@@ -116,14 +123,40 @@ Postgres 16 or later. The role in the URL must be able to create tables
 there: Philo migrates the database at every start, as it does a SQLite file.
 Run one Philo process per database for now.
 
-The data dir is still needed. It holds attachment files and the generated
-keys, so a Postgres install backs up two things: the database, with your
-usual Postgres tooling, and the data dir.
+The data dir is still needed. It holds the generated keys and, unless
+`PHILO_STORAGE=s3`, attachment files, so a Postgres install backs up two
+things: the database, with your usual Postgres tooling, and the data dir.
 
 There is no tool yet to move an existing SQLite install's data to Postgres.
 
 Search matches the same words on both, but Postgres does not ignore accents:
 a search for "jose" finds "Jose" and not "José".
+
+### S3 file storage
+
+Attachment files live in `files/` in the data dir by default. To keep them in
+an S3 bucket instead (ADR-0027), set `PHILO_STORAGE=s3`, `PHILO_S3_BUCKET`
+and the two `PHILO_S3_*_KEY*` settings. Any S3-compatible service works if it
+supports conditional writes (`If-None-Match: *`), which Philo uses so a file
+is never overwritten: AWS S3 does, and so do most others. Set
+`PHILO_S3_ENDPOINT` for a service other than AWS.
+
+The bucket is yours to configure. Philo does not set encryption, versioning
+or lifecycle rules on it. Keep the bucket private: Philo reads every file
+itself and never hands out a bucket URL. Philo removes files no database row
+names after an hour, so anything else under its prefix that looks like one of
+its own names (32 hex characters) is not safe there.
+
+**With versioning on, a deleted file is not gone.** Deleting a lead deletes
+its files' current versions; older versions stay until a lifecycle rule
+expires them. If you delete leads because people asked you to erase them, add
+a rule that expires noncurrent versions on a schedule you can state, or leave
+versioning off.
+
+Switching an existing install from `fs` to `s3` does not move the files in
+`files/` yet. Start with `s3` on a new install, or copy each file in `files/`
+to the bucket under its own name (without the two-letter folder), before
+starting Philo with `s3`.
 
 ### Receiving replies
 
@@ -685,6 +718,10 @@ working CRM that signs everyone out and has lost every push subscription. Copy
 `files/` **after** the database, as above: a file added in between is then only
 an extra file the hourly cleanup removes, while the other order can miss a
 file the database still names.
+
+With `PHILO_STORAGE=s3`, the files are in the bucket, not `files/`: back them
+up with the bucket's own tools, such as versioning or replication, after the
+database for the same reason.
 
 Whatever you choose, keep the copies off the host and **test a restore**. An
 untested backup is a hypothesis.

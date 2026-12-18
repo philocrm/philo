@@ -1,3 +1,4 @@
+import type { BlobStore } from '@philo/contracts'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,12 +29,12 @@ function tempStore(): FsBlobStore {
   return new FsBlobStore(join(dir, BLOB_DIRNAME))
 }
 
-async function read(store: FsBlobStore, key: string): Promise<string | undefined> {
+async function read(store: BlobStore, key: string): Promise<string | undefined> {
   const body = await store.get(key)
   return body === undefined ? undefined : (await buffer(body)).toString()
 }
 
-async function keys(store: FsBlobStore): Promise<string[]> {
+async function keys(store: BlobStore): Promise<string[]> {
   const listed: string[] = []
   for await (const blob of store.list()) listed.push(blob.key)
   return listed.toSorted()
@@ -278,7 +279,7 @@ describe('the orphan sweep', () => {
     await testApp.blobs.put(recent, Buffer.from('mid-upload'))
     const later = new Date(Date.now() + ORPHAN_GRACE_MS + 1000)
     // Only the orphan is old by `later`: the recent one is re-dated to then.
-    utimesSync(join(testApp.blobs.root, recent.slice(0, 2), recent), later, later)
+    utimesSync(join((testApp.blobs as FsBlobStore).root, recent.slice(0, 2), recent), later, later)
 
     expect(await sweepOrphanBlobs(testApp.tenant, later)).toBe(1)
     expect(await keys(testApp.blobs)).toEqual([named!.blobKey, recent].toSorted())

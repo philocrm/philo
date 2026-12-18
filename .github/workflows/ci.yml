@@ -71,4 +71,19 @@ jobs:
 
       - run: npm ci
 
+      # An S3-compatible server for the S3 file store's tests
+      # (packages/server/test/s3-store.test.ts), which check real signatures
+      # and conditional writes against it.
+      - name: Start an S3-compatible server
+        run: |
+          python3 -m pip install --quiet 'moto[server]==5.2.7'
+          nohup moto_server -p 5055 > /tmp/moto.log 2>&1 &
+          for _ in $(seq 30); do curl -sf http://127.0.0.1:5055/ > /dev/null && exit 0; sleep 1; done
+          cat /tmp/moto.log
+          exit 1
+
       - run: npm test -w @philo/server -w @philo/mcp -w @philo/standalone
+        env:
+          PHILO_TEST_S3_ENDPOINT: http://127.0.0.1:5055
+          PHILO_TEST_S3_ACCESS_KEY_ID: test
+          PHILO_TEST_S3_SECRET_ACCESS_KEY: test

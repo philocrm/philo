@@ -1,6 +1,5 @@
-import { join } from 'node:path'
 import { createApp } from './app.ts'
-import { BLOB_DIRNAME, FsBlobStore } from './blobs/fs-store.ts'
+import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
@@ -54,8 +53,8 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   // Creates the data dir, migrates, and seeds. Done before the server listens so
   // an unusable data dir or a failed migration fails the boot, not a later write.
   const db = await openConfiguredDatabase(config)
-  // File bytes beside the database — ADR-0027. One tenant: the operator's.
-  const blobs = new FsBlobStore(join(config.dataDir, BLOB_DIRNAME))
+  // File bytes in the data dir or an S3 bucket — ADR-0027. One tenant: the operator's.
+  const blobs = openConfiguredBlobStore(config)
   const tenancy = new SingleTenantProvider(db, blobs)
   for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
 
@@ -139,7 +138,7 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes
   )
   console.log(`  data dir:        ${config.dataDir}`)
   console.log(`  database:        ${describeDatabase(config)}`)
-  console.log(`  files:           ${join(config.dataDir, BLOB_DIRNAME)}`)
+  console.log(`  files:           ${describeBlobStore(config)}`)
   // The only place a form key is surfaced until there is a forms UI. Printed
   // every boot rather than once, so it survives a lost log — and it is an
   // identifier, not a credential: DESIGN.md (Intake endpoint) makes it public by
