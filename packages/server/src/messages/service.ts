@@ -153,7 +153,7 @@ export async function listMessages(
   query: { limit?: unknown; before?: unknown },
 ): Promise<Result<MessagePage, MessageError>> {
   const { db } = ctx
-  if (findLead(db, leadId) === undefined) return err('not_found')
+  if (await findLead(db, leadId) === undefined) return err('not_found')
   const limit = query.limit === undefined ? 50 : Number(query.limit)
   const before = query.before === undefined ? undefined : Number(query.before)
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_MESSAGE_PAGE) return err('invalid_query')
@@ -169,8 +169,8 @@ export async function listMessages(
 }
 
 /** The funnel's view of the mail settings — its sender name and reply-to. */
-export function funnelMailConfig(db: Db, funnelId: number): EmailSettings {
-  return withFunnelOverrides(readEmailSettings(db), readFunnelEmailSettings(db, funnelId))
+export async function funnelMailConfig(db: Db, funnelId: number): Promise<EmailSettings> {
+  return withFunnelOverrides(await readEmailSettings(db), readFunnelEmailSettings(db, funnelId))
 }
 
 /** A Message-ID on the From address's domain, so it reads as ours. */
@@ -342,8 +342,8 @@ export function needsApproval(approval: FunnelApproval, actor: string): boolean 
 }
 
 /** The lead's funnel's approval setting; `off` when the lead or funnel is gone. */
-export function approvalForLead(db: Db, leadId: number): FunnelApproval {
-  const lead = findLead(db, leadId)
+export async function approvalForLead(db: Db, leadId: number): Promise<FunnelApproval> {
+  const lead = await findLead(db, leadId)
   if (lead === undefined) return 'off'
   return readFunnelEmailSettings(db, lead.funnelId)?.approval ?? 'off'
 }
@@ -413,7 +413,7 @@ export async function composeMessage(
   actor: string,
 ): Promise<Result<MessageRecord, MessageError>> {
   const { db } = ctx
-  const lead = findLead(db, leadId)
+  const lead = await findLead(db, leadId)
   if (lead === undefined) return err('not_found')
   const content = cleanContent(input)
   if (!content.ok) return content
@@ -421,7 +421,7 @@ export async function composeMessage(
   if (lead.isSpam) return err('spam')
   const to = lead.email === null ? undefined : normalizeEmailAddress(lead.email)
   if (to === undefined) return err('no_email')
-  const config = funnelMailConfig(db, lead.funnelId)
+  const config = await funnelMailConfig(db, lead.funnelId)
   if (!isEmailConfigured(config)) return err('not_configured')
 
   const approval = readFunnelEmailSettings(db, lead.funnelId)?.approval ?? 'off'
@@ -459,7 +459,7 @@ export async function updateDraft(
   if (row === undefined) return err('message_not_found')
   const content = cleanContent({ subject: input.subject ?? row.subject, body: input.body ?? row.bodyText })
   if (!content.ok) return content
-  const [updated] = db
+  const [updated] = await db
     .update(leadMessages)
     // A new body is plain text; a subject alone keeps a stage email's HTML.
     .set({
@@ -469,7 +469,6 @@ export async function updateDraft(
     })
     .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))
     .returning()
-    .all()
   return updated === undefined ? err('message_not_found') : ok(toRecord(updated))
 }
 
@@ -503,10 +502,10 @@ export async function approveDraft(ctx: PhiloTenantContext, id: number, actor: s
   if (row === undefined) return err('message_not_found')
   if (row.leadId === null) return err('message_not_found')
   if (draftHashOf(row.subject, row.bodyText) !== draftHash) return err('draft_changed')
-  const lead = findLead(db, row.leadId)
+  const lead = await findLead(db, row.leadId)
   if (lead === undefined) return err('message_not_found')
   if (lead.isSpam) return err('spam')
-  if (!isEmailConfigured(funnelMailConfig(db, lead.funnelId))) return err('not_configured')
+  if (!isEmailConfigured(await funnelMailConfig(db, lead.funnelId))) return err('not_configured')
   const now = new Date()
   const [updated] = await db
     .update(leadMessages)
@@ -612,10 +611,10 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
     if (row === undefined || row.status !== 'queued' || row.leadId === null) return
     // A sweep may have picked this up just before another attempt pushed it back.
     if (row.nextAttemptAt === null || row.nextAttemptAt.getTime() > now.getTime()) return
-    const lead = findLead(deps.tenant.db, row.leadId)
+    const lead = await findLead(deps.tenant.db, row.leadId)
     if (lead === undefined) return
     try {
-      const config = funnelMailConfig(deps.tenant.db, lead.funnelId)
+      const config = await funnelMailConfig(deps.tenant.db, lead.funnelId)
       if (!isEmailConfigured(config)) throw new Error('email is not set up')
       const send = (deps.createSender ?? smtpSender)(config)
       const { accepted } = await send({
@@ -623,12 +622,12 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
         subject: row.subject,
         html: row.bodyHtml ?? htmlOfText(row.bodyText),
         text: row.bodyText,
-        replyTo: replyToFor(deps.tenant.db, row.leadId, config),
+        replyTo: await replyToFor(deps.tenant.db, row.leadId, config),
         messageId: row.messageId,
       })
       if (accepted.length === 0) throw new Error('the server refused the recipient')
       await recordSent(deps.tenant, row, new Date())
-      deps.changes?.publishMessages(deps.tenant.db, row.leadId, [row.id])
+      await deps.changes?.publishMessages(deps.tenant.db, row.leadId, [row.id])
     } catch (error: unknown) {
       console.error(`message ${id}: send failed`, error)
       await recordFailure(deps, row, error, now)

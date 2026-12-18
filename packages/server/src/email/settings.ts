@@ -1,5 +1,7 @@
 import { inArray } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
+import { transaction } from '../db/transaction.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { settings } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
 
@@ -120,12 +122,11 @@ function parsePort(raw: string | undefined): number {
  * written yet. Never throws: this is read on the path that sends a lead's
  * email, and a settings row nobody can parse must not take that path down.
  */
-export function readEmailSettings(db: Db): EmailSettings {
-  const rows = db
+export async function readEmailSettings(db: Db): Promise<EmailSettings> {
+  const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
     .where(inArray(settings.key, Object.values(KEYS)))
-    .all()
   const stored = new Map(rows.map((row) => [row.key, row.value]))
   const text = (key: string, fallback = ''): string => stored.get(key) ?? fallback
 
@@ -282,7 +283,7 @@ export function withFunnelOverrides(
 }
 
 /** One transaction, so a half-written SMTP configuration is never read back. */
-export function writeEmailSettings(db: Db, config: EmailSettings): void {
+export async function writeEmailSettings(ctx: PhiloTenantContext, config: EmailSettings): Promise<void> {
   const values = [
     { key: KEYS.smtpHost, value: config.smtpHost },
     { key: KEYS.smtpPort, value: String(config.smtpPort) },
@@ -296,9 +297,9 @@ export function writeEmailSettings(db: Db, config: EmailSettings): void {
     { key: KEYS.businessName, value: config.businessName },
   ]
 
-  db.transaction((tx) => {
+  await transaction(ctx, async (tx) => {
     for (const row of values) {
-      tx.insert(settings)
+      await tx.insert(settings)
         .values(row)
         // `$onUpdateFn` only fires for the update builder, so the conflict
         // branch has to stamp the timestamp itself.
@@ -306,7 +307,6 @@ export function writeEmailSettings(db: Db, config: EmailSettings): void {
           target: settings.key,
           set: { value: row.value, updatedAt: new Date() },
         })
-        .run()
     }
   })
 }

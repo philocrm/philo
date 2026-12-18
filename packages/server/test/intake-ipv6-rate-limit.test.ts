@@ -113,7 +113,7 @@ describe('public intake shares one allowance across an IPv6 /64', () => {
     dispatch.current = wired.notify
 
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const [admin] = testApp.db.select({ id: users.id }).from(users).limit(1).all()
     if (admin === undefined) throw new Error('setup created no account')
     testApp.db

@@ -151,7 +151,7 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes
   // Email is the channel a missed lead is missed through, and an unconfigured
   // instance looks identical to a working one from the outside — every send is
   // best-effort and nothing upstream reports it. So say so at boot.
-  const emailSettings = readEmailSettings(db)
+  const emailSettings = await readEmailSettings(db)
   if (isEmailConfigured(emailSettings)) {
     console.log(`  email:           ${emailSettings.smtpHost}:${emailSettings.smtpPort} as ${emailSettings.fromAddress}`)
   } else {

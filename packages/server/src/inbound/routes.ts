@@ -71,7 +71,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await assignUnmatched(deps.tenant, id, body['leadId'], actorOf(c), deps.attachmentQuota)
     if (!result.ok) return c.json({ error: result.error }, STATUS[result.error])
-    if (result.value.leadId !== null) deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
+    if (result.value.leadId !== null) await deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
   })
 
@@ -104,7 +104,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await updateDraft(deps.tenant, id, { subject: body['subject'], body: body['body'] })
     if (!result.ok) return c.json({ error: result.error }, DRAFT_STATUS[result.error] ?? 400)
-    if (result.value.leadId !== null) deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
+    if (result.value.leadId !== null) await deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
   })
 

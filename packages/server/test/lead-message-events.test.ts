@@ -62,7 +62,7 @@ async function setup() {
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: USER_EMAIL })
   const user = await operatorAuth(testApp, userId)
-  configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
+  await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,
     host: '127.0.0.1',

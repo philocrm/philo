@@ -61,9 +61,9 @@ export interface LiveHookDeps {
 
 /** What `AppOptions.onLeadCreated` is wired to beside email and push — see boot.ts. */
 export function createLiveLeadHook(deps: LiveHookDeps): LeadCreatedHook {
-  return (created) => {
+  return async (created) => {
     if (created.isSpam) return
-    const lead = getLead(deps.tenant.db, created.id)
+    const lead = await getLead(deps.tenant.db, created.id)
     if (lead === undefined || lead.isSpam) return
     deps.feed.publish(buildLeadNotification(lead, deps.appUrl).notification)
   }

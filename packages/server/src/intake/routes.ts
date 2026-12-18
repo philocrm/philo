@@ -352,7 +352,7 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
 
     if (!created.isSpam) {
       notifyLeadCreated(deps.onLeadCreated, created)
-      deps.changes.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
+      await deps.changes.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
     }
     return accepted(c)
   })

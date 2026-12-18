@@ -567,7 +567,7 @@ export async function listLeads(ctx: PhiloTenantContext, filters: ListLeadsFilte
     return { leads: [], total: 0, limit: filters.limit, offset: filters.offset }
   }
 
-  const clock = localClock(readTimezone(db), filters.now)
+  const clock = localClock(await readTimezone(db), filters.now)
   const where = buildFilters(filters, match, clock)
   const sort = filters.sort ?? 'created'
   const rows = await db
@@ -597,19 +597,18 @@ export async function listLeads(ctx: PhiloTenantContext, filters: ListLeadsFilte
 }
 
 /** The record alone, without the timeline and files `getLead` adds. */
-export function findLead(db: Db, id: number): LeadRecord | undefined {
-  const [row] = db
+export async function findLead(db: Db, id: number): Promise<LeadRecord | undefined> {
+  const [row] = await db
     .select(LEAD_COLUMNS)
     .from(leads)
     .innerJoin(stages, eq(stages.id, leads.currentStageId))
     .where(eq(leads.id, id))
     .limit(1)
-    .all()
-  return row === undefined ? undefined : toRecord(row, localClock(readTimezone(db)))
+  return row === undefined ? undefined : toRecord(row, localClock(await readTimezone(db)))
 }
 
-function timeline(db: Db, leadId: number): LeadEventRecord[] {
-  return db
+async function timeline(db: Db, leadId: number): Promise<LeadEventRecord[]> {
+  return (await db
     .select({
       id: leadEvents.id,
       type: leadEvents.type,
@@ -619,8 +618,7 @@ function timeline(db: Db, leadId: number): LeadEventRecord[] {
     })
     .from(leadEvents)
     .where(eq(leadEvents.leadId, leadId))
-    .orderBy(asc(leadEvents.createdAt), asc(leadEvents.id))
-    .all()
+    .orderBy(asc(leadEvents.createdAt), asc(leadEvents.id)))
     .map((event) => ({
       id: event.id,
       type: event.type,
@@ -671,8 +669,8 @@ export async function listLeadEvents(ctx: PhiloTenantContext, leadId: number, qu
   return { events, total: counted?.total ?? 0, limit: query.limit, offset: query.offset }
 }
 
-function attachments(db: Db, leadId: number): LeadAttachmentRecord[] {
-  return db
+async function attachments(db: Db, leadId: number): Promise<LeadAttachmentRecord[]> {
+  return (await db
     .select({
       id: leadAttachments.id,
       filename: leadAttachments.filename,
@@ -684,20 +682,19 @@ function attachments(db: Db, leadId: number): LeadAttachmentRecord[] {
     })
     .from(leadAttachments)
     .where(eq(leadAttachments.leadId, leadId))
-    .orderBy(asc(leadAttachments.createdAt), asc(leadAttachments.id))
-    .all()
+    .orderBy(asc(leadAttachments.createdAt), asc(leadAttachments.id)))
     .map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }))
 }
 
 /** The record plus its timeline and files — the shape every action here answers with. */
-export function getLead(db: Db, id: number): LeadDetail | undefined {
-  const record = findLead(db, id)
+export async function getLead(db: Db, id: number): Promise<LeadDetail | undefined> {
+  const record = await findLead(db, id)
   if (record === undefined) return undefined
-  return { ...record, events: timeline(db, id), attachments: attachments(db, id) }
+  return { ...record, events: await timeline(db, id), attachments: await attachments(db, id) }
 }
 
-function requireLead(db: Db, id: number): Result<LeadDetail, LeadError> {
-  const detail = getLead(db, id)
+async function requireLead(db: Db, id: number): Promise<Result<LeadDetail, LeadError>> {
+  const detail = await getLead(db, id)
   return detail === undefined ? err('not_found') : ok(detail)
 }
 
@@ -948,7 +945,7 @@ export async function createLead(
 
   if (typeof outcome === 'string') return err(outcome)
   if (typeof outcome === 'object') return errKey('invalid_field_value', outcome.invalidKey)
-  return requireLead(db, outcome)
+  return await requireLead(db, outcome)
 }
 
 /**
@@ -982,7 +979,7 @@ export async function updateLead(
   if (patch.checklist !== undefined && resultsPatch === undefined) return err('invalid_checklist')
   if (resultsPatch !== undefined && !(resultsPatch instanceof Map)) return errKey('invalid_checklist_item', resultsPatch.badKey)
   const now = new Date()
-  const nextStep = parseNextStep(patch.nextStep, localClock(readTimezone(db), now))
+  const nextStep = parseNextStep(patch.nextStep, localClock(await readTimezone(db), now))
   if (nextStep === 'invalid') return err('invalid_next_step')
 
   const outcome = await transaction(ctx, async (tx) => {
@@ -1120,7 +1117,7 @@ export async function updateLead(
       : errKey('invalid_checklist_item', outcome.invalidItem)
   }
   if (outcome !== 'updated') return err(outcome)
-  return requireLead(db, id)
+  return await requireLead(db, id)
 }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -1245,7 +1242,7 @@ export async function moveLeadStage(
   if (!Number.isSafeInteger(stageId) || (stageId as number) <= 0) return err('invalid_stage')
   const outcome = await transaction(ctx, async (tx) => moveLeadInTx(tx, id, stageId as number, actor))
   if (outcome === 'not_found' || outcome === 'invalid_stage') return err(outcome)
-  return requireLead(db, id)
+  return await requireLead(db, id)
 }
 
 /** A contact's time as given: an instant, or a whole calendar day. */
@@ -1331,7 +1328,7 @@ export async function addLeadNote(
   if (requestedAt === INVALID) return err('invalid_contacted_at')
   // A time without a kind would be a contact nobody said happened.
   if (requestedAt !== undefined && contact === undefined) return err('invalid_contacted_at')
-  const nextStep = parseNextStep(input.nextStep, localClock(readTimezone(db)))
+  const nextStep = parseNextStep(input.nextStep, localClock(await readTimezone(db)))
   if (nextStep === 'invalid') return err('invalid_next_step')
 
   const outcome = await transaction(ctx, async (tx) => {
@@ -1372,7 +1369,7 @@ export async function addLeadNote(
   })
 
   if (outcome !== 'added') return err(outcome)
-  return requireLead(db, id)
+  return await requireLead(db, id)
 }
 
 /**
@@ -1468,7 +1465,7 @@ export async function clearLeadSpam(ctx: PhiloTenantContext, id: number, actor: 
   })
 
   if (outcome === undefined) return err('not_found')
-  const detail = getLead(db, id)
+  const detail = await getLead(db, id)
   if (detail === undefined) return err('not_found')
   return ok({ lead: detail, promoted: outcome.promoted, formId: outcome.formId })
 }

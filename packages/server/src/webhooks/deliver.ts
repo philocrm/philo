@@ -146,10 +146,10 @@ async function refreshed(ctx: PhiloTenantContext, event: ChangeEvent, targetId: 
   if (lead === undefined) {
     // `lead.message` names its lead by id only; the same rule holds for it.
     if (event.type !== 'lead.message' || event.data.leadId === undefined) return event
-    const current = findLead(db, event.data.leadId)
+    const current = await findLead(db, event.data.leadId)
     return current === undefined || current.isSpam ? undefined : event
   }
-  const current = findLead(db, lead.id)
+  const current = await findLead(db, lead.id)
   if (current === undefined || current.isSpam) return undefined
   return { ...event, data: { ...event.data, lead: current } }
 }

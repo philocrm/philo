@@ -33,45 +33,44 @@ export function isTimezone(value: unknown): value is string {
  * retired from a later tz database) reads as UTC rather than failing every
  * lead read.
  */
-export function readTimezone(db: Db): string {
-  const value = readSetting(db, TIMEZONE_KEY)
+export async function readTimezone(db: Db): Promise<string> {
+  const value = await readSetting(db, TIMEZONE_KEY)
   return value !== undefined && isTimezone(value) ? value : DEFAULT_TIMEZONE
 }
 
-function readSetting(db: Db, key: string): string | undefined {
-  return db.select({ value: settings.value }).from(settings).where(eq(settings.key, key)).limit(1).all()[0]?.value
+async function readSetting(db: Db, key: string): Promise<string | undefined> {
+  return (await db.select({ value: settings.value }).from(settings).where(eq(settings.key, key)).limit(1))[0]?.value
 }
 
-function writeSetting(db: Db, key: string, value: string): void {
-  db.insert(settings)
+async function writeSetting(db: Db, key: string, value: string): Promise<void> {
+  await db.insert(settings)
     .values({ key, value })
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } })
-    .run()
 }
 
-export function writeTimezone(db: Db, timezone: string): void {
-  writeSetting(db, TIMEZONE_KEY, timezone)
+export async function writeTimezone(db: Db, timezone: string): Promise<void> {
+  await writeSetting(db, TIMEZONE_KEY, timezone)
 }
 
 export function isDigestHour(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 23
 }
 
-export function readDigestHour(db: Db): number {
-  const stored = Number(readSetting(db, DIGEST_HOUR_KEY))
-  return isDigestHour(stored) && readSetting(db, DIGEST_HOUR_KEY) !== undefined ? stored : DEFAULT_DIGEST_HOUR
+export async function readDigestHour(db: Db): Promise<number> {
+  const stored = Number(await readSetting(db, DIGEST_HOUR_KEY))
+  return isDigestHour(stored) && await readSetting(db, DIGEST_HOUR_KEY) !== undefined ? stored : DEFAULT_DIGEST_HOUR
 }
 
-export function writeDigestHour(db: Db, hour: number): void {
-  writeSetting(db, DIGEST_HOUR_KEY, String(hour))
+export async function writeDigestHour(db: Db, hour: number): Promise<void> {
+  await writeSetting(db, DIGEST_HOUR_KEY, String(hour))
 }
 
-export function readDigestLastSent(db: Db): string | undefined {
-  return readSetting(db, DIGEST_SENT_KEY)
+export async function readDigestLastSent(db: Db): Promise<string | undefined> {
+  return await readSetting(db, DIGEST_SENT_KEY)
 }
 
-export function writeDigestLastSent(db: Db, today: string): void {
-  writeSetting(db, DIGEST_SENT_KEY, today)
+export async function writeDigestLastSent(db: Db, today: string): Promise<void> {
+  await writeSetting(db, DIGEST_SENT_KEY, today)
 }
 
 /** What `/settings/schedule` reads and writes. */
@@ -80,8 +79,8 @@ export interface Schedule {
   digestHour: number
 }
 
-export function readSchedule(db: Db): Schedule {
-  return { timezone: readTimezone(db), digestHour: readDigestHour(db) }
+export async function readSchedule(db: Db): Promise<Schedule> {
+  return { timezone: await readTimezone(db), digestHour: await readDigestHour(db) }
 }
 
 /** "Now" as the business's wall clock reads it. */

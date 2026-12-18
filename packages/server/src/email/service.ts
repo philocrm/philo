@@ -213,7 +213,7 @@ async function plansFor(
       // A lead reachable only by phone gets no acknowledgment, which is not a
       // failure — intake accepts either contact method.
       to: deliverable([lead.email]),
-      replyTo: replyToFor(deps.tenant.db, lead.id, config),
+      replyTo: await replyToFor(deps.tenant.db, lead.id, config),
     },
   ]
 }
@@ -296,7 +296,7 @@ interface SendFailure {
 async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<SendFailure[]> {
   const failures: SendFailure[] = []
   try {
-    const lead = getLead(deps.tenant.db, leadId)
+    const lead = await getLead(deps.tenant.db, leadId)
     if (lead === undefined) return failures
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.
@@ -307,7 +307,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
     if (wasEntered(lead.events)) return failures
 
     const funnel = readFunnelEmailSettings(deps.tenant.db, lead.funnelId)
-    const config = withFunnelOverrides(readEmailSettings(deps.tenant.db), funnel)
+    const config = withFunnelOverrides(await readEmailSettings(deps.tenant.db), funnel)
     if (!isEmailConfigured(config)) {
       // Not a failure to retry: nothing about waiting a minute changes it, and
       // the next boot's sweep picks the lead up once SMTP is filled in.

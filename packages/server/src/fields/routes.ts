@@ -102,7 +102,7 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { tenant: Philo
     const result = await fillFieldFromIntake(deps.tenant, funnelId, fieldId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, FIELD_STATUS[result.error])
     for (const leadId of result.value.changedLeadIds) {
-      deps.changes.publishLead(deps.tenant.db, 'lead.updated', leadId, actorOf(c))
+      await deps.changes.publishLead(deps.tenant.db, 'lead.updated', leadId, actorOf(c))
     }
     return c.json({ filled: result.value.filled, issues: result.value.issues })
   })

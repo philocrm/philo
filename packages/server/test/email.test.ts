@@ -133,7 +133,7 @@ describe('sendNewLeadEmails', () => {
     const gone = createPerson(testApp, { email: 'gone@example.com', role: 'admin' })
     testApp.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, gone)).run()
     createPerson(testApp, { email: 'no-access@example.com', role: null })
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -145,7 +145,7 @@ describe('sendNewLeadEmails', () => {
   it('sends the notification and the acknowledgment, and records each on the timeline', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -174,7 +174,7 @@ describe('sendNewLeadEmails', () => {
   it('sends nothing twice when the hook fires again for the same lead', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const deps = onceDeps(testApp, sender.factory)
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
@@ -189,7 +189,7 @@ describe('sendNewLeadEmails', () => {
   it('sends nothing for a quarantined lead', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, {
       name: 'Bot',
@@ -218,7 +218,7 @@ describe('sendNewLeadEmails', () => {
   it('respects a template that has been switched off', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     testApp.db
       .update(emailTemplates)
       .set({ enabled: false })
@@ -239,7 +239,7 @@ describe('sendNewLeadEmails', () => {
   it('still notifies the operator when the lead left no email address', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', phone: '555-0100' })
 
@@ -250,7 +250,7 @@ describe('sendNewLeadEmails', () => {
 
   it('sends the acknowledgment even when nobody has a login yet', async () => {
     const testApp = createTestApp()
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -262,7 +262,7 @@ describe('sendNewLeadEmails', () => {
   it('will not send to an address a stranger wrote headers into', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     // Intake stores the address as submitted — it does no format check by
     // design (intake/payload.ts), so this is the boundary that has to.
@@ -283,7 +283,7 @@ describe('sendNewLeadEmails', () => {
   it('isolates one failed send from the other, and records no event for it', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender({ failOn: (email) => email.to.includes('dana@example.com') })
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -298,7 +298,7 @@ describe('sendNewLeadEmails', () => {
   it('retries the failed half on a later run, without repeating the delivered one', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     let failing = true
     const sent: OutgoingEmail[] = []
     const deps = {
@@ -324,7 +324,7 @@ describe('sendNewLeadEmails', () => {
     await setupAdmin(testApp)
     // A second login, so the notification has a recipient list to be partial on.
     testApp.db.insert(users).values({ email: 'ops@example.com', passwordHash: 'x' }).run()
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender({ rejectRecipient: (address) => address === 'ops@example.com' })
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -341,7 +341,7 @@ describe('sendNewLeadEmails', () => {
   it('treats a send nobody accepted as a failure', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender({ rejectRecipient: () => true })
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -353,7 +353,7 @@ describe('sendNewLeadEmails', () => {
   it('puts a failed send on the lead’s timeline, not only in the log', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender({ failOn: (email) => email.to.includes('dana@example.com') })
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -368,7 +368,7 @@ describe('sendNewLeadEmails', () => {
   it('caps a subject a stranger made enormous', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, {
       name: 'D'.repeat(20_000),
@@ -387,7 +387,7 @@ describe('sendNewLeadEmails', () => {
 
   it('does nothing for a lead that no longer exists', async () => {
     const testApp = createTestApp()
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     await sendNewLeadEmails(onceDeps(testApp, sender.factory), 9999)
     expect(sender.sent).toEqual([])
@@ -409,7 +409,7 @@ describe('retrying a failed send', () => {
   it('gets the message through on a later attempt', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const clock = fakeSchedule()
     let attempts = 0
     const sent: OutgoingEmail[] = []
@@ -439,7 +439,7 @@ describe('retrying a failed send', () => {
   it('backs off between attempts instead of hammering the server', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const clock = fakeSchedule()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', phone: '555-0100' })
 
@@ -453,7 +453,7 @@ describe('retrying a failed send', () => {
   it('gives up after the last attempt, and says so exactly once', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const clock = fakeSchedule()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
 
@@ -474,7 +474,7 @@ describe('retrying a failed send', () => {
   it('does not send twice when two callers reach the same lead at once', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     let release: (() => void) | undefined
     const held = new Promise<void>((resolve) => {
       release = resolve
@@ -522,7 +522,7 @@ describe('sweepUnsentEmails', () => {
     const sender = recordingSender()
     // Arrived before SMTP was filled in, so nothing was sent at the time.
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const swept = await sweepUnsentEmails(onceDeps(testApp, sender.factory))
 
@@ -534,7 +534,7 @@ describe('sweepUnsentEmails', () => {
   it('sends nothing for a lead whose emails already went out', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     await sendNewLeadEmails(onceDeps(testApp, sender.factory), leadId)
@@ -549,7 +549,7 @@ describe('sweepUnsentEmails', () => {
   it('does not spend the budget again on a lead it already gave up on', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     let attempts = 0
     const factory: EmailSenderFactory = () => () => {
       attempts += 1
@@ -572,7 +572,7 @@ describe('sweepUnsentEmails', () => {
   it('leaves quarantined leads alone', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     await submitLead(testApp, {
       name: 'Bot',
@@ -587,7 +587,7 @@ describe('sweepUnsentEmails', () => {
   it('does not resurrect a lead older than the window', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const sender = recordingSender()
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     // Two days old: nobody wants an acknowledgment that late.
@@ -606,7 +606,7 @@ describe('createLeadEmailHook', () => {
   it('never lets a send failure reach the caller', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const leadId = await submitLead(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const hook = createLeadEmailHook(
       onceDeps(testApp, () => () => Promise.reject(new Error('smtp is down'))),
@@ -631,7 +631,7 @@ describe('intake with email attached', () => {
       },
     })
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, {
       method: 'POST',
@@ -655,7 +655,7 @@ describe('promotion out of quarantine', () => {
       },
     })
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const leadId = await submitLead(testApp, {
       name: 'Dana Rivers',
       email: 'dana@example.com',

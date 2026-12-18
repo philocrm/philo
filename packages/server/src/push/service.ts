@@ -270,7 +270,7 @@ async function sendLeadPush(
 ): Promise<void> {
   try {
     const { db } = deps.tenant
-    const lead = getLead(db, leadId)
+    const lead = await getLead(db, leadId)
     if (lead === undefined) return
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.

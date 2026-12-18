@@ -80,7 +80,7 @@ async function setup(): Promise<{ testApp: TestApp; userId: number; leadId: numb
   await setupAdmin(testApp)
   const userId = createPerson(testApp, { email: STAFF })
   const user = await operatorAuth(testApp, userId)
-  configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
+  await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,
     host: '127.0.0.1',

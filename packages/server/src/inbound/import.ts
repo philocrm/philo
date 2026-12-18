@@ -57,7 +57,7 @@ export interface ImportOutcome {
 
 /** The business's own addresses, lowercased. */
 export async function insiderAddresses(db: Executor): Promise<Set<string>> {
-  const settings = readEmailSettings(db)
+  const settings = await readEmailSettings(db)
   const addresses = [
     settings.fromAddress,
     settings.replyTo,
@@ -161,7 +161,7 @@ export async function importToLead(
   quota: AttachmentQuota,
   options: { actor?: string; insiders?: Set<string>; now?: Date; forwarder?: string } = {},
 ): Promise<ImportOutcome | undefined> {
-  const { db, blobs } = ctx
+  const { db } = ctx
   const now = options.now ?? new Date()
   const insiders = options.insiders ?? (await insiderAddresses(db))
   const actor = options.actor ?? (await actorFor(db, options.forwarder ?? ''))
@@ -261,8 +261,7 @@ export async function importToLead(
     for (const file of plan.attachments) {
       if (file.content.byteLength === 0) continue
       const added = await addAttachment(
-        db,
-        blobs,
+        ctx,
         leadId,
         { filename: file.filename ?? 'attachment', contentType: file.contentType, data: file.content },
         actor,

@@ -120,7 +120,7 @@ describe('arrival emails carry a plain-text part (#175)', () => {
   it('sends the notification and the acknowledgment with text made from their HTML', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const { leadId, notify, ack } = await arrivalEmails(testApp, { name: "Dana O'Rivers", email: 'dana@example.com' })
 
     expect(notify?.html).toContain('<li>')
@@ -137,7 +137,7 @@ describe('arrival emails carry a plain-text part (#175)', () => {
   it('sends the operator’s own text when the template has one, unescaped, and goes back to made text when it is cleared', async () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const saved = await testApp.app.request(
       ACK,
@@ -189,7 +189,7 @@ describe('arrival emails carry a plain-text part (#175)', () => {
   it('falls back to made text when the override renders to nothing', async () => {
     const testApp = createTestApp()
     const admin = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     await testApp.app.request(ACK, request('PATCH', { textBody: '{{#if lead.phone}}Call us{{/if}}' }, admin))
     const { ack } = await arrivalEmails(testApp, { name: 'Dana', email: 'dana@example.com' })
     expect(ack?.text).toMatch(/^Hi Dana,/)
@@ -229,7 +229,7 @@ describe('the editor’s Plain text tab', () => {
     const sender = recordingSender()
     const testApp = createTestApp({ createEmailSender: sender.factory })
     const admin = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const res = await testApp.app.request(
       `${ACK}/test`,
       request('POST', { body: '<p>Draft for {{lead.name}}</p>', textBody: 'Text for {{lead.name}}' }, admin),
@@ -254,7 +254,7 @@ describe('other template emails', () => {
     const testApp = createTestApp({ createEmailSender: sender.factory })
     const admin = await setupAdmin(testApp)
     const user = await operatorAuth(testApp, createPerson(testApp))
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const [, stage] = testApp.db.select({ id: stages.id }).from(stages).orderBy(asc(stages.position)).all()
     const path = `${TEMPLATES}/stage_changed:${stage!.id}`
     expect(

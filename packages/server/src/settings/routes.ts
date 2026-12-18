@@ -102,7 +102,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
    * acting for the user — ADR-0007: an agent does what its user can. The stored
    * password is still write-only; no credential reads it back.
    */
-  routes.get('/email', (c) => c.json({ settings: toResponse(readEmailSettings(deps.tenant.db)) }))
+  routes.get('/email', async (c) => c.json({ settings: toResponse(await readEmailSettings(deps.tenant.db)) }))
 
   /**
    * PATCH rather than PUT: a key the body leaves out keeps its stored value,
@@ -114,10 +114,10 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
 
     // Every validation code names a field the caller got wrong, so they all
     // answer 400 — there is no state on this resource that could refuse one.
-    const validated = validateEmailSettings(readEmailSettings(deps.tenant.db), body)
+    const validated = validateEmailSettings(await readEmailSettings(deps.tenant.db), body)
     if (!validated.ok) return c.json({ error: validated.error }, 400)
 
-    writeEmailSettings(deps.tenant.db, validated.value)
+    await writeEmailSettings(deps.tenant, validated.value)
     return c.json({ settings: toResponse(validated.value) })
   })
 
@@ -132,7 +132,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
 
     const result = await sendTestEmail(
       { createSender: deps.createEmailSender },
-      readEmailSettings(deps.tenant.db),
+      await readEmailSettings(deps.tenant.db),
       body['to'],
     )
     if (result.ok) return c.json({ ok: true, to: result.to })
@@ -147,7 +147,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
    * steps are due, and the local hour the daily digest goes out. Admin-only,
    * like the rest of `/settings`.
    */
-  routes.get('/schedule', (c) => c.json({ settings: readSchedule(deps.tenant.db) }))
+  routes.get('/schedule', async (c) => c.json({ settings: await readSchedule(deps.tenant.db) }))
 
   routes.patch('/schedule', async (c) => {
     const body = await readJsonBody(c)
@@ -157,9 +157,9 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     // Both checked before either is written.
     if (timezone !== undefined && !isTimezone(timezone)) return c.json({ error: 'invalid_timezone' }, 400)
     if (digestHour !== undefined && !isDigestHour(digestHour)) return c.json({ error: 'invalid_digest_hour' }, 400)
-    if (timezone !== undefined) writeTimezone(deps.tenant.db, timezone)
-    if (digestHour !== undefined) writeDigestHour(deps.tenant.db, digestHour)
-    return c.json({ settings: readSchedule(deps.tenant.db) })
+    if (timezone !== undefined) await writeTimezone(deps.tenant.db, timezone)
+    if (digestHour !== undefined) await writeDigestHour(deps.tenant.db, digestHour)
+    return c.json({ settings: await readSchedule(deps.tenant.db) })
   })
 
   routes.get('/email/templates', async (c) => {
@@ -236,7 +236,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (!rendered.ok) return templateError(c, rendered)
 
     // Sent as the funnel sends it: its sender name and reply-to, not the instance's.
-    const config = withFunnelOverrides(readEmailSettings(deps.tenant.db), readFunnelEmailSettings(deps.tenant.db, funnelId))
+    const config = withFunnelOverrides(await readEmailSettings(deps.tenant.db), readFunnelEmailSettings(deps.tenant.db, funnelId))
     const result = await sendTestEmail(
       { createSender: deps.createEmailSender },
       config,

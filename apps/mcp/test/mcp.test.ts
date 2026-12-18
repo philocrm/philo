@@ -588,7 +588,7 @@ describe('mcp lead tools', () => {
       expect((await call('list_leads', { createdAfter: '2026-12-02', createdBefore: '2026-12-02' })).data['total']).toBe(1)
 
       // New York: 03:00Z on Dec 2 is still the evening of Dec 1.
-      writeTimezone(testApp.db, 'America/New_York')
+      await writeTimezone(testApp.db, 'America/New_York')
       const local = await call('list_leads', { createdAfter: '2026-12-01', createdBefore: '2026-12-01' })
       expect(local.data['total']).toBe(1)
 
@@ -631,7 +631,7 @@ describe('mcp lead tools', () => {
     const onLeadCreated = vi.fn<(lead: CreatedLead) => void>()
     const testApp = createTestApp({ onLeadCreated })
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const { key, record } = await agentKey(testApp)
 
     await withMcpClient(testApp, key, async (call) => {

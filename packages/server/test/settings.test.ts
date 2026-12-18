@@ -76,7 +76,7 @@ describe('GET /api/v1/settings/email', () => {
   it('never hands back the stored password', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(EMAIL_PATH, { headers: { authorization } })
     const raw = await res.text()
@@ -117,13 +117,13 @@ describe('PATCH /api/v1/settings/email', () => {
     expect(body.settings.fromAddress).toBe('no-reply@example.com')
     expect(body.settings.smtpPasswordSet).toBe(true)
     expect(JSON.stringify(body)).not.toContain('secret-token')
-    expect(readEmailSettings(testApp.db).smtpPassword).toBe('secret-token')
+    expect((await readEmailSettings(testApp.db)).smtpPassword).toBe('secret-token')
   })
 
   it('keeps the stored password when the patch does not mention it', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(
       EMAIL_PATH,
@@ -132,7 +132,7 @@ describe('PATCH /api/v1/settings/email', () => {
     )
 
     expect(res.status).toBe(200)
-    const stored = readEmailSettings(testApp.db)
+    const stored = await readEmailSettings(testApp.db)
     expect(stored.fromName).toBe('Renamed Co')
     expect(stored.smtpPassword).toBe('secret-token')
   })
@@ -147,36 +147,36 @@ describe('PATCH /api/v1/settings/email', () => {
     // nobody entered it for — a read-back by another route.
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(EMAIL_PATH, authed('PATCH', patch, authorization))
 
     expect(res.status).toBe(200)
-    expect(readEmailSettings(testApp.db).smtpPassword).toBe('')
+    expect((await readEmailSettings(testApp.db)).smtpPassword).toBe('')
     expect(((await res.json()) as { settings: { smtpPasswordSet: boolean } }).settings.smtpPasswordSet).toBe(false)
   })
 
   it('takes a new server and its password together', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     await testApp.app.request(
       EMAIL_PATH,
       authed('PATCH', { smtpHost: 'smtp2.example.com', smtpPassword: 'new-secret' }, authorization),
     )
 
-    expect(readEmailSettings(testApp.db)).toMatchObject({ smtpHost: 'smtp2.example.com', smtpPassword: 'new-secret' })
+    expect(await readEmailSettings(testApp.db)).toMatchObject({ smtpHost: 'smtp2.example.com', smtpPassword: 'new-secret' })
   })
 
   it('clears the password when the patch sends an empty one', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     await testApp.app.request(EMAIL_PATH, authed('PATCH', { smtpPassword: '' }, authorization))
 
-    expect(readEmailSettings(testApp.db).smtpPassword).toBe('')
+    expect((await readEmailSettings(testApp.db)).smtpPassword).toBe('')
     expect((await readSettings(testApp, authorization)).smtpPasswordSet).toBe(false)
   })
 
@@ -191,7 +191,7 @@ describe('PATCH /api/v1/settings/email', () => {
 
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_from_address' })
-    expect(readEmailSettings(testApp.db).smtpHost).toBe('')
+    expect((await readEmailSettings(testApp.db)).smtpHost).toBe('')
   })
 
   it('refuses a caller without a session', async () => {
@@ -219,7 +219,7 @@ describe('POST /api/v1/settings/email/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(TEST_PATH, authed('POST', { to: 'ops@example.com' }, authorization))
 
@@ -233,7 +233,7 @@ describe('POST /api/v1/settings/email/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(TEST_PATH, authed('POST', { to: 'nope' }, authorization))
 
@@ -257,7 +257,7 @@ describe('POST /api/v1/settings/email/test', () => {
   it('passes the SMTP server’s complaint back to the operator', async () => {
     const testApp = withSender([], '535 authentication failed')
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(TEST_PATH, authed('POST', { to: 'ops@example.com' }, authorization))
 

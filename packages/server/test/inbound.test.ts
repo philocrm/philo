@@ -47,7 +47,7 @@ async function setup(options: { dmarcFails?: boolean; senderHourly?: number; max
   const testApp = createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
   const user = await operatorAuth(testApp, createPerson(testApp))
-  configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
+  await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
     tenant: testApp.tenant,
     host: '127.0.0.1',
@@ -254,7 +254,7 @@ describe('the SMTP receiver (ADR-0020)', () => {
 
   it('falls back to the funnel reply-to when no reply domain is set', async () => {
     const { testApp, sender, user, leadId } = await setup()
-    configureEmail(testApp, { replyDomain: '' })
+    await configureEmail(testApp, { replyDomain: '' })
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
     expect(replyTo).toBe('hello@example.com')
   })

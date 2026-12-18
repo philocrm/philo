@@ -372,7 +372,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(
       `${ACK_PATH}/test`,
@@ -392,7 +392,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp, { replyTo: 'hello@example.com' })
+    await configureEmail(testApp, { replyTo: 'hello@example.com' })
 
     await testApp.app.request(`${ACK_PATH}/test`, authed('POST', {}, authorization))
     // The notification has no reply-to in production, so its rehearsal has none.
@@ -406,7 +406,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp, { replyTo: '' })
+    await configureEmail(testApp, { replyTo: '' })
 
     await testApp.app.request(`${ACK_PATH}/test`, authed('POST', {}, authorization))
 
@@ -428,7 +428,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
   it('passes the SMTP server’s complaint back to the operator', async () => {
     const testApp = withSender([], '535 authentication failed')
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(`${ACK_PATH}/test`, authed('POST', {}, authorization))
 
@@ -440,7 +440,7 @@ describe('POST /api/v1/settings/email/templates/:trigger/test', () => {
     const sent: OutgoingEmail[] = []
     const testApp = withSender(sent)
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(
       `${ACK_PATH}/test`,

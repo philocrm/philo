@@ -483,7 +483,7 @@ export async function sweepRules(
     })
     if (outcome === undefined) continue
     moved.push({ leadId, ruleId: rule.id })
-    changes?.publishLead(db, 'lead.stage_changed', leadId, actor, {
+    await changes?.publishLead(db, 'lead.stage_changed', leadId, actor, {
       id: outcome.stageId,
       name: outcome.stageName,
       funnelId: outcome.funnelId,

@@ -39,13 +39,13 @@ export type FileOutcome =
   | { status: 'duplicate' }
 
 /** The lead a recipient address names by its token, if any. */
-function leadByToken(db: Db, mail: InboundMail): { leadId: number; to: string } | undefined {
+async function leadByToken(db: Db, mail: InboundMail): Promise<{ leadId: number; to: string } | undefined> {
   for (const address of mail.recipients) {
     const at = address.lastIndexOf('@')
     if (at < 1 || address.slice(at + 1) !== mail.replyDomain) continue
     const local = address.slice(0, at)
     if (!isReplyToken(local)) continue
-    const leadId = leadIdForToken(db, local)
+    const leadId = await leadIdForToken(db, local)
     if (leadId !== undefined) return { leadId, to: address }
   }
   return undefined
@@ -91,8 +91,8 @@ export async function fileInbound(
   quota: AttachmentQuota,
   now = new Date(),
 ): Promise<FileOutcome> {
-  const { db, blobs } = ctx
-  const byToken = leadByToken(db, mail)
+  const { db } = ctx
+  const byToken = await leadByToken(db, mail)
   const insiders = await insiderAddresses(db)
   if (insiders.has(mail.from) && !mail.authenticated) {
     // Mail claiming to be the business that DMARC did not vouch for is filed
@@ -191,8 +191,7 @@ export async function fileInbound(
   } else {
     for (const file of files) {
       const added = await addAttachment(
-        db,
-        blobs,
+        ctx,
         outcome.leadId,
         { filename: file.filename ?? 'attachment', contentType: file.contentType, data: file.content },
         'system',
@@ -231,7 +230,7 @@ async function holdAttachments(
     const size = file.content.byteLength
     const name = cleanFilename(file.filename) ?? 'attachment'
     // Checked before the bytes are written, and again where the row commits.
-    if (!fits(storedBytes(db, 0), size)) {
+    if (!fits(await storedBytes(db, 0), size)) {
       dropped.push(file.filename ?? 'unnamed')
       continue
     }
@@ -240,7 +239,7 @@ async function holdAttachments(
     let kept = false
     try {
       kept = await transaction(ctx, async (tx) => {
-        if (!fits(storedBytes(tx, 0), size)) return false
+        if (!fits(await storedBytes(tx, 0), size)) return false
         await tx.insert(heldAttachments)
           .values({ messageId, filename: name, contentType: cleanContentType(file.contentType), size, blobKey })
         return true

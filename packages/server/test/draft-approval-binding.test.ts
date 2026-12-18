@@ -87,7 +87,7 @@ async function setup(approval: 'off' | 'agents' | 'everyone') {
   const user = await operatorAuth(testApp, personId)
   const agent = (await agentAuth(testApp, personId)).authorization
   const apiKey = `Bearer ${(await createApiKey(testApp.tenant, personId, 'worker')).key}`
-  configureEmail(testApp)
+  await configureEmail(testApp)
   const set = await testApp.app.request('/api/v1/funnels/1', request('PATCH', { approval }, admin))
   expect(set.status).toBe(200)
   const res = await testApp.app.request(

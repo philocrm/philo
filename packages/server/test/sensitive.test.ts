@@ -62,7 +62,7 @@ describe('flagging inbound mail', () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
     const user = await operatorAuth(testApp, createPerson(testApp))
-    configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
+    await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
     receiver = await startReceiver({
       tenant: testApp.tenant,
       host: '127.0.0.1',

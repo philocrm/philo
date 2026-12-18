@@ -356,7 +356,7 @@ describe('bearer authentication', () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const everything: [string, RequestInit, number][] = [
       ['/api/v1/auth/session', {}, 200],
@@ -375,14 +375,14 @@ describe('bearer authentication', () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
     const { secret } = await mintKey(testApp, authorization)
-    configureEmail(testApp)
+    await configureEmail(testApp)
 
     const res = await testApp.app.request(
       '/api/v1/settings/email',
       bearer(secret, { ...jsonPost({ smtpHost: 'smtp2.example.com' }), method: 'PATCH' }),
     )
     expect(res.status).toBe(200)
-    expect(readEmailSettings(testApp.db).smtpHost).toBe('smtp2.example.com')
+    expect((await readEmailSettings(testApp.db)).smtpHost).toBe('smtp2.example.com')
     expect(JSON.stringify(await res.json())).not.toContain('secret-token')
   })
 

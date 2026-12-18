@@ -236,7 +236,7 @@ describe('after a lead is deleted', () => {
   it('the email retry gives up on it quietly instead of sending or retrying', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     let attempts = 0
     const queued: (() => void)[] = []
@@ -264,7 +264,7 @@ describe('after a lead is deleted', () => {
   it('a send that was already under way when it went does not throw recording the outcome', async () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     const sent: OutgoingEmail[] = []
     const deps: EmailDeps = {

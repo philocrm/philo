@@ -45,7 +45,7 @@ async function setup(options: { failOn?: () => boolean } = {}) {
   const testApp = createTestApp({ createEmailSender: sender.factory, emailRetry: { maxAttempts: 2 } })
   await setupAdmin(testApp)
   const user = await operatorAuth(testApp, createPerson(testApp))
-  configureEmail(testApp)
+  await configureEmail(testApp)
   const leadId = await createLead(testApp, user)
   return { testApp, sender, user, leadId }
 }
@@ -102,7 +102,7 @@ describe('POST /api/v1/leads/:id/messages', () => {
     expect(noEmail.status).toBe(422)
     expect(await noEmail.json()).toEqual({ error: 'no_email' })
 
-    configureEmail(testApp, { smtpHost: '' })
+    await configureEmail(testApp, { smtpHost: '' })
     const notConfigured = await compose(testApp, user, leadId, { subject: 'x', body: 'x' })
     expect(notConfigured.status).toBe(409)
     expect(testApp.db.select().from(leadMessages).all()).toEqual([])

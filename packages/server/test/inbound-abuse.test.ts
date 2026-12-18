@@ -72,7 +72,7 @@ async function setup(
   const testApp = createTestApp({ createEmailSender: sender.factory })
   await setupAdmin(testApp)
   const user = await operatorAuth(testApp, createPerson(testApp))
-  configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
+  await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
 
   // Both in-flight messages reach the check that sits after this await, or
   // the wait ends. A limit counted only after the await accepts both.

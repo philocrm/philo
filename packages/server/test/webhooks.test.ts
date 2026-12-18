@@ -378,7 +378,7 @@ describe('delivery', () => {
       })
       .returning({ id: leadMessages.id })
       .all()
-    h.feed.publishMessage(h.testApp.db, row!.id)
+    await h.feed.publishMessage(h.testApp.db, row!.id)
     await settle(() => received.length > 0)
     const body = JSON.parse(received[0]!.body) as { type: string; data: Record<string, unknown> }
     expect(body).toMatchObject({ type: 'lead.message', data: { leadId: lead!.id } })

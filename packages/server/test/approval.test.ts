@@ -41,7 +41,7 @@ async function setup(approval: 'off' | 'agents' | 'everyone') {
   const personId = createPerson(testApp)
   const user = await operatorAuth(testApp, personId)
   const agent = (await agentAuth(testApp, personId)).authorization
-  configureEmail(testApp)
+  await configureEmail(testApp)
   const set = await testApp.app.request('/api/v1/funnels/1', request('PATCH', { approval }, admin))
   expect(set.status).toBe(200)
   expect(((await set.json()) as { funnel: { approval: string } }).funnel.approval).toBe(approval)

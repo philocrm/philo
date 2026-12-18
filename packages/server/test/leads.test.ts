@@ -194,7 +194,7 @@ describe('GET /api/v1/leads', () => {
     expect(await names('?createdBefore=2026-12-01T00:00:00.000Z')).toEqual(['Before', 'Morning'])
 
     // In New York (UTC-5 in December) Dec 1 runs 05:00Z Dec 1 to 04:59:59.999Z Dec 2.
-    writeTimezone(testApp.db, 'America/New_York')
+    await writeTimezone(testApp.db, 'America/New_York')
     expect(await names('?createdAfter=2026-12-01&createdBefore=2026-12-01')).toEqual(['After', 'Night'])
     expect(await names('?createdAfter=2026-11-30&createdBefore=2026-11-30')).toEqual(['Before', 'Morning'])
   })
@@ -203,7 +203,7 @@ describe('GET /api/v1/leads', () => {
     const testApp = createTestApp()
     const authorization = await setupAdmin(testApp)
     const [stage] = stageIds(testApp)
-    writeTimezone(testApp.db, 'America/New_York')
+    await writeTimezone(testApp.db, 'America/New_York')
     // 2026-03-08 is 23 hours long there: 05:00Z to 03:59:59.999Z next day.
     testApp.db
       .insert(leads)

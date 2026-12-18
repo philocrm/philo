@@ -113,14 +113,14 @@ export class ChangeFeed {
    * A lead event, with the lead as it now stands. Quarantined leads are not
    * announced — ADR-0010 — and neither is one that vanished in between.
    */
-  publishLead(
+  async publishLead(
     db: Db,
     type: Exclude<ChangeType, 'lead.deleted' | 'funnel.changed' | 'lead.message'>,
     leadId: number,
     actor: ChangeActor,
     from?: StageRef,
-  ) {
-    const lead = findLead(db, leadId)
+  ): Promise<void> {
+    const lead = await findLead(db, leadId)
     if (lead === undefined || lead.isSpam) return
     this.publish(type, lead.funnelId, actor, from === undefined ? { lead } : { lead, from })
   }
@@ -131,11 +131,11 @@ export class ChangeFeed {
    * `actor` defaults to the message's own. Answers the actor it was
    * published as, or undefined when it was not.
    */
-  publishMessage(db: Db, messageId: number, actor?: ChangeActor): ChangeActor | undefined {
-    const [row] = db.select().from(leadMessages).where(eq(leadMessages.id, messageId)).limit(1).all()
+  async publishMessage(db: Db, messageId: number, actor?: ChangeActor): Promise<ChangeActor | undefined> {
+    const [row] = await db.select().from(leadMessages).where(eq(leadMessages.id, messageId)).limit(1)
     if (row === undefined || row.leadId === null) return undefined
     if (row.status !== 'received' && row.status !== 'sent') return undefined
-    const lead = findLead(db, row.leadId)
+    const lead = await findLead(db, row.leadId)
     if (lead === undefined || lead.isSpam) return undefined
     const message: MessageRef = {
       id: row.id,
@@ -155,11 +155,11 @@ export class ChangeFeed {
    * one `lead.updated` if any was published. Never throws — the mail is
    * already committed, and a listener's trouble is not the sender's.
    */
-  publishMessages(db: Db, leadId: number, messageIds: readonly number[], actor?: ChangeActor): void {
+  async publishMessages(db: Db, leadId: number, messageIds: readonly number[], actor?: ChangeActor): Promise<void> {
     try {
       let by: ChangeActor | undefined
-      for (const id of messageIds) by = this.publishMessage(db, id, actor) ?? by
-      if (by !== undefined) this.publishLead(db, 'lead.updated', leadId, by)
+      for (const id of messageIds) by = (await this.publishMessage(db, id, actor)) ?? by
+      if (by !== undefined) await this.publishLead(db, 'lead.updated', leadId, by)
     } catch (error: unknown) {
       console.error(`lead ${leadId}: could not publish its messages`, error)
     }

@@ -37,12 +37,12 @@ export function isNotifiableReply(event: ChangeEvent): boolean {
 /** Returns the unsubscribe. A failure is logged; the reply is already stored. */
 export function startReplyNotifications(deps: ReplyNotifyDeps): () => void {
   const push = deps.push === undefined ? undefined : createReplyPusher(deps.push)
-  return deps.changes.listen((event) => {
+  return deps.changes.listen(async (event) => {
     if (!isNotifiableReply(event) || event.data.leadId === undefined) return
     const leadId = event.data.leadId
     try {
       if (deps.live !== undefined) {
-        const lead = getLead(deps.tenant.db, leadId)
+        const lead = await getLead(deps.tenant.db, leadId)
         if (lead !== undefined && !lead.isSpam) deps.live.publish(buildReplyNotification(lead, deps.appUrl).notification)
       }
     } catch (error: unknown) {

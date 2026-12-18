@@ -107,7 +107,7 @@ function stageOf(testApp: TestApp, id: number): number {
 function recorder() {
   const calls: { type: string; leadId: number; actor: string; from: unknown }[] = []
   const changes: Pick<ChangeFeed, 'publishLead'> = {
-    publishLead: (_db, type, leadId, actor, from) => {
+    publishLead: async (_db, type, leadId, actor, from) => {
       calls.push({ type, leadId, actor, from })
     },
   }
@@ -380,7 +380,7 @@ describe('the sweep re-checks each move', () => {
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 2 })
     const changes: Pick<ChangeFeed, 'publishLead'> = {
-      publishLead: (_db, _type, leadId) => {
+      publishLead: async (_db, _type, leadId) => {
         if (leadId === first) between(testApp, r, second)
       },
     }

@@ -76,10 +76,10 @@ export interface ReceiverOptions {
  * `lead.message` per message newly stored on a lead, then one `lead.updated`.
  * A duplicate or mail left in the review queue announces nothing. Never throws.
  */
-export function publishFiled(changes: ChangeFeed | undefined, db: Db, outcome: FileOutcome): void {
+export async function publishFiled(changes: ChangeFeed | undefined, db: Db, outcome: FileOutcome): Promise<void> {
   if (changes === undefined) return
-  if (outcome.status === 'filed' && outcome.leadId !== null) changes.publishMessages(db, outcome.leadId, [outcome.id])
-  else if (outcome.status === 'imported') changes.publishMessages(db, outcome.leadId, outcome.ids)
+  if (outcome.status === 'filed' && outcome.leadId !== null) await changes.publishMessages(db, outcome.leadId, [outcome.id])
+  else if (outcome.status === 'imported') await changes.publishMessages(db, outcome.leadId, outcome.ids)
 }
 
 export interface RunningReceiver {
@@ -240,23 +240,22 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
     return true
   }
 
-  function queueFull(): boolean {
-    const [row] = db
+  async function queueFull(): Promise<boolean> {
+    const [row] = await db
       .select({ n: count() })
       .from(leadMessages)
       .where(eq(leadMessages.status, 'unmatched'))
-      .all()
     return (row?.n ?? 0) >= MAX_UNMATCHED_MESSAGES
   }
 
-  function acceptsRecipient(address: string): 'inbox' | 'lead' | false {
-    const domain = readEmailSettings(db).replyDomain
+  async function acceptsRecipient(address: string): Promise<'inbox' | 'lead' | false> {
+    const domain = (await readEmailSettings(db)).replyDomain
     if (domain === '') return false
     const at = address.lastIndexOf('@')
     if (at < 1 || address.slice(at + 1) !== domain) return false
     const local = address.slice(0, at)
     if (local === INBOX_LOCAL_PART) return 'inbox'
-    return isReplyToken(local) && leadIdForToken(db, local) !== undefined ? 'lead' : false
+    return isReplyToken(local) && await leadIdForToken(db, local) !== undefined ? 'lead' : false
   }
 
   const tls =
@@ -299,18 +298,18 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
       }
       callback()
     },
-    onRcptTo(address: SMTPServerAddress, session: SMTPServerSession, callback) {
+    async onRcptTo(address: SMTPServerAddress, session: SMTPServerSession, callback) {
       try {
         if (session.envelope.rcptTo.length >= MAX_RECIPIENTS) {
           callback(smtpError(452, '4.5.3 Too many recipients'))
           return
         }
-        const accepted = acceptsRecipient(address.address.toLowerCase())
+        const accepted = await acceptsRecipient(address.address.toLowerCase())
         if (accepted === false) {
           callback(smtpError(550, '5.1.1 No such user here'))
           return
         }
-        if (accepted === 'inbox' && queueFull()) {
+        if (accepted === 'inbox' && (await queueFull())) {
           callback(smtpError(452, '4.2.2 Review queue is full, try again later'))
           return
         }
@@ -324,7 +323,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
       void (async () => {
         const message = await readAll(stream)
         if (stream.sizeExceeded) throw smtpError(552, '5.3.4 Message too big')
-        const replyDomain = readEmailSettings(db).replyDomain
+        const replyDomain = (await readEmailSettings(db)).replyDomain
         const recipients = session.envelope.rcptTo.map((rcpt) => rcpt.address.toLowerCase())
         const envelopeFrom = session.envelope.mailFrom === false ? undefined : session.envelope.mailFrom.address
         let mail: InboundMail
@@ -348,7 +347,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
           throw smtpError(451, '4.3.0 Could not store the message, try again later')
         }
         // After the commit, and outside the 451 path: the message is stored.
-        publishFiled(options.changes, db, outcome)
+        await publishFiled(options.changes, db, outcome)
       })().then(
         () => callback(),
         (error: unknown) => {

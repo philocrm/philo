@@ -81,7 +81,7 @@ export async function planStageEmail(
   stageId: number,
 ): Promise<{ ok: true; plan: StageEmailPlan } | { ok: false; reason: Exclude<StageEmailSkip, 'not_requested' | 'unchanged'> }> {
   const { db } = ctx
-  const lead = findLead(db, leadId)
+  const lead = await findLead(db, leadId)
   if (lead === undefined) return { ok: false, reason: 'no_template' }
   if (lead.isSpam) return { ok: false, reason: 'spam' }
 
@@ -103,7 +103,7 @@ export async function planStageEmail(
   if (to === undefined) return { ok: false, reason: 'no_email' }
 
   const funnel = readFunnelEmailSettings(db, lead.funnelId)
-  const config = withFunnelOverrides(readEmailSettings(db), funnel)
+  const config = withFunnelOverrides(await readEmailSettings(db), funnel)
   if (!isEmailConfigured(config)) return { ok: false, reason: 'not_configured' }
 
   const context = buildContext(lead, {
@@ -150,7 +150,7 @@ export async function queueStageEmail(
 ): Promise<MessageRecord> {
   return queueMessage(ctx, {
     // Where the funnel holds this actor's mail, the confirmed email waits for a person — ADR-0019.
-    draft: needsApproval(approvalForLead(ctx.db, leadId), actor),
+    draft: needsApproval(await approvalForLead(ctx.db, leadId), actor),
     leadId,
     kind: 'stage_email',
     from: plan.config.fromAddress,

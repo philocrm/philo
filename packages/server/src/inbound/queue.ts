@@ -207,7 +207,7 @@ export async function assignUnmatched(
   const { row } = assigned.value
   const dropped: string[] = []
   for (const file of files) {
-    const added = await addAttachment(db, blobs, leadId, file, actor, quota)
+    const added = await addAttachment(ctx, leadId, file, actor, quota)
     if (!added.ok) dropped.push(file.filename)
   }
   if (dropped.length === 0) return ok(toRecord(row))

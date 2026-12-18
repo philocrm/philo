@@ -29,19 +29,18 @@ export function isReplyToken(value: string): boolean {
  * The lead's token, made on first use and kept for good. A lost race to set it
  * reads back the winner's, so a lead never has two.
  */
-export function ensureReplyToken(db: Db, leadId: number): string | undefined {
-  const read = () =>
-    db.select({ token: leads.replyToken }).from(leads).where(eq(leads.id, leadId)).limit(1).all()[0]
-  const current = read()
+export async function ensureReplyToken(db: Db, leadId: number): Promise<string | undefined> {
+  const read = async () =>
+    (await db.select({ token: leads.replyToken }).from(leads).where(eq(leads.id, leadId)).limit(1))[0]
+  const current = await read()
   if (current === undefined) return undefined
   if (current.token !== null) return current.token
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      db.update(leads)
+      await db.update(leads)
         .set({ replyToken: newReplyToken() })
         .where(and(eq(leads.id, leadId), isNull(leads.replyToken)))
-        .run()
-      return read()?.token ?? undefined
+      return (await read())?.token ?? undefined
     } catch (error: unknown) {
       // A collision on the unique index: 50 bits makes this all but impossible; draw again.
       if (attempt === 4) throw error
@@ -51,8 +50,8 @@ export function ensureReplyToken(db: Db, leadId: number): string | undefined {
 }
 
 /** The lead with this token, if any. */
-export function leadIdForToken(db: Db, token: string): number | undefined {
-  const [row] = db.select({ id: leads.id }).from(leads).where(eq(leads.replyToken, token)).limit(1).all()
+export async function leadIdForToken(db: Db, token: string): Promise<number | undefined> {
+  const [row] = await db.select({ id: leads.id }).from(leads).where(eq(leads.replyToken, token)).limit(1)
   return row?.id
 }
 
@@ -66,8 +65,8 @@ function ackReplyTo(config: EmailSettings): string {
  * domain while this instance receives mail, else the funnel's reply-to as
  * before. The From address never changes.
  */
-export function replyToFor(db: Db, leadId: number, config: EmailSettings): string {
+export async function replyToFor(db: Db, leadId: number, config: EmailSettings): Promise<string> {
   if (!isReceiving() || config.replyDomain === '') return ackReplyTo(config)
-  const token = ensureReplyToken(db, leadId)
+  const token = await ensureReplyToken(db, leadId)
   return token === undefined ? ackReplyTo(config) : `${token}@${config.replyDomain}`
 }

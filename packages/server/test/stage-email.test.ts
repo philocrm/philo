@@ -74,7 +74,7 @@ async function setup(options: { failOn?: () => boolean; retries?: number } = {})
   })
   const admin = await setupAdmin(testApp)
   const user = await operatorAuth(testApp, createPerson(testApp))
-  configureEmail(testApp)
+  await configureEmail(testApp)
   const stage = stageIds(testApp)[1]!
   const saved = await saveStageTemplate(testApp, admin, stage, {
     subject: 'About your application, {{lead.name}}',

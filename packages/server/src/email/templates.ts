@@ -279,14 +279,14 @@ export interface TemplatePreview {
  * the same settings the send path reads — the edited template's funnel's — so a
  * preview is a statement about the real thing.
  */
-function previewContext(
+async function previewContext(
   db: Db,
   appUrl: string,
   funnelId: number,
   rawLeadId: unknown,
-): TemplateResult<{ context: TemplateContext; leadId: number | null }> {
+): Promise<TemplateResult<{ context: TemplateContext; leadId: number | null }>> {
   const funnel = readFunnelEmailSettings(db, funnelId)
-  const config = withFunnelOverrides(readEmailSettings(db), funnel)
+  const config = withFunnelOverrides(await readEmailSettings(db), funnel)
   const options = {
     businessName: config.businessName,
     fromName: config.fromName,
@@ -299,7 +299,7 @@ function previewContext(
   }
   if (!Number.isInteger(rawLeadId)) return fail('invalid_lead')
 
-  const lead = getLead(db, rawLeadId as number)
+  const lead = await getLead(db, rawLeadId as number)
   if (lead === undefined) return fail('invalid_lead')
   return { ok: true, value: { context: buildContext(lead, options), leadId: lead.id } }
 }
@@ -327,7 +327,7 @@ export async function previewEmailTemplate(
   if (draft.value.subject === '') return fail('invalid_subject')
   if (draft.value.body === '') return fail('invalid_body')
 
-  const resolved = previewContext(db, appUrl, funnelId, input['leadId'])
+  const resolved = await previewContext(db, appUrl, funnelId, input['leadId'])
   if (!resolved.ok) return resolved
 
   const subject = renderSubjectResult(draft.value.subject, resolved.value.context)

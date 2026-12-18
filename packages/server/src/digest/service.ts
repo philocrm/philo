@@ -193,14 +193,14 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
   const outcome: DigestOutcome = { due: 0, emailed: 0, pushedTo: 0 }
   try {
     const { db } = deps.tenant
-    const clock = localClock(readTimezone(db), now)
+    const clock = localClock(await readTimezone(db), now)
     const due = await dueFollowUps(db, clock)
     outcome.due = due.total
     if (due.total === 0) return outcome
     const recipients = await digestRecipients(db, deps.access ?? ROLES_ON_ACCOUNTS, now)
     if (recipients.length === 0) return outcome
 
-    const config = readEmailSettings(db)
+    const config = await readEmailSettings(db)
     if (isEmailConfigured(config)) {
       const { subject, html } = renderDigestEmail(due, deps.appUrl, config.businessName)
       const send = (deps.createSender ?? smtpSender)(config)
@@ -250,10 +250,10 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
 export async function runDigestIfOwed(deps: DigestDeps, now = new Date()): Promise<DigestOutcome | undefined> {
   // Settings stay synchronous until their own pass: shared leaf helpers convert last — ADR-0028.
   const { db } = deps.tenant
-  const clock = localClock(readTimezone(db), now)
-  if (clock.hour < readDigestHour(db)) return undefined
-  if (readDigestLastSent(db) === clock.today) return undefined
-  writeDigestLastSent(db, clock.today)
+  const clock = localClock(await readTimezone(db), now)
+  if (clock.hour < await readDigestHour(db)) return undefined
+  if (await readDigestLastSent(db) === clock.today) return undefined
+  await writeDigestLastSent(db, clock.today)
   return sendDigest(deps, now)
 }
 

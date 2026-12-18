@@ -129,9 +129,9 @@ export const TEST_EMAIL_SETTINGS: EmailSettings = {
   businessName: 'Example Co',
 }
 
-export function configureEmail(testApp: TestApp, overrides: Partial<EmailSettings> = {}): EmailSettings {
+export async function configureEmail(testApp: TestApp, overrides: Partial<EmailSettings> = {}): Promise<EmailSettings> {
   const config = { ...TEST_EMAIL_SETTINGS, ...overrides }
-  writeEmailSettings(testApp.db, config)
+  await writeEmailSettings(testApp.tenant, config)
   return config
 }
 

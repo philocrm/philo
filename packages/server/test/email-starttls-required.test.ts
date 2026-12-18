@@ -375,7 +375,7 @@ function authed(body: unknown, authorization: string): RequestInit {
 }
 
 async function storedSettings(testApp: TestApp, port: number, username = MAILBOX_USER): Promise<void> {
-  configureEmail(testApp, settingsFor(port, false, username))
+  await configureEmail(testApp, settingsFor(port, false, username))
 }
 
 describe('settings test-send', () => {

@@ -358,7 +358,7 @@ describe('funnel-scoped email', () => {
     createEmailSender?: EmailSenderFactory,
   ): Promise<{ testApp: TestApp; leadId: number; funnelId: number; authorization: string }> {
     const { testApp, authorization } = await setup(createEmailSender)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const second = await createFunnel(testApp, authorization, 'Owner-operators')
     await submit(testApp, second.forms[0]!.formKey, { name: 'Dana', email: 'dana@example.com' })
     const [lead] = await leadsOf(testApp, authorization, `?funnel=${second.id}`)
@@ -451,7 +451,7 @@ describe('funnel-scoped email', () => {
       body: JSON.stringify({ fromAddress: 'recruiting@example.test' }),
     })
     // With no Reply-to anywhere, a reply goes to the address the mail came from.
-    configureEmail(testApp, { replyTo: '' })
+    await configureEmail(testApp, { replyTo: '' })
     sender.sent.length = 0
     const res = await call(testApp, authorization, `/settings/email/templates/new_lead_ack/test?funnel=${funnelId}`, {
       method: 'POST',

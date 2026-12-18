@@ -122,7 +122,7 @@ describe('sending', () => {
   it('emails and pushes every user with access, one message each, and skips anyone who opted out', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const colleague = createPerson(testApp, { email: 'sam@example.com', role: 'user' })
     const optedOut = createPerson(testApp, { email: 'pat@example.com', role: 'user' })
     const disabled = createPerson(testApp, { email: 'gone@example.com', role: 'user' })
@@ -151,7 +151,7 @@ describe('sending', () => {
   it('sends nothing on a day with nothing due', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     await submit(testApp, 'Later', day(3))
 
     const deps = digestDeps(testApp)
@@ -162,7 +162,7 @@ describe('sending', () => {
   it('one refused email does not cost the others theirs', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     createPerson(testApp, { email: 'sam@example.com', role: 'user' })
     await submit(testApp, 'Dana', day(0))
 
@@ -177,8 +177,8 @@ describe('once a day, at the digest hour', () => {
   it('waits for the hour, sends once, and does not send again that day', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
-    writeTimezone(testApp.db, 'UTC')
+    await configureEmail(testApp)
+    await writeTimezone(testApp.db, 'UTC')
     const today = localClock('UTC').today
     await submit(testApp, 'Dana', today)
     const deps = digestDeps(testApp)
@@ -191,7 +191,7 @@ describe('once a day, at the digest hour', () => {
 
     expect((await runDigestIfOwed(deps, atHour))?.due).toBe(1)
     expect(deps.sender.sent).toHaveLength(1)
-    expect(readDigestLastSent(testApp.db)).toBe(today)
+    expect(await readDigestLastSent(testApp.db)).toBe(today)
 
     expect(await runDigestIfOwed(deps, later)).toBeUndefined()
     expect(deps.sender.sent).toHaveLength(1)
@@ -200,7 +200,7 @@ describe('once a day, at the digest hour', () => {
   it('makes up a missed hour later the same day', async () => {
     const testApp = createTestApp()
     await setupAdmin(testApp)
-    configureEmail(testApp)
+    await configureEmail(testApp)
     const today = localClock('UTC').today
     await submit(testApp, 'Dana', today)
     const deps = digestDeps(testApp)

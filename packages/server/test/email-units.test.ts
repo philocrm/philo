@@ -223,30 +223,30 @@ describe('validateEmailSettings', () => {
 })
 
 describe('readEmailSettings / writeEmailSettings', () => {
-  it('defaults every value on a fresh database', () => {
+  it('defaults every value on a fresh database', async () => {
     const testApp = createTestApp()
-    expect(readEmailSettings(testApp.db)).toEqual(DEFAULT_EMAIL_SETTINGS)
+    expect(await readEmailSettings(testApp.db)).toEqual(DEFAULT_EMAIL_SETTINGS)
   })
 
-  it('round-trips a written configuration', () => {
+  it('round-trips a written configuration', async () => {
     const testApp = createTestApp()
-    writeEmailSettings(testApp.db, TEST_EMAIL_SETTINGS)
-    expect(readEmailSettings(testApp.db)).toEqual(TEST_EMAIL_SETTINGS)
+    await writeEmailSettings(testApp.tenant, TEST_EMAIL_SETTINGS)
+    expect(await readEmailSettings(testApp.db)).toEqual(TEST_EMAIL_SETTINGS)
   })
 
-  it('overwrites rather than appending on a second write', () => {
+  it('overwrites rather than appending on a second write', async () => {
     const testApp = createTestApp()
-    writeEmailSettings(testApp.db, TEST_EMAIL_SETTINGS)
-    writeEmailSettings(testApp.db, { ...TEST_EMAIL_SETTINGS, smtpHost: 'smtp2.example.com' })
-    expect(readEmailSettings(testApp.db).smtpHost).toBe('smtp2.example.com')
+    await writeEmailSettings(testApp.tenant, TEST_EMAIL_SETTINGS)
+    await writeEmailSettings(testApp.tenant, { ...TEST_EMAIL_SETTINGS, smtpHost: 'smtp2.example.com' })
+    expect((await readEmailSettings(testApp.db)).smtpHost).toBe('smtp2.example.com')
   })
 
-  it('falls back to the default port rather than refusing a hand-edited row', () => {
+  it('falls back to the default port rather than refusing a hand-edited row', async () => {
     const testApp = createTestApp()
-    writeEmailSettings(testApp.db, { ...TEST_EMAIL_SETTINGS, smtpPort: 2525 })
+    await writeEmailSettings(testApp.tenant, { ...TEST_EMAIL_SETTINGS, smtpPort: 2525 })
     // Writing through drizzle cannot produce this; a person with sqlite3 can.
     testApp.db.$client.prepare("UPDATE settings SET value = 'nonsense' WHERE key = 'email.smtp_port'").run()
-    expect(readEmailSettings(testApp.db).smtpPort).toBe(DEFAULT_SMTP_PORT)
+    expect((await readEmailSettings(testApp.db)).smtpPort).toBe(DEFAULT_SMTP_PORT)
   })
 })
 
