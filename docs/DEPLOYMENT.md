@@ -123,6 +123,17 @@ Postgres 16 or later. The role in the URL must be able to create tables
 there: Philo migrates the database at every start, as it does a SQLite file.
 Run one Philo process per database for now.
 
+Connect as an ordinary role, not `postgres` or another superuser, and not one
+with `BYPASSRLS`. Every table carries the business it belongs to, and
+row-level security shows Philo's connections only that business's rows
+(ADR-0027), but Postgres exempts those two kinds of role from it. Philo logs a
+warning at start when it is connected as one. For example:
+
+```sql
+CREATE ROLE philo LOGIN PASSWORD 'change-me';
+CREATE DATABASE philo OWNER philo;
+```
+
 The data dir is still needed. It holds the generated keys and, unless
 `PHILO_STORAGE=s3`, attachment files, so a Postgres install backs up two
 things: the database, with your usual Postgres tooling, and the data dir.

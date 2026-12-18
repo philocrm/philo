@@ -173,3 +173,12 @@ export function jsonIsNull(column: SQLWrapper, path: string): SQL<boolean> {
   if (PG) return sql<boolean>`(coalesce(jsonb_typeof(${pgAt(column, pathKeys(path))}), 'null') = 'null')`
   return sql<boolean>`coalesce(json_type(${column}, ${path}), 'null') = 'null'`
 }
+
+/**
+ * An upsert's conflict target for a key that is unique per business — ADR-0027.
+ * On Postgres every table carries `tenant_id` and such keys are unique with it
+ * (drizzle-pg/0002); a SQLite file holds one business, so the key alone.
+ */
+export function perTenant<C>(table: object, ...columns: C[]): C[] {
+  return PG ? [(table as { tenantId: C }).tenantId, ...columns] : columns
+}

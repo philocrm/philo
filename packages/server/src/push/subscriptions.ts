@@ -6,6 +6,7 @@ import { pushSubscriptions } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { isRefusedHost } from './destination.ts'
+import { perTenant } from '../db/dialect.ts'
 
 /**
  * A `PushSubscription` as the browser serializes it, flattened. The two keys
@@ -139,7 +140,7 @@ export async function saveSubscription(
       .insert(pushSubscriptions)
       .values({ userId, ...input })
       .onConflictDoUpdate({
-        target: pushSubscriptions.endpoint,
+        target: perTenant(pushSubscriptions, pushSubscriptions.endpoint),
         set: { userId, p256dh: input.p256dh, auth: input.auth },
       })
     return ok(undefined)

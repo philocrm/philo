@@ -4,6 +4,7 @@ import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { settings } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
+import { perTenant } from '../db/dialect.ts'
 
 /** RFC 5321's practical ceiling, matching auth/routes.ts and leads/service.ts. */
 export const MAX_EMAIL_LENGTH = 254
@@ -304,7 +305,7 @@ export async function writeEmailSettings(ctx: PhiloTenantContext, config: EmailS
         // `$onUpdateFn` only fires for the update builder, so the conflict
         // branch has to stamp the timestamp itself.
         .onConflictDoUpdate({
-          target: settings.key,
+          target: perTenant(settings, settings.key),
           set: { value: row.value, updatedAt: new Date() },
         })
     }

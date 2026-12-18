@@ -31,6 +31,18 @@ function id() {
   return integer('id').primaryKey().generatedByDefaultAsIdentity()
 }
 
+/**
+ * The business a row belongs to — ADR-0027. Postgres only: a SQLite file
+ * holds one business. The default reads the connection's `philo.tenant_id`
+ * setting, which the backend sets from the tenant context, so services insert
+ * without naming it; with the setting missing the insert fails rather than
+ * landing nowhere. Row-level security (drizzle-pg/0003) compares every row to
+ * the same setting.
+ */
+function tenantId() {
+  return text('tenant_id').notNull().default(sql`current_setting('philo.tenant_id')`)
+}
+
 function timestamp(name: string) {
   return pgTimestamp(name, { withTimezone: true, mode: 'date', precision: 3 })
 }
@@ -59,6 +71,7 @@ function updatedAt() {
  * that names no funnel acts on.
  */
 export const pipelines = pgTable('pipelines', {
+  tenantId: tenantId(),
   id: id(),
   name: text('name').notNull(),
   /** From display name for this funnel's mail. Empty inherits `email.from_name`. */
@@ -83,6 +96,7 @@ export const pipelines = pgTable('pipelines', {
 export const stages = pgTable(
   'stages',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -110,6 +124,7 @@ export const stages = pgTable(
 export const funnelFields = pgTable(
   'funnel_fields',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -138,6 +153,7 @@ export const funnelFields = pgTable(
 export const funnelChecklistItems = pgTable(
   'funnel_checklist_items',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -161,6 +177,7 @@ export const funnelChecklistItems = pgTable(
 export const stageRules = pgTable(
   'stage_rules',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -195,6 +212,7 @@ export const stageRules = pgTable(
 )
 
 export const intakeForms = pgTable('intake_forms', {
+  tenantId: tenantId(),
   id: id(),
   name: text('name').notNull(),
   /** Unguessable slug in the public POST URL. Identifies a form; never authenticates. */
@@ -213,6 +231,7 @@ export const intakeForms = pgTable('intake_forms', {
 export const leads = pgTable(
   'leads',
   {
+    tenantId: tenantId(),
     id: id(),
     name: text('name'),
     email: text('email'),
@@ -314,6 +333,7 @@ export const leads = pgTable(
 export const leadEvents = pgTable(
   'lead_events',
   {
+    tenantId: tenantId(),
     id: id(),
     leadId: integer('lead_id')
       .notNull()
@@ -359,6 +379,7 @@ export const leadEvents = pgTable(
 export const leadMessages = pgTable(
   'lead_messages',
   {
+    tenantId: tenantId(),
     id: id(),
     leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
     direction: text('direction', { enum: ['out', 'in'] }).notNull(),
@@ -401,7 +422,7 @@ export const leadMessages = pgTable(
   (table) => [
     index('lead_messages_lead_idx').on(table.leadId, table.id),
     index('lead_messages_queue_idx').on(table.status, table.nextAttemptAt),
-    uniqueIndex('lead_messages_message_id_idx').on(table.messageId),
+    uniqueIndex('lead_messages_message_id_idx').on(table.tenantId, table.messageId),
   ],
 )
 
@@ -413,6 +434,7 @@ export const leadMessages = pgTable(
 export const heldAttachments = pgTable(
   'held_attachments',
   {
+    tenantId: tenantId(),
     id: id(),
     messageId: integer('message_id')
       .notNull()
@@ -440,6 +462,7 @@ export const heldAttachments = pgTable(
 export const leadAttachments = pgTable(
   'lead_attachments',
   {
+    tenantId: tenantId(),
     id: id(),
     leadId: integer('lead_id')
       .notNull()
@@ -467,12 +490,14 @@ export const leadAttachments = pgTable(
  * same transaction. A key still named by a row is skipped, not deleted.
  */
 export const blobDeletions = pgTable('blob_deletions', {
+  tenantId: tenantId(),
   blobKey: text('blob_key').primaryKey(),
   createdAt: createdAt(),
 })
 
 /** Pre-ADR-0027 attachment bytes. Emptied by the boot move; dropped in a later release. */
 export const leadAttachmentBlobs = pgTable('lead_attachment_blobs', {
+  tenantId: tenantId(),
   attachmentId: integer('attachment_id')
     .primaryKey()
     .references(() => leadAttachments.id, { onDelete: 'cascade' }),
@@ -483,6 +508,7 @@ export const leadAttachmentBlobs = pgTable('lead_attachment_blobs', {
 export const emailTemplates = pgTable(
   'email_templates',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -507,42 +533,57 @@ export const emailTemplates = pgTable(
 )
 
 /** Everything configurable that the process does not need before it can serve. */
-export const settings = pgTable('settings', {
-  key: text('key').primaryKey(),
-  value: text('value').notNull(),
-  updatedAt: updatedAt(),
-})
+export const settings = pgTable(
+  'settings',
+  {
+    tenantId: tenantId(),
+    key: text('key').notNull(),
+    value: text('value').notNull(),
+    updatedAt: updatedAt(),
+  },
+  // Each business has its own settings: the key is unique within one.
+  (table) => [primaryKey({ name: 'settings_tenant_key_pk', columns: [table.tenantId, table.key] })],
+)
 
-export const users = pgTable('users', {
-  id: id(),
-  email: text('email').notNull().unique(),
-  /** argon2id. */
-  passwordHash: text('password_hash').notNull(),
-  name: text('name'),
-  /**
-   * `<iss> <sub>` from an external IdP — ADR-0006. The stable identity the
-   * operator is bound to once seen; an email address can change at the IdP,
-   * this cannot.
-   */
-  externalSubject: text('external_subject').unique(),
-  /**
-   * `user` or `admin` — ADR-0012. Null means the account has no access (an
-   * external IdP stopped granting it a scope). Enforced in code rather than by
-   * a CHECK, which SQLite could only add by rebuilding the table.
-   */
-  role: text('role', { enum: ['user', 'admin'] }),
-  /** When the role was last confirmed by the IdP; API keys of an external account depend on it. */
-  roleConfirmedAt: timestamp('role_confirmed_at'),
-  /** Set when an admin deactivates the account. Every credential it holds is refused. */
-  disabledAt: timestamp('disabled_at'),
-  /**
-   * Whether the daily follow-up digest reaches this person — ADR-0017. On by
-   * default; each person turns it off for themselves, both channels at once.
-   */
-  followUpDigest: boolean('follow_up_digest').notNull().default(true),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
+export const users = pgTable(
+  'users',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    email: text('email').notNull(),
+    /** argon2id. */
+    passwordHash: text('password_hash').notNull(),
+    name: text('name'),
+    /**
+     * `<iss> <sub>` from an external IdP — ADR-0006. The stable identity the
+     * operator is bound to once seen; an email address can change at the IdP,
+     * this cannot.
+     */
+    externalSubject: text('external_subject'),
+    /**
+     * `user` or `admin` — ADR-0012. Null means the account has no access (an
+     * external IdP stopped granting it a scope). Enforced in code rather than by
+     * a CHECK, which SQLite could only add by rebuilding the table.
+     */
+    role: text('role', { enum: ['user', 'admin'] }),
+    /** When the role was last confirmed by the IdP; API keys of an external account depend on it. */
+    roleConfirmedAt: timestamp('role_confirmed_at'),
+    /** Set when an admin deactivates the account. Every credential it holds is refused. */
+    disabledAt: timestamp('disabled_at'),
+    /**
+     * Whether the daily follow-up digest reaches this person — ADR-0017. On by
+     * default; each person turns it off for themselves, both channels at once.
+     */
+    followUpDigest: boolean('follow_up_digest').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // An address or IdP identity is unique within one business, not across them.
+  (table) => [
+    uniqueIndex('users_tenant_email_idx').on(table.tenantId, table.email),
+    uniqueIndex('users_tenant_external_subject_idx').on(table.tenantId, table.externalSubject),
+  ],
+)
 
 /**
  * One-time links into the built-in IdP — ADR-0012. An `invite` lets a new
@@ -552,6 +593,7 @@ export const users = pgTable('users', {
 export const accountLinks = pgTable(
   'account_links',
   {
+    tenantId: tenantId(),
     id: id(),
     userId: integer('user_id')
       .notNull()
@@ -571,6 +613,7 @@ export const accountLinks = pgTable(
 export const sessions = pgTable(
   'sessions',
   {
+    tenantId: tenantId(),
     /** The session token itself, hashed — a stolen DB must not yield live sessions. */
     tokenHash: text('token_hash').primaryKey(),
     userId: integer('user_id')
@@ -583,6 +626,7 @@ export const sessions = pgTable(
 )
 
 export const apiKeys = pgTable('api_keys', {
+  tenantId: tenantId(),
   id: id(),
   name: text('name').notNull(),
   keyHash: text('key_hash').notNull().unique(),
@@ -604,6 +648,7 @@ export const apiKeys = pgTable('api_keys', {
  * itself, so the table is written by strangers and pruned in clients.ts.
  */
 export const oauthClients = pgTable('oauth_clients', {
+  tenantId: tenantId(),
   /** The `client_id` handed out at registration. A UUID; never guessed, only echoed. */
   clientId: text('client_id').primaryKey(),
   /** SHA-256 of the issued secret. Null for a public client (`token_endpoint_auth_method: none`). */
@@ -624,6 +669,7 @@ export const oauthClients = pgTable('oauth_clients', {
 export const authorizationCodes = pgTable(
   'authorization_codes',
   {
+    tenantId: tenantId(),
     codeHash: text('code_hash').primaryKey(),
     clientId: text('client_id')
       .notNull()
@@ -649,6 +695,7 @@ export const authorizationCodes = pgTable(
 export const accessTokens = pgTable(
   'access_tokens',
   {
+    tenantId: tenantId(),
     tokenHash: text('token_hash').primaryKey(),
     clientId: text('client_id')
       .notNull()
@@ -668,6 +715,7 @@ export const accessTokens = pgTable(
 export const refreshTokens = pgTable(
   'refresh_tokens',
   {
+    tenantId: tenantId(),
     tokenHash: text('token_hash').primaryKey(),
     clientId: text('client_id')
       .notNull()
@@ -686,6 +734,7 @@ export const refreshTokens = pgTable(
 export const pushSubscriptions = pgTable(
   'push_subscriptions',
   {
+    tenantId: tenantId(),
     id: id(),
     userId: integer('user_id')
       .notNull()
@@ -695,7 +744,7 @@ export const pushSubscriptions = pgTable(
     auth: text('auth').notNull(),
     createdAt: createdAt(),
   },
-  (table) => [uniqueIndex('push_subscriptions_endpoint_idx').on(table.endpoint)],
+  (table) => [uniqueIndex('push_subscriptions_endpoint_idx').on(table.tenantId, table.endpoint)],
 )
 
 /**
@@ -703,6 +752,7 @@ export const pushSubscriptions = pgTable(
  * every delivery is signed with it; it is shown once, at creation.
  */
 export const webhooks = pgTable('webhooks', {
+  tenantId: tenantId(),
   id: id(),
   url: text('url').notNull(),
   /** Null: every funnel. */
@@ -735,6 +785,7 @@ export const webhooks = pgTable('webhooks', {
 export const conversionConnections = pgTable(
   'conversion_connections',
   {
+    tenantId: tenantId(),
     id: id(),
     pipelineId: integer('pipeline_id')
       .notNull()
@@ -774,6 +825,7 @@ export const conversionConnections = pgTable(
 export const conversionSends = pgTable(
   'conversion_sends',
   {
+    tenantId: tenantId(),
     connectionId: integer('connection_id')
       .notNull()
       .references(() => conversionConnections.id, { onDelete: 'cascade' }),
@@ -794,6 +846,7 @@ export const conversionSends = pgTable(
 export const conversionSuppressions = pgTable(
   'conversion_suppressions',
   {
+    tenantId: tenantId(),
     id: id(),
     /** `email` or `phone`. */
     kind: text('kind').notNull(),
@@ -802,7 +855,7 @@ export const conversionSuppressions = pgTable(
     actor: text('actor').notNull(),
     createdAt: createdAt(),
   },
-  (table) => [uniqueIndex('conversion_suppressions_kind_hash_idx').on(table.kind, table.hash)],
+  (table) => [uniqueIndex('conversion_suppressions_kind_hash_idx').on(table.tenantId, table.kind, table.hash)],
 )
 
 /**
@@ -814,6 +867,7 @@ export const conversionSuppressions = pgTable(
 export const savedViews = pgTable(
   'saved_views',
   {
+    tenantId: tenantId(),
     id: id(),
     name: text('name').notNull(),
     query: text('query').notNull(),

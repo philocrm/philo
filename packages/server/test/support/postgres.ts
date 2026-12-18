@@ -10,6 +10,14 @@ import { Client } from 'pg'
 
 export const TEMPLATE_DATABASE = 'philo_test_template'
 
+/**
+ * The role test apps connect as: not a superuser and without BYPASSRLS, as
+ * Philo must run (ADR-0027), so row-level security holds in every test. It
+ * owns the template, so it migrates it, and every copy.
+ */
+export const APP_ROLE = 'philo_test_app'
+const APP_PASSWORD = 'philo-test'
+
 export function adminUrl(): string {
   const url = process.env['PHILO_TEST_DATABASE_URL']
   if (url === undefined || url === '') throw new Error('PHILO_DB=postgres tests need PHILO_TEST_DATABASE_URL')
@@ -21,6 +29,21 @@ export function databaseUrl(name: string): string {
   const url = new URL(adminUrl())
   url.pathname = `/${name}`
   return url.toString()
+}
+
+/** A database on the same server as the app role sees it. */
+export function appDatabaseUrl(name: string): string {
+  const url = new URL(databaseUrl(name))
+  url.username = APP_ROLE
+  url.password = APP_PASSWORD
+  return url.toString()
+}
+
+/** Creates the app role, or resets its password; run with the admin connection. */
+export async function ensureAppRole(client: Client): Promise<void> {
+  const found = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [APP_ROLE])
+  const verb = found.rowCount === 0 ? 'CREATE' : 'ALTER'
+  await client.query(`${verb} ROLE ${APP_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${APP_PASSWORD}'`)
 }
 
 let counter = 0
@@ -44,7 +67,7 @@ export async function withAdmin<T>(work: (client: Client) => Promise<T>): Promis
 export async function createTestDatabase(): Promise<string> {
   counter += 1
   const name = `philo_test_${process.pid}_${counter}`
-  await withAdmin((client) => client.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE_DATABASE}`))
+  await withAdmin((client) => client.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE_DATABASE} OWNER ${APP_ROLE}`))
   created.push(name)
   const client = new Client({ connectionString: databaseUrl(name) })
   await client.connect()
@@ -55,7 +78,7 @@ export async function createTestDatabase(): Promise<string> {
   } finally {
     await client.end()
   }
-  return databaseUrl(name)
+  return appDatabaseUrl(name)
 }
 
 /** Drops every database `createTestDatabase` made, connections and all. */

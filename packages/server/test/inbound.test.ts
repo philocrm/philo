@@ -80,7 +80,7 @@ function mail(port: number, message: Record<string, unknown>) {
 }
 
 async function rowsFor(testApp: TestApp) {
-  return await testApp.db.select().from(leadMessages).where(eq(leadMessages.direction, 'in'))
+  return await testApp.db.select().from(leadMessages).where(eq(leadMessages.direction, 'in')).orderBy(leadMessages.id)
 }
 
 describe('the SMTP receiver (ADR-0020)', () => {

@@ -105,6 +105,16 @@ a provider, and the database and file store are backends.
   backend sets from the context, so a query missing a `WHERE` cannot reach
   another tenant's rows. The policies ship in the core's Postgres migrations,
   so isolation is tested in public CI.
+  *Amended when built (Phase 3's columns and policies landed before Phase 2):*
+  the column is Postgres-only, since a SQLite file holds one business, and
+  keys a person chooses (settings keys, user email and IdP subject, Message-ID,
+  push endpoint, ad opt-out hashes) are unique per tenant there. The backend
+  sets `philo.tenant_id` on each connection of a tenant's handle, not per
+  transaction: the handle is the tenant's, and a query outside a transaction
+  is covered too. Tables are `FORCE`d, so the owning role is held to the
+  policy; Philo must not connect as a superuser or `BYPASSRLS` role, and warns
+  at start if it does. A missing setting fails every query. OAuth client ids
+  stay unique across tenants until Phase 2 gives each tenant its own issuer.
 
 ### Blob store
 

@@ -15,6 +15,20 @@
       "when": 1797619041524,
       "tag": "0001_search_triggers_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797631046876,
+      "tag": "0002_tenant_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797631056505,
+      "tag": "0003_row_level_security",
+      "breakpoints": true
     }
   ]
 }

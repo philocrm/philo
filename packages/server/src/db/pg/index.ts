@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
+import { SINGLE_TENANT_ID } from '../../tenancy/single-tenant.ts'
 import type { Db } from '../index.ts'
 import { seedAsync } from '../seed.ts'
 import * as schema from './schema.ts'
@@ -17,17 +18,35 @@ const pools = new WeakMap<Db, Pool>()
 /**
  * Opens a Postgres database (ADR-0027), brings it up to the current schema
  * and applies the first-boot seeds — what `openDatabase` does for a SQLite
- * file. The handle is typed as the SQLite one, as the tables are
+ * file. The handle belongs to one tenant, `tenantId`: Postgres shows it no
+ * other tenant's rows (ADR-0027). The handle is typed as the SQLite one, as the tables are
  * (../schema.ts); everything past this module reaches it through the same
  * query builder calls.
  */
-export async function openPostgres(url: string): Promise<Db> {
+export async function openPostgres(url: string, tenantId: string = SINGLE_TENANT_ID): Promise<Db> {
   const pool = new Pool({ connectionString: url })
+  // Every connection is the tenant's: row-level security (drizzle-pg/0003)
+  // and the tenant_id defaults read this setting, so the handle sees and
+  // writes only this business's rows. It is the first statement each new
+  // connection runs, before any query the pool hands it.
+  pool.on('connect', (client) => {
+    client.query("SELECT set_config('philo.tenant_id', $1, false)", [tenantId]).catch((error: unknown) => {
+      console.error('postgres: could not set the tenant on a connection', error)
+    })
+  })
   // An idle connection the server dropped must not take the process down.
   pool.on('error', (error) => console.error('postgres: idle connection failed', error))
   try {
     const db = drizzle({ client: pool, schema })
     await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
+    const role = await pool.query<{ exempt: boolean }>(
+      'SELECT rolsuper OR rolbypassrls AS exempt FROM pg_roles WHERE rolname = current_user',
+    )
+    if (role.rows[0]?.exempt === true) {
+      console.warn(
+        'postgres: connected as a superuser or BYPASSRLS role, which row-level security does not apply to; connect as an ordinary role (docs/DEPLOYMENT.md, Postgres)',
+      )
+    }
     const typed = db as unknown as Db
     pools.set(typed, pool)
     await seedAsync(typed)

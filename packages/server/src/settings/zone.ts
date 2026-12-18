@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { settings } from '../db/schema.ts'
+import { perTenant } from '../db/dialect.ts'
 
 /**
  * The business's time zone — ADR-0017. It decides which next steps are due and
@@ -45,7 +46,7 @@ async function readSetting(db: Db, key: string): Promise<string | undefined> {
 async function writeSetting(db: Db, key: string, value: string): Promise<void> {
   await db.insert(settings)
     .values({ key, value })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } })
+    .onConflictDoUpdate({ target: perTenant(settings, settings.key), set: { value, updatedAt: new Date() } })
 }
 
 export async function writeTimezone(db: Db, timezone: string): Promise<void> {

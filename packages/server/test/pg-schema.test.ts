@@ -31,6 +31,28 @@ function tables(module: Record<string, unknown>, kind: Kind): Map<string, Table>
 const sqliteTables = tables(sqliteSchema, SQLiteTable)
 const pgTables = tables(pgSchema, PgTable)
 
+/*
+ * Where the two may differ — ADR-0027 tenancy, Postgres only: every Postgres
+ * table has `tenant_id`, and keys a person chooses are unique per business
+ * rather than per file. Nothing else may differ.
+ */
+const PG_TENANT_KEYS: Record<string, { primary?: string[]; uniques?: string[] }> = {
+  settings: { primary: ['settings_tenant_key_pk'] },
+  users: { uniques: ['users_tenant_email_idx', 'users_tenant_external_subject_idx'] },
+}
+
+/** A Postgres table's columns without the tenant's, and a SQLite one's primary key moved where Postgres has it. */
+function comparable(exported: string, columns: Record<string, ColumnShape>, pg: boolean): Record<string, ColumnShape> {
+  const shaped = shape(columns)
+  if (pg) {
+    expect(shaped['tenantId'], `${exported}.tenantId`).toMatchObject({ name: 'tenant_id', notNull: true, hasDefault: true })
+    delete shaped['tenantId']
+  } else if (PG_TENANT_KEYS[exported]?.primary !== undefined) {
+    for (const column of Object.values(shaped)) column.primary = false
+  }
+  return shaped
+}
+
 interface ColumnShape {
   name: string
   notNull: boolean
@@ -86,7 +108,9 @@ describe('the Postgres schema module', () => {
 
   it('gives every table the same columns, nullability and primary keys', () => {
     for (const [exported, table] of sqliteTables) {
-      expect(shape(getTableColumns(pgTables.get(exported)!)), exported).toEqual(shape(getTableColumns(table)))
+      expect(comparable(exported, getTableColumns(pgTables.get(exported)!), true), exported).toEqual(
+        comparable(exported, getTableColumns(table), false),
+      )
     }
   })
 
@@ -94,11 +118,15 @@ describe('the Postgres schema module', () => {
     for (const [exported, table] of sqliteTables) {
       const lite = getSqliteTableConfig(table as SQLiteTable)
       const pg = getPgTableConfig(pgTables.get(exported)! as PgTable)
-      expect(indexNames(pg.indexes), exported).toEqual(indexNames(lite.indexes))
-      expect(indexNames(pg.indexes, true), exported).toEqual(indexNames(lite.indexes, true))
+      const tenantKeys = PG_TENANT_KEYS[exported] ?? {}
+      const pgOnly = new Set(tenantKeys.uniques ?? [])
+      expect(indexNames(pg.indexes).filter((name) => !pgOnly.has(name)), exported).toEqual(indexNames(lite.indexes))
+      expect(indexNames(pg.indexes, true).filter((name) => !pgOnly.has(name)), exported).toEqual(
+        indexNames(lite.indexes, true),
+      )
       expect(references(pg.foreignKeys), exported).toEqual(references(lite.foreignKeys))
       expect(pg.primaryKeys.map((key) => key.getName()).toSorted(), exported).toEqual(
-        lite.primaryKeys.map((key) => key.getName()).toSorted(),
+        tenantKeys.primary ?? lite.primaryKeys.map((key) => key.getName()).toSorted(),
       )
       expect(pg.checks.map((check) => check.name).toSorted(), exported).toEqual(
         lite.checks.map((check) => check.name).toSorted(),
@@ -116,6 +144,8 @@ describe('the Postgres migrations', () => {
   async function migrated() {
     const client = new PGlite()
     clients.push(client)
+    // What openPostgres sets on every connection: the tenant its rows belong to.
+    await client.query("SELECT set_config('philo.tenant_id', 'default', false)")
     const db = drizzle(client, { schema: pgSchema })
     await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
     return db
