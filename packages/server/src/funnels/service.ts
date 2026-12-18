@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { asc, eq, sql } from 'drizzle-orm'
+import { asNumber } from '../db/dialect.ts'
 import type { Db } from '../db/index.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -152,8 +153,8 @@ export async function listFunnels(ctx: PhiloTenantContext): Promise<FunnelRecord
     (
       await db.select({
         pipelineId: stages.pipelineId,
-        count: sql<number>`count(${leads.id})`,
-        spam: sql<number>`coalesce(sum(${leads.isSpam}), 0)`,
+        count: asNumber(sql<number>`count(${leads.id})`),
+        spam: asNumber(sql<number>`coalesce(sum(CASE WHEN ${eq(leads.isSpam, true)} THEN 1 ELSE 0 END), 0)`),
       })
       .from(leads)
       .innerJoin(stages, eq(stages.id, leads.currentStageId))

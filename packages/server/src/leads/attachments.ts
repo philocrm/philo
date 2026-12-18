@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
+import { asNumber } from '../db/dialect.ts'
 import { newBlobKey } from '../blobs/fs-store.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
@@ -49,12 +50,12 @@ export type AttachmentError =
 export async function storedBytes(db: Executor, leadId: number): Promise<{ lead: number; total: number; held: number }> {
   const [row] = await db
     .select({
-      lead: sql<number>`coalesce(sum(case when ${leadAttachments.leadId} = ${leadId} then ${leadAttachments.size} end), 0)`,
-      total: sql<number>`coalesce(sum(${leadAttachments.size}), 0)`,
+      lead: asNumber(sql<number>`coalesce(sum(case when ${leadAttachments.leadId} = ${leadId} then ${leadAttachments.size} end), 0)`),
+      total: asNumber(sql<number>`coalesce(sum(${leadAttachments.size}), 0)`),
     })
     .from(leadAttachments)
   const [held] = await db
-    .select({ bytes: sql<number>`coalesce(sum(${heldAttachments.size}), 0)` })
+    .select({ bytes: asNumber(sql<number>`coalesce(sum(${heldAttachments.size}), 0)`) })
     .from(heldAttachments)
   const heldBytes = held?.bytes ?? 0
   return { lead: row?.lead ?? 0, total: (row?.total ?? 0) + heldBytes, held: heldBytes }

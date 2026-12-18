@@ -222,6 +222,7 @@ export async function discardUnmatched(ctx: PhiloTenantContext, messageId: numbe
   return (
     (await db
       .delete(leadMessages)
-      .where(and(eq(leadMessages.id, messageId), eq(leadMessages.status, 'unmatched')))).changes > 0
+      .where(and(eq(leadMessages.id, messageId), eq(leadMessages.status, 'unmatched')))
+      .returning({ id: leadMessages.id })).length > 0
   )
 }

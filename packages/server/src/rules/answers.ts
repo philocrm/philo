@@ -7,6 +7,15 @@ import {
   type ChecklistResult,
   type ChecklistStatus,
 } from '../checklist/service.ts'
+import {
+  isIsoDate,
+  jsonArrayAtHasAnyString,
+  jsonBooleanIs,
+  jsonIsBlank,
+  jsonNumber,
+  jsonString,
+  NEVER,
+} from '../db/dialect.ts'
 import { leads } from '../db/schema.ts'
 import { checkValue, MAX_SELECT_OPTIONS, type FieldDefinition, type FieldType } from '../fields/service.ts'
 
@@ -203,14 +212,13 @@ const COMPARE: Partial<Record<FieldAnswerOp, SQL>> = {
  */
 export function answerSql(condition: AnswerCondition, context: AnswerContext): SQL {
   if ('checklist' in condition) return sql`${CHECKLIST_STATUS_SQL} = ${condition.checklist}`
-  if ('check' in condition) return context.items.has(condition.check) ? itemResultCondition(condition.check, condition.result) : sql`0`
+  if ('check' in condition) return context.items.has(condition.check) ? itemResultCondition(condition.check, condition.result) : NEVER
   const field = context.fields.get(condition.field)
-  if (field === undefined) return sql`0`
+  if (field === undefined) return NEVER
   const at = `$.${field.key}`
-  const path = sql`json_extract(${leads.fieldValues}, ${at})`
-  const kind = sql`json_type(${leads.fieldValues}, ${at})`
+  const text = jsonString(leads.fieldValues, at)
   // No value: the key is missing or null, or holds a blank string or an empty list.
-  const empty = sql`(coalesce(${kind}, 'null') = 'null' OR (${kind} = 'text' AND trim(${path}) = '') OR (${kind} = 'array' AND json_array_length(${leads.fieldValues}, ${at}) = 0))`
+  const empty = jsonIsBlank(leads.fieldValues, at)
   switch (condition.op) {
     case 'empty':
       return empty
@@ -218,31 +226,28 @@ export function answerSql(condition: AnswerCondition, context: AnswerContext): S
       return sql`NOT ${empty}`
     case 'in':
     case 'includes': {
+      const named = optionsNamed(condition)
+      if (condition.op === 'includes') return jsonArrayAtHasAnyString(leads.fieldValues, at, named)
       const values = sql.join(
-        optionsNamed(condition).map((value) => sql`${value}`),
+        named.map((value) => sql`${value}`),
         sql`, `,
       )
-      return condition.op === 'in'
-        ? sql`(${kind} = 'text' AND ${path} IN (${values}))`
-        : sql`(${kind} = 'array' AND EXISTS (SELECT 1 FROM json_each(${leads.fieldValues}, ${at}) WHERE type = 'text' AND value IN (${values})))`
+      return sql`${text} IN (${values})`
     }
     default: {
       const op = COMPARE[condition.op]!
       const value = condition.value
       switch (field.type) {
         case 'number':
-          return typeof value === 'number' ? sql`(${kind} IN ('integer', 'real') AND ${path} ${op} ${value})` : sql`0`
+          return typeof value === 'number' ? sql`${jsonNumber(leads.fieldValues, at)} ${op} ${value}` : NEVER
         case 'date':
-          return typeof value === 'string'
-            ? sql`(${kind} = 'text' AND ${path} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND ${path} ${op} ${value})`
-            : sql`0`
+          return typeof value === 'string' ? sql`(${isIsoDate(text)} AND ${text} ${op} ${value})` : NEVER
         case 'boolean':
-          // json_extract hands back a JSON boolean as 1 or 0.
-          return typeof value === 'boolean' ? sql`(${kind} IN ('true', 'false') AND ${path} = ${value ? 1 : 0})` : sql`0`
+          return typeof value === 'boolean' ? jsonBooleanIs(leads.fieldValues, at, value) : NEVER
         case 'text':
-          return typeof value === 'string' ? sql`(${kind} = 'text' AND ${path} = ${value})` : sql`0`
+          return typeof value === 'string' ? sql`${text} = ${value}` : NEVER
         default:
-          return sql`0`
+          return NEVER
       }
     }
   }

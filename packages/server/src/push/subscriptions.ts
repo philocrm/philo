@@ -178,7 +178,7 @@ export async function listSubscriptions(db: Db): Promise<StoredSubscription[]> {
 
 /** Used when a regenerated VAPID pair leaves every stored row undeliverable. */
 export async function deleteAllSubscriptions(db: Db): Promise<number> {
-  return (await db.delete(pushSubscriptions)).changes
+  return (await db.delete(pushSubscriptions).returning({ id: pushSubscriptions.id })).length
 }
 
 /**
@@ -219,5 +219,10 @@ export async function deliverableSubscriptions(
 export async function sweepLapsedSubscriptions(db: Db, policy: AccessPolicy, now = new Date()): Promise<number> {
   const lapsed = await lapsedAccountIds(db, policy, now)
   if (lapsed.length === 0) return 0
-  return (await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.userId, lapsed))).changes
+  return (
+    await db
+      .delete(pushSubscriptions)
+      .where(inArray(pushSubscriptions.userId, lapsed))
+      .returning({ id: pushSubscriptions.id })
+  ).length
 }

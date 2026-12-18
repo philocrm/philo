@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
 import { leads } from '../db/schema.ts'
 import type { LocalClock } from '../settings/zone.ts'
 
@@ -111,9 +111,9 @@ function dueSql(clock: LocalClock): SQL {
 export function nextStepCondition(filter: NextStepFilter, clock: LocalClock): SQL {
   switch (filter) {
     case 'overdue':
-      return sql`(${leads.isSpam} = 0 AND ${leads.nextStepAt} IS NOT NULL AND (${overdueSql(clock)}))`
+      return sql`(${eq(leads.isSpam, false)} AND ${leads.nextStepAt} IS NOT NULL AND (${overdueSql(clock)}))`
     case 'due':
-      return sql`(${leads.isSpam} = 0 AND ${leads.nextStepAt} IS NOT NULL AND ${dueSql(clock)})`
+      return sql`(${eq(leads.isSpam, false)} AND ${leads.nextStepAt} IS NOT NULL AND ${dueSql(clock)})`
     case 'set':
       return sql`${leads.nextStepAt} IS NOT NULL`
     case 'none':

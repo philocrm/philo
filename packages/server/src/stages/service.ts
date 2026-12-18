@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
+import { asNumber } from '../db/dialect.ts'
 import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -70,7 +71,7 @@ async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]
       position: stages.position,
       isTerminal: stages.isTerminal,
       askFieldId: stages.askFieldId,
-      leadCount: sql<number>`count(${leads.id})`,
+      leadCount: asNumber(sql<number>`count(${leads.id})`),
     })
     .from(stages)
     .leftJoin(leads, eq(leads.currentStageId, stages.id))

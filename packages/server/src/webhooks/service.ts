@@ -236,7 +236,7 @@ export async function updateWebhook(ctx: PhiloTenantContext, id: number, patch: 
 
 export async function deleteWebhook(ctx: PhiloTenantContext, id: number): Promise<boolean> {
   const { db } = ctx
-  return (await db.delete(webhooks).where(eq(webhooks.id, id))).changes > 0
+  return (await db.delete(webhooks).where(eq(webhooks.id, id)).returning({ id: webhooks.id })).length > 0
 }
 
 export async function findWebhookTarget(ctx: PhiloTenantContext, id: number): Promise<WebhookTarget | undefined> {

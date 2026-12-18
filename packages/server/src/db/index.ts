@@ -109,3 +109,39 @@ function assertReferentialIntegrity(sqlite: Database.Database): void {
     `Database has ${violations.length} foreign key violation(s) after migrating: ${JSON.stringify(violations.slice(0, 5))}`,
   )
 }
+
+/**
+ * Whether the database can still take queries. A timer can outlive the
+ * connection — a shutdown, or a test closing it — and should stop then.
+ */
+export function isOpen(db: Db): boolean {
+  return db.$client.open
+}
+
+/**
+ * After an erasure (ADR-0008): make sure what was deleted stops being
+ * readable from the database's files. On SQLite that is a WAL checkpoint,
+ * retried while a reader holds the WAL. Never throws and never waits.
+ */
+export function scrubAfterErasure(db: Db, label: string): void {
+  scrubWal(db, label)
+}
+
+/** Between checkpoint attempts while something holds the WAL. */
+export const WAL_RETRY_MS = 30_000
+/** An hour of retries; past that, the next boot's checkpoint finishes it. */
+const MAX_WAL_ATTEMPTS = 120
+
+function scrubWal(db: Db, label: string, attempt = 1): void {
+  // A timer can outlive the connection — a shutdown, or a test closing it.
+  if (!isOpen(db)) return
+  try {
+    if (truncateWal(db)) return
+  } catch (error: unknown) {
+    console.error(`${label}: could not checkpoint the WAL`, error)
+    return
+  }
+  if (attempt === 1) console.warn(`${label}: the WAL is in use, so its old pages linger until a checkpoint completes`)
+  if (attempt >= MAX_WAL_ATTEMPTS) return
+  setTimeout(() => scrubWal(db, label, attempt + 1), WAL_RETRY_MS).unref()
+}

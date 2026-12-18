@@ -1,8 +1,19 @@
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
-import { truncateWal, type Db } from '../db/index.ts'
-import { jsonArrayAtHasAny, jsonArrayLength, jsonText, jsonValue, leadSearchMatch } from '../db/dialect.ts'
+import { scrubAfterErasure, type Db } from '../db/index.ts'
+import {
+  asNumber,
+  jsonArrayAtHasAnyString,
+  jsonArrayLength,
+  jsonBoolean,
+  jsonBooleanIs,
+  jsonIsNull,
+  jsonNumber,
+  jsonString,
+  jsonText,
+  leadSearchMatch,
+} from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadAttachments, leadEvents, leads, stages } from '../db/schema.ts'
@@ -475,45 +486,53 @@ function buildFilters(filters: ListLeadsFilters, match: string | undefined, cloc
 const HOUR_MS = 3_600_000
 
 /**
- * `field_values -> '$.key'`. Keys are slugs (FIELD_KEY_PATTERN), so the path
- * needs no escaping, but it is still bound as a parameter, never spliced.
+ * A field's value in `field_values`, read as its type: a number field's
+ * number, a text, date or select field's string, a yes/no field's boolean.
+ * A value of another type (left from before the field's type changed) reads
+ * as null. Keys are slugs (FIELD_KEY_PATTERN), so the path needs no escaping,
+ * but it is still bound as a parameter, never spliced.
  */
 function fieldPath(field: FieldDefinition): SQL {
-  return jsonValue(leads.fieldValues, `$.${field.key}`)
-}
-
-/**
- * A value bound for comparison with `json_extract`, which hands back a JSON
- * boolean as 1 or 0. Only a value that fits the field's own type ever gets
- * here — the route parses it by the field's type first.
- */
-function bound(value: string | number | boolean): string | number {
-  return typeof value === 'boolean' ? (value ? 1 : 0) : value
+  const at = `$.${field.key}`
+  switch (field.type) {
+    case 'number':
+      return jsonNumber(leads.fieldValues, at)
+    case 'boolean':
+      return jsonBoolean(leads.fieldValues, at)
+    case 'multi_select':
+      return jsonText(leads.fieldValues, at)
+    default:
+      return jsonString(leads.fieldValues, at)
+  }
 }
 
 function fieldCondition(filter: FieldFilter): SQL {
-  const path = fieldPath(filter.field)
-  const multi = filter.field.type === 'multi_select'
+  const { field } = filter
+  const at = `$.${field.key}`
+  const path = fieldPath(field)
+  const multi = field.type === 'multi_select'
   switch (filter.op) {
     case 'eq':
       // Equals; for a multi-select, "has this one among its values".
-      return multi
-        ? jsonArrayAtHasAny(leads.fieldValues, `$.${filter.field.key}`, [bound(filter.value)])
-        : sql`${path} = ${bound(filter.value)}`
+      if (multi) return jsonArrayAtHasAnyString(leads.fieldValues, at, [String(filter.value)])
+      if (typeof filter.value === 'boolean') return jsonBooleanIs(leads.fieldValues, at, filter.value)
+      return sql`${path} = ${filter.value}`
     case 'gte':
       return sql`${path} >= ${filter.value}`
     case 'lte':
       return sql`${path} <= ${filter.value}`
     case 'in': {
-      if (multi) return jsonArrayAtHasAny(leads.fieldValues, `$.${filter.field.key}`, filter.values)
+      if (multi) return jsonArrayAtHasAnyString(leads.fieldValues, at, filter.values)
       const values = sql.join(
         filter.values.map((value) => sql`${value}`),
         sql`, `,
       )
       return sql`${path} IN (${values})`
     }
-    case 'empty':
-      return filter.empty ? sql`${path} IS NULL` : sql`${path} IS NOT NULL`
+    case 'empty': {
+      const absent = jsonIsNull(leads.fieldValues, at)
+      return filter.empty ? absent : sql`NOT ${absent}`
+    }
   }
 }
 
@@ -584,7 +603,7 @@ export async function listLeads(ctx: PhiloTenantContext, filters: ListLeadsFilte
     .offset(filters.offset)
 
   const [counted] = await db
-    .select({ total: sql<number>`count(*)` })
+    .select({ total: asNumber(sql<number>`count(*)`) })
     .from(leads)
     .where(where)
 
@@ -665,7 +684,7 @@ export async function listLeadEvents(ctx: PhiloTenantContext, leadId: number, qu
       actor: event.actor,
       createdAt: event.createdAt.toISOString(),
     }))
-  const [counted] = await db.select({ total: sql<number>`count(*)` }).from(leadEvents).where(where)
+  const [counted] = await db.select({ total: asNumber(sql<number>`count(*)`) }).from(leadEvents).where(where)
   return { events, total: counted?.total ?? 0, limit: query.limit, offset: query.offset }
 }
 
@@ -1384,35 +1403,17 @@ export async function deleteLead(ctx: PhiloTenantContext, id: number, actor: str
     if (row === undefined) return false
     // Erasure reaches the review queue too — ADR-0019: mail from this address that named no lead.
     await deleteUnmatchedFrom(tx, row.email)
-    return (await tx.delete(leads).where(eq(leads.id, id))).changes > 0
+    return (await tx.delete(leads).where(eq(leads.id, id)).returning({ id: leads.id })).length > 0
   })
   if (!deleted) return false
 
   console.log(`lead ${id} deleted by ${actor}`)
   // Its files, and those held on its queued mail, went with the rows — ADR-0027.
   kickBlobDeletions(ctx)
-  scrubWal(db, id)
+  scrubAfterErasure(db, `lead ${id}`)
   return true
 }
 
-/** Between checkpoint attempts while something holds the WAL. */
-export const WAL_RETRY_MS = 30_000
-/** An hour of retries; past that, the next boot's checkpoint finishes it. */
-const MAX_WAL_ATTEMPTS = 120
-
-function scrubWal(db: Db, leadId: number, attempt = 1): void {
-  // A timer can outlive the connection — a shutdown, or a test closing it.
-  if (!db.$client.open) return
-  try {
-    if (truncateWal(db)) return
-  } catch (error: unknown) {
-    console.error(`lead ${leadId}: could not checkpoint the WAL`, error)
-    return
-  }
-  if (attempt === 1) console.warn(`lead ${leadId}: the WAL is in use, so its old pages linger until a checkpoint completes`)
-  if (attempt >= MAX_WAL_ATTEMPTS) return
-  setTimeout(() => scrubWal(db, leadId, attempt + 1), WAL_RETRY_MS).unref()
-}
 
 export interface SpamPromotion {
   lead: LeadDetail

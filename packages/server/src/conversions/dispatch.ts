@@ -8,6 +8,7 @@
  */
 
 import { eq } from 'drizzle-orm'
+import { isOpen } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads } from '../db/schema.ts'
@@ -137,7 +138,7 @@ export function startConversionDelivery(
   function later(fn: () => Promise<void>, ms: number) {
     const timer = setTimeout(() => {
       timers.delete(timer)
-      if (!db.$client.open) return
+      if (!isOpen(db)) return
       fn().catch((caught: unknown) => console.error('conversion delivery failed', caught))
     }, ms)
     timer.unref()

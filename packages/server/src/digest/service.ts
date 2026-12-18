@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
+import { asNumber } from '../db/dialect.ts'
 import { hasAccess, ACCOUNT_COLUMNS, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -83,8 +84,8 @@ export async function dueFollowUps(db: Executor, clock: LocalClock): Promise<Due
     .limit(DIGEST_EMAIL_LIMIT)
   const [counts] = await db
     .select({
-      total: sql<number>`count(*)`,
-      overdue: sql<number>`coalesce(sum(CASE WHEN ${nextStepCondition('overdue', clock)} THEN 1 ELSE 0 END), 0)`,
+      total: asNumber(sql<number>`count(*)`),
+      overdue: asNumber(sql<number>`coalesce(sum(CASE WHEN ${nextStepCondition('overdue', clock)} THEN 1 ELSE 0 END), 0)`),
     })
     .from(leads)
     .where(where)

@@ -1,4 +1,5 @@
 import type { BlobStore } from '@philo/contracts'
+import { isOpen } from '../db/index.ts'
 import { createHash } from 'node:crypto'
 import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm'
 import { transaction, type Executor } from '../db/transaction.ts'
@@ -46,7 +47,7 @@ export function drainBlobDeletions(ctx: PhiloTenantContext): Promise<number> {
   const run = (async () => {
     let deleted = 0
     for (;;) {
-      if (!db.$client.open) return deleted
+      if (!isOpen(db)) return deleted
       const queued = (await db.select({ key: blobDeletions.blobKey }).from(blobDeletions).limit(BATCH)).map((row) => row.key)
       if (queued.length === 0) return deleted
       const stillNamed = await named(db, queued)
@@ -55,7 +56,7 @@ export function drainBlobDeletions(ctx: PhiloTenantContext): Promise<number> {
           await blobs.delete(key)
           deleted += 1
         }
-        if (db.$client.open) await db.delete(blobDeletions).where(eq(blobDeletions.blobKey, key))
+        if (isOpen(db)) await db.delete(blobDeletions).where(eq(blobDeletions.blobKey, key))
       }
     }
   })().finally(() => draining.delete(blobs))
@@ -124,10 +125,13 @@ export async function moveLegacyBlobs(ctx: PhiloTenantContext): Promise<number> 
       const key = newBlobKey()
       await blobs.put(key, row.data)
       const pointed = await transaction(ctx, async (tx) => {
-        const { changes: changed } = await tx
-          .update(leadAttachments)
-          .set({ blobKey: key })
-          .where(and(eq(leadAttachments.id, row.id), isNull(leadAttachments.blobKey)))
+        const changed = (
+          await tx
+            .update(leadAttachments)
+            .set({ blobKey: key })
+            .where(and(eq(leadAttachments.id, row.id), isNull(leadAttachments.blobKey)))
+            .returning({ id: leadAttachments.id })
+        ).length
         if (changed > 0) await tx.delete(leadAttachmentBlobs).where(eq(leadAttachmentBlobs.attachmentId, row.id))
         return changed > 0
       })
@@ -147,10 +151,13 @@ export async function moveLegacyBlobs(ctx: PhiloTenantContext): Promise<number> 
       if (row.data === null) continue
       const key = newBlobKey()
       await blobs.put(key, row.data)
-      const { changes: changed } = await db
-        .update(heldAttachments)
-        .set({ blobKey: key, data: null })
-        .where(and(eq(heldAttachments.id, row.id), isNull(heldAttachments.blobKey)))
+      const changed = (
+        await db
+          .update(heldAttachments)
+          .set({ blobKey: key, data: null })
+          .where(and(eq(heldAttachments.id, row.id), isNull(heldAttachments.blobKey)))
+          .returning({ id: heldAttachments.id })
+      ).length
       if (changed > 0) moved += 1
       else await blobs.delete(key)
     }
@@ -176,7 +183,7 @@ export function startBlobUpkeep(ctx: PhiloTenantContext): void {
   })()
   setInterval(() => kickBlobDeletions(ctx), DRAIN_EVERY_MS).unref()
   setInterval(() => {
-    if (!db.$client.open) return
+    if (!isOpen(db)) return
     sweepOrphanBlobs(ctx).catch((error: unknown) => console.error('blob store: orphan sweep failed', error))
   }, SWEEP_EVERY_MS).unref()
 }

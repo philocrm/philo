@@ -16,7 +16,13 @@ import { gmailRule, normalizeEmail, normalizePhone, sha256Hex } from './hashing.
 /** Claims the send. False when this connection already sent, or is sending, this event for the lead. */
 export async function claimSend(db: Executor, connectionId: number, leadId: number, eventName: string): Promise<boolean> {
   return (
-    (await db.insert(conversionSends).values({ connectionId, leadId, eventName }).onConflictDoNothing()).changes > 0
+    (
+      await db
+        .insert(conversionSends)
+        .values({ connectionId, leadId, eventName })
+        .onConflictDoNothing()
+        .returning({ leadId: conversionSends.leadId })
+    ).length > 0
   )
 }
 
@@ -206,7 +212,10 @@ export async function listSuppressions(ctx: PhiloTenantContext): Promise<Suppres
 
 export async function deleteSuppression(ctx: PhiloTenantContext, id: number): Promise<Result<SuppressionRecord[], SuppressionError>> {
   const { db } = ctx
-  const deleted = await db.delete(conversionSuppressions).where(eq(conversionSuppressions.id, id))
-  if (deleted.changes === 0) return err('suppression_not_found')
+  const deleted = await db
+    .delete(conversionSuppressions)
+    .where(eq(conversionSuppressions.id, id))
+    .returning({ id: conversionSuppressions.id })
+  if (deleted.length === 0) return err('suppression_not_found')
   return ok(await listSuppressions(ctx))
 }

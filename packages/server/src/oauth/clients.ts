@@ -2,6 +2,7 @@ import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/share
 import { OAuthClientMetadataSchema } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { and, asc, eq, inArray, lt, ne, notExists, sql } from 'drizzle-orm'
+import { asNumber } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { accessTokens, authorizationCodes, oauthClients, refreshTokens } from '../db/schema.ts'
@@ -248,7 +249,7 @@ export function clientSecretMatches(client: RegisteredClient, presented: string)
 }
 
 async function countClients(db: Executor): Promise<number> {
-  const [row] = await db.select({ count: sql<number>`count(*)` }).from(oauthClients)
+  const [row] = await db.select({ count: asNumber(sql<number>`count(*)`) }).from(oauthClients)
   return row?.count ?? 0
 }
 

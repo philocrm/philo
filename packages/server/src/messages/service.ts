@@ -478,7 +478,8 @@ export async function discardDraft(ctx: PhiloTenantContext, id: number): Promise
   return (
     (await db
       .delete(leadMessages)
-      .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))).changes > 0
+      .where(and(eq(leadMessages.id, id), eq(leadMessages.status, 'draft')))
+      .returning({ id: leadMessages.id })).length > 0
   )
 }
 

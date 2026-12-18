@@ -1,4 +1,5 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
+import { jsonText, jsonTextAt } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { funnelChecklistItems, leads, pipelines, stages } from '../db/schema.ts'
@@ -309,7 +310,7 @@ export function mergeChecklist(
 const LEAD_FUNNEL = sql`(SELECT ${stages.pipelineId} FROM ${stages} WHERE ${stages.id} = ${leads.currentStageId})`
 
 /** `checklist -> '$.<item key>.result'`. Item keys are slugs (FIELD_KEY_PATTERN), so the path needs no escaping. */
-const ITEM_RESULT = sql`json_extract(${leads.checklist}, '$.' || ${funnelChecklistItems.key} || '.result')`
+const ITEM_RESULT = jsonTextAt(leads.checklist, [funnelChecklistItems.key, 'result'])
 
 function itemsWhere(extra?: SQL): SQL {
   return sql`SELECT 1 FROM ${funnelChecklistItems} WHERE ${funnelChecklistItems.pipelineId} = ${LEAD_FUNNEL}${
@@ -330,6 +331,6 @@ export const CHECKLIST_STATUS_SQL = sql<ChecklistStatus>`CASE
 
 /** `check.<key>=pass|flag|unknown`; `unknown` also matches an item with no result yet. */
 export function itemResultCondition(key: string, result: ChecklistResult): SQL {
-  const path = sql`json_extract(${leads.checklist}, ${`$.${key}.result`})`
+  const path = jsonText(leads.checklist, `$.${key}.result`)
   return result === 'unknown' ? sql`coalesce(${path}, 'unknown') NOT IN ('pass', 'flag')` : sql`${path} = ${result}`
 }

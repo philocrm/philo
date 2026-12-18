@@ -530,7 +530,8 @@ export async function deleteConnection(ctx: PhiloTenantContext, funnelId: number
   const deleted = await db
     .delete(conversionConnections)
     .where(and(eq(conversionConnections.id, id), eq(conversionConnections.pipelineId, funnelId)))
-  if (deleted.changes === 0) return err('connection_not_found')
+    .returning({ id: conversionConnections.id })
+  if (deleted.length === 0) return err('connection_not_found')
   return listConnections(ctx, funnelId)
 }
 
@@ -613,7 +614,8 @@ export async function storeSecret(ctx: PhiloTenantContext, funnelId: number, id:
     .update(conversionConnections)
     .set({ secret: JSON.stringify(secret) })
     .where(and(eq(conversionConnections.id, id), eq(conversionConnections.pipelineId, funnelId)))
-  return result.changes > 0
+    .returning({ id: conversionConnections.id })
+  return result.length > 0
 }
 
 /** The stored credentials as written, null when there are none or no such connection. */

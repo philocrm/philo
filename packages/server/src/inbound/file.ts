@@ -263,5 +263,6 @@ export async function purgeUnmatched(ctx: PhiloTenantContext, now = new Date()):
         isNull(leadMessages.leadId),
         lt(leadMessages.createdAt, new Date(now.getTime() - UNMATCHED_RETENTION_MS)),
       ),
-    )).changes
+    )
+    .returning({ id: leadMessages.id })).length
 }

@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto'
+import { isOpen } from '../db/index.ts'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { request as httpRequest, type RequestOptions } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -161,7 +162,7 @@ function deliver(ctx: PhiloTenantContext, target: WebhookTarget, event: ChangeEv
     const delay = delays[retry]
     if (outcome.ok || delay === undefined) return
     setTimeout(() => {
-      if (!ctx.db.$client.open) return
+      if (!isOpen(ctx.db)) return
       void retryDelivery(ctx, target.id, event, tuning, retry + 1).catch((caught: unknown) => {
         // A closed database at shutdown; the retry is dropped.
         console.error('could not retry a webhook delivery', caught)
