@@ -1,6 +1,6 @@
 # 0029 — Per-tenant state: keys, URLs, background jobs and inbound routing on the tenant context
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 - **Amends:** [ADR-0027](0027-tenancy-provider-and-backends.md)'s Phase 2,
   which it asked for an ADR of its own before starting.
