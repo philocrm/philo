@@ -25,6 +25,9 @@ type Skills = Parameters<typeof createMcpApp>[0]['skills']
 
 /** The server and the MCP app on one origin, as apps/standalone composes them. */
 async function createTestApp(skills?: Skills): Promise<TestApp> {
+  // Opening the database takes a while on Postgres; a rejected `skills`
+  // passed in must not count as unhandled before the MCP app takes it.
+  if (skills instanceof Promise) skills.catch(() => undefined)
   const server = await createServerTestApp()
   const mcp = createMcpApp({
     apiBaseUrl: TEST_PUBLIC_BASE_URL,

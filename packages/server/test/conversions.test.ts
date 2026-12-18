@@ -6,7 +6,15 @@ import { isConsent, normalizeEmail, normalizePhone } from '../src/conversions/ha
 import { META_GRAPH_VERSION, metaProvider } from '../src/conversions/meta.ts'
 import { conversionSends } from '../src/db/schema.ts'
 import { ChangeFeed } from '../src/events/feed.ts'
-import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
+import {
+  cleanupTestApps,
+  createTestApp,
+  defaultFormKey,
+  jsonPost,
+  settle as settleDatabase,
+  setupAdmin,
+  type TestApp,
+} from './support/app.ts'
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -265,6 +273,8 @@ describe('sending to Meta', () => {
     const sent = JSON.stringify(call.body)
     for (const plain of ['Jo Smith', 'jo@example.com', '650 555', 'secret-licence-number']) expect(sent).not.toContain(plain)
 
+    // The outcome is recorded once the platform's answer is, after the call.
+    await settleDatabase(h.testApp.db)
     const [connection] = ((await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {
       connections: Array<Record<string, unknown>>
     }).connections

@@ -369,7 +369,7 @@ describe('the sweep', () => {
 
 describe('the sweep re-checks each move', () => {
   /** Two due leads, oldest first; `between` runs after the first move is published. */
-  async function twoDue(between: (testApp: TestApp, rule: Rule, second: number) => void) {
+  async function twoDue(between: (testApp: TestApp, rule: Rule, second: number) => Promise<void>) {
     const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
     const now = Date.now()
@@ -381,7 +381,7 @@ describe('the sweep re-checks each move', () => {
     await enable(testApp, auth, r, { expectedCount: 2 })
     const changes: Pick<ChangeFeed, 'publishLead'> = {
       publishLead: async (_db, _type, leadId) => {
-        if (leadId === first) between(testApp, r, second)
+        if (leadId === first) await between(testApp, r, second)
       },
     }
     const result = await sweepRules(testApp.tenant, changes, new Date(now))

@@ -17,7 +17,16 @@ import {
   MAX_INSTANCE_ATTACHMENT_BYTES,
   MAX_LEAD_ATTACHMENT_BYTES,
 } from './attachment-quota.ts'
-import { cleanupTestApps, createPerson, createTestApp, operatorAuth, setupAdmin, withServer, type TestApp } from './support/app.ts'
+import {
+  cleanupTestApps,
+  createPerson,
+  createTestApp,
+  operatorAuth,
+  settle,
+  setupAdmin,
+  withServer,
+  type TestApp,
+} from './support/app.ts'
 
 afterEach(async () => {
   await cleanupTestApps()
@@ -435,6 +444,9 @@ describe('lead attachment quotas', () => {
     let third: Promise<Response> | undefined
     try {
       await until(() => pulls.length >= 2)
+      // A pull is the client sending; the route claims its slot once the
+      // caller's credential is looked up. Let both get that far.
+      await settle(testApp.db)
       expect(pulls.slice().toSorted()).toEqual(['a', 'b'])
       third = uploadDeclared(testApp, authorization, id, 1, () => {
         thirdPulls += 1
