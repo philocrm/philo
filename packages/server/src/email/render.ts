@@ -1,5 +1,6 @@
 import Handlebars from 'handlebars'
 import type { LeadRecord } from '../leads/service.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 
 /**
  * The variables a template may use — DESIGN.md (Email). Anything else renders
@@ -39,7 +40,7 @@ export function buildContext(
     },
     business: { name: options.businessName || options.fromName },
     funnel: { name: options.funnelName },
-    lead_url: `${options.appUrl.replace(/\/+$/, '')}/leads/${lead.id}`,
+    lead_url: `${trimTrailingSlashes(options.appUrl)}/leads/${lead.id}`,
   }
 }
 

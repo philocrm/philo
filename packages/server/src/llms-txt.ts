@@ -1,4 +1,5 @@
 import { VERSION } from './version.ts'
+import { trimTrailingSlashes } from './trim-slashes.ts'
 
 /**
  * The agent tour — DESIGN.md (MCP surface): a public, hand-written `GET
@@ -15,8 +16,8 @@ import { VERSION } from './version.ts'
  * the base URL is the one the caller already used to ask.
  */
 export function llmsTxt(publicBaseUrl: string, mcpUrl: string): string {
-  const base = publicBaseUrl.replace(/\/+$/, '')
-  const mcp = mcpUrl.replace(/\/+$/, '')
+  const base = trimTrailingSlashes(publicBaseUrl)
+  const mcp = trimTrailingSlashes(mcpUrl)
   return `# Philo
 
 > Philo is a self-hosted CRM that serves exactly one business. Leads arrive from

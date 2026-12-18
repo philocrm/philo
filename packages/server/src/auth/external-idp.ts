@@ -16,6 +16,7 @@ import {
 } from './access.ts'
 import type { RoleScopes } from '../config.ts'
 import type { Role, SessionUser } from './session.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 
 /**
  * An OIDC provider that replaces the built-in IdP — ADR-0006. Philo becomes a
@@ -55,7 +56,7 @@ function endpointOf(value: unknown): string | undefined {
 export function createExternalIdp(config: ExternalIdpConfig): ExternalIdp {
   let discovered: Promise<Discovery> | undefined
   const discover = async (): Promise<Discovery> => {
-    const res = await fetch(`${config.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)
+    const res = await fetch(`${trimTrailingSlashes(config.issuer)}/.well-known/openid-configuration`)
     if (!res.ok) throw new Error(`OIDC discovery for ${config.issuer} answered ${res.status}`)
     const document = (await res.json()) as { jwks_uri?: unknown; userinfo_endpoint?: unknown }
     if (typeof document.jwks_uri !== 'string') throw new Error(`OIDC discovery for ${config.issuer} names no jwks_uri`)
