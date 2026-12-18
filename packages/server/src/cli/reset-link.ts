@@ -9,25 +9,15 @@ import { users } from '../db/schema.ts'
 import { linkUrl } from '../users/links.ts'
 import { issueResetLink } from '../users/service.ts'
 
-export interface CliIo {
-  out: (line: string) => void
-  err: (line: string) => void
-}
-
-const USAGE = 'usage: philo reset-link <email>'
+import type { CliIo } from './main.ts'
 
 /**
- * The server's command — ADR-0012. `reset-link <email>` prints a password
- * reset link, for an admin who is the only one and has lost their password.
- * Whoever can run it where the data directory is can already read the
- * database, so it asks for nothing else. Returns the exit code.
+ * `philo reset-link <email>` — ADR-0012. Prints a password reset link, for an
+ * admin who is the only one and has lost their password. Whoever can run it
+ * where the data directory is can already read the database, so it asks for
+ * nothing else. Returns the exit code.
  */
-export async function runCli(args: readonly string[], env: NodeJS.ProcessEnv, io: CliIo): Promise<number> {
-  const [command, address, ...rest] = args
-  if (command !== 'reset-link' || address === undefined || rest.length > 0) {
-    io.err(USAGE)
-    return 2
-  }
+export async function runResetLink(address: string, env: NodeJS.ProcessEnv, io: CliIo): Promise<number> {
   const config = loadConfig(env)
   if (config.externalIdp !== undefined) {
     io.err('Passwords are managed by the identity provider this instance signs in with; reset it there.')

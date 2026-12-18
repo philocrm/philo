@@ -138,7 +138,7 @@ The data dir is still needed. It holds the generated keys and, unless
 `PHILO_STORAGE=s3`, attachment files, so a Postgres install backs up two
 things: the database, with your usual Postgres tooling, and the data dir.
 
-There is no tool yet to move an existing SQLite install's data to Postgres.
+To move an existing install to Postgres, see [Moving an install](#moving-an-install).
 
 Search matches the same words on both, but Postgres does not ignore accents:
 a search for "jose" finds "Jose" and not "José".
@@ -164,10 +164,7 @@ expires them. If you delete leads because people asked you to erase them, add
 a rule that expires noncurrent versions on a schedule you can state, or leave
 versioning off.
 
-Switching an existing install from `fs` to `s3` does not move the files in
-`files/` yet. Start with `s3` on a new install, or copy each file in `files/`
-to the bucket under its own name (without the two-letter folder), before
-starting Philo with `s3`.
+To move an existing install's files into a bucket, see [Moving an install](#moving-an-install).
 
 ### Receiving replies
 
@@ -798,6 +795,48 @@ Restoring onto a **newer** Philo is fine — migrations run at startup and bring
 the schema forward. Restoring onto an **older** one is not: the database
 records migrations it has already applied, and an older binary has no idea what
 they were.
+
+## Moving an install
+
+`philo export` and `philo import` move a whole instance between SQLite and
+Postgres, between files on disk and S3, or to another host (ADR-0027). An
+export holds every row and every attached file in one gzipped file. Treat it
+like a backup: it holds everything, including password hashes and the SMTP
+password.
+
+1. Stop Philo. On SQLite, an export holds the database's write lock until it
+   ends.
+2. Export with the old settings. This writes the export into the old data
+   volume, which the container's user can write to:
+
+   ```bash
+   docker run --rm -v philo-data:/data ghcr.io/philo-crm/philo:latest \
+     philo export /data/philo.export.gz
+   ```
+
+3. Import with the new settings (`PHILO_DB`, `PHILO_DATABASE_URL`,
+   `PHILO_STORAGE`, `PHILO_S3_*`) into a fresh instance: a new database, which
+   Philo creates the tables in, with no account, lead or message yet. Philo
+   refuses to import into one that has any. The old volume is mounted
+   read-only beside the new one:
+
+   ```bash
+   docker run --rm --env-file philo.env -v philo-data-new:/data -v philo-data:/old:ro \
+     ghcr.io/philo-crm/philo:latest philo import /old/philo.export.gz
+   ```
+
+4. Copy `oidc-signing-key.json` and `vapid-keys.json` from the old data dir to
+   the new one, so sign-ins and push subscriptions carry over, then start
+   Philo with the new settings and delete `philo.export.gz`.
+
+   ```bash
+   docker run --rm -v philo-data-new:/data -v philo-data:/old:ro ghcr.io/philo-crm/philo:latest \
+     cp /old/oidc-signing-key.json /old/vapid-keys.json /data/
+   ```
+
+Export and import with the same version of Philo; an import refuses an export
+whose tables differ. A failed import leaves the database as it was, so fix the
+cause and run it again.
 
 ## Upgrading
 

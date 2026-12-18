@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { runCli } from '../src/cli/reset-link.ts'
+import { runCli } from '../src/cli/main.ts'
 import { ADMIN_EMAIL, TEST_PUBLIC_BASE_URL, cleanupTestApps, createTestApp, setupAdmin } from './support/app.ts'
 
 afterEach(async () => {

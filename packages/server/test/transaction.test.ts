@@ -67,7 +67,13 @@ describe('transaction()', () => {
       })
     await Promise.all([bump('a'), bump('b'), bump('c')])
     expect(await value(db, 'counter')).toBe('3')
-    expect(order).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end'])
+    // Never interleaved: each start is followed by its own end. SQLite queues
+    // them in call order; on Postgres whichever connection is ready first
+    // takes the lock first.
+    const pairs = [0, 2, 4].map((at) => [order[at], order[at + 1]])
+    for (const [start, end] of pairs) expect(end).toBe(start!.replace('start', 'end'))
+    if (DB_KIND === 'sqlite') expect(order).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end'])
+    else expect(pairs.map(([start]) => start).toSorted()).toEqual(['a start', 'b start', 'c start'])
   })
 
   it('lets the next transaction run after one fails', async () => {
