@@ -29,7 +29,7 @@ export async function runResetLink(address: string, env: NodeJS.ProcessEnv, io: 
     return 2
   }
   const db = await openConfiguredDatabase(config)
-  const tenant = new SingleTenantProvider(db, openConfiguredBlobStore(config)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
   try {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
     if (row === undefined) {

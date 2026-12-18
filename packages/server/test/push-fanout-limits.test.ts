@@ -9,7 +9,7 @@ import { sql } from 'drizzle-orm'
 import { DB_KIND } from '../src/db/kind.ts'
 import { leads, pushSubscriptions } from '../src/db/schema.ts'
 import { HONEYPOT_FIELD } from '../src/intake/payload.ts'
-import { VAPID_KEYS_FILENAME, type VapidKeys } from '../src/push/keys.ts'
+import type { VapidKeys } from '../src/push/keys.ts'
 import { createLeadPushHook } from '../src/push/service.ts'
 import { listSubscriptions } from '../src/push/subscriptions.ts'
 import {
@@ -312,11 +312,7 @@ async function startPushCatcher(): Promise<PushCatcher> {
 }
 
 function readVapidKeys(testApp: TestApp): VapidKeys {
-  const parsed: unknown = JSON.parse(readFileSync(join(testApp.dataDir, VAPID_KEYS_FILENAME), 'utf8'))
-  if (typeof parsed !== 'object' || parsed === null) throw new Error('vapid keys file is not an object')
-  const { publicKey, privateKey } = parsed as Record<string, unknown>
-  if (typeof publicKey !== 'string' || typeof privateKey !== 'string') throw new Error('vapid keys file is incomplete')
-  return { publicKey, privateKey }
+  return testApp.tenant.keys.vapid.keys
 }
 
 /** Production push hook, pointed at this app's generated VAPID pair. */

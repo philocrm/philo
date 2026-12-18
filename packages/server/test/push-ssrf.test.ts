@@ -10,7 +10,6 @@ import { desc } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { leads, pushSubscriptions } from '../src/db/schema.ts'
 import { HONEYPOT_FIELD } from '../src/intake/payload.ts'
-import { loadOrCreateVapidKeys } from '../src/push/keys.ts'
 import { sendNewLeadPush, type PushDeps } from '../src/push/service.ts'
 import { listSubscriptions } from '../src/push/subscriptions.ts'
 import {
@@ -121,7 +120,7 @@ function pushDeps(testApp: TestApp): PushDeps {
   return {
     tenant: testApp.tenant,
     appUrl: TEST_APP_URL,
-    vapidKeys: loadOrCreateVapidKeys(testApp.dataDir).keys,
+    vapidKeys: testApp.tenant.keys.vapid.keys,
   }
 }
 

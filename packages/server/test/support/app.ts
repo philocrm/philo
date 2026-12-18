@@ -31,9 +31,8 @@ import type { DeliveryTuning } from '../../src/webhooks/deliver.ts'
 import type { IntakeTuning } from '../../src/intake/routes.ts'
 import type { CreatedLead } from '../../src/notify.ts'
 import { FIRST_PARTY_CLIENT_ID } from '../../src/oauth/first-party.ts'
-import { loadOrCreateSigningKey, type SigningKey } from '../../src/oauth/signing-key.ts'
+import type { SigningKey } from '../../src/oauth/signing-key.ts'
 import { issueTokens, MCP_SCOPE } from '../../src/oauth/tokens.ts'
-import { loadOrCreateVapidKeys } from '../../src/push/keys.ts'
 import type { LiveFeed, LiveTuning } from '../../src/push/live.ts'
 
 export interface TestApp {
@@ -149,19 +148,17 @@ export async function createTestApp(
   dataDirs.push(dataDir)
   const { db, env } = await openTestDatabase(dataDir)
   const tuning = options.authTuning ?? {}
-  const vapidPublicKey = loadOrCreateVapidKeys(dataDir).keys.publicKey
-  const signingKey = loadOrCreateSigningKey(dataDir)
   const publicBaseUrl = options.publicBaseUrl ?? TEST_PUBLIC_BASE_URL
   const blobs = options.blobStore ?? new FsBlobStore(join(dataDir, BLOB_DIRNAME))
-  const tenant = new SingleTenantProvider(db, blobs).resolve()
+  const tenant = (await SingleTenantProvider.open(db, blobs, dataDir)).resolve()
+  const vapidPublicKey = tenant.keys.vapid.keys.publicKey
+  const signingKey = tenant.keys.signing
   const app = createApp({
     tenant,
     publicBaseUrl,
     appUrl: options.appUrl ?? TEST_APP_URL,
     mcpUrl: options.mcpUrl ?? `${publicBaseUrl}/mcp`,
-    signingKey,
     externalIdp: options.externalIdp,
-    vapidPublicKey,
     trustProxy: options.trustProxy ?? false,
     authTuning: { ...tuning, throttle: { ...FAST_THROTTLE, ...tuning.throttle } },
     intakeTuning: options.intakeTuning,

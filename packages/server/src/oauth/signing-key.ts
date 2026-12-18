@@ -1,8 +1,11 @@
 import { createHash, createPrivateKey, generateKeyPairSync, type JsonWebKey, type KeyObject } from 'node:crypto'
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Lives in PHILO_DATA_DIR alongside the database, so a backup carries it. */
+/**
+ * Where releases before ADR-0029 kept the key, in PHILO_DATA_DIR. Read once,
+ * to import it into the database; never written.
+ */
 export const SIGNING_KEY_FILENAME = 'oidc-signing-key.json'
 
 export const ID_TOKEN_ALG = 'ES256'
@@ -46,19 +49,8 @@ function toSigningKey(privateJwk: JsonWebKey): SigningKey {
   return { kid, privateKey, publicJwk: { crv, kty, x, y, kid, alg: ID_TOKEN_ALG, use: 'sig' } }
 }
 
-/**
- * Undefined for a file that is missing, empty, or not a usable key — a process
- * killed mid-write leaves a partial one, and refusing to boot behind it would
- * fix nothing. Same reasoning as the VAPID keys and the session key.
- */
-function readKey(path: string): SigningKey | undefined {
-  let contents: string
-  try {
-    contents = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw error
-  }
+/** The stored form of a key: its private JWK, as JSON. Undefined for anything that is not a usable P-256 key. */
+export function parseSigningKey(contents: string): SigningKey | undefined {
   try {
     const jwk = JSON.parse(contents) as JsonWebKey
     if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string') return undefined
@@ -68,20 +60,25 @@ function readKey(path: string): SigningKey | undefined {
   }
 }
 
-/**
- * Generated at first boot, like every other secret Philo can make for itself.
- * Losing it invalidates outstanding id_tokens only — which a client checks
- * once, at sign-in — so a lost key costs nobody their access.
- */
-export function loadOrCreateSigningKey(dataDir: string): SigningKey {
-  const path = join(dataDir, SIGNING_KEY_FILENAME)
-  const existing = readKey(path)
-  if (existing !== undefined) return existing
-
+/** A new key, and the JSON to store it as. */
+export function generateSigningKey(): { key: SigningKey; stored: string } {
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const jwk = privateKey.export({ format: 'jwk' })
-  writeFileSync(path, `${JSON.stringify(jwk, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-  // `mode` only applies when the write creates the file.
-  chmodSync(path, 0o600)
-  return toSigningKey(jwk)
+  return { key: toSigningKey(jwk), stored: JSON.stringify(jwk) }
+}
+
+/**
+ * The key file an older release left in `dataDir`, as stored JSON, or
+ * undefined when there is none or it is not a usable key — a process killed
+ * mid-write leaves a partial one.
+ */
+export function readLegacySigningKey(dataDir: string): string | undefined {
+  let contents: string
+  try {
+    contents = readFileSync(join(dataDir, SIGNING_KEY_FILENAME), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  return parseSigningKey(contents) === undefined ? undefined : contents.trim()
 }

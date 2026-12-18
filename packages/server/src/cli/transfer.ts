@@ -22,7 +22,7 @@ export async function runExport(file: string, env: NodeJS.ProcessEnv, io: CliIo)
   }
   const config = loadConfig(env)
   const db = await openConfiguredDatabase(config)
-  const tenant = new SingleTenantProvider(db, openConfiguredBlobStore(config)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
   const gzip = createGzip()
   const out = createWriteStream(file, { flags: 'wx', mode: 0o600 })
   gzip.pipe(out)
@@ -54,7 +54,7 @@ export async function runImport(file: string, env: NodeJS.ProcessEnv, io: CliIo)
   }
   const config = loadConfig(env)
   const db = await openConfiguredDatabase(config)
-  const tenant = new SingleTenantProvider(db, openConfiguredBlobStore(config)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
   const input = createReadStream(file).pipe(createGunzip())
   const lines = createInterface({ input, crlfDelay: Infinity })
   try {

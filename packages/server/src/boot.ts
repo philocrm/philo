@@ -13,8 +13,6 @@ import { createSmtpSender, smtpGreetingName } from './email/transport.ts'
 import { HONEYPOT_FIELD } from './intake/payload.ts'
 import { intakeUrls } from './intake/routes.ts'
 import { combineLeadCreatedHooks } from './notify.ts'
-import { loadOrCreateSigningKey } from './oauth/signing-key.ts'
-import { loadOrCreateVapidKeys } from './push/keys.ts'
 import { createLiveLeadHook, LiveFeed } from './push/live.ts'
 import { startReplyNotifications } from './push/replies.ts'
 import { createLeadPushHook, resetSubscriptionsForNewKeys } from './push/service.ts'
@@ -55,11 +53,10 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   const db = await openConfiguredDatabase(config)
   // File bytes in the data dir or an S3 bucket — ADR-0027. One tenant: the operator's.
   const blobs = openConfiguredBlobStore(config)
-  const tenancy = new SingleTenantProvider(db, blobs)
+  // The tenant's keys are in its settings; an older release's key files in the
+  // data dir are imported once — ADR-0029.
+  const tenancy = await SingleTenantProvider.open(db, blobs, config.dataDir)
   for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
-
-  // After the database opens, which is what creates the data dir.
-  const signingKey = loadOrCreateSigningKey(config.dataDir)
 
   // Links in emails and notifications open the PWA, wherever it is served.
   const createSender = createSmtpSender(smtpGreetingName(config.publicBaseUrl))
@@ -67,8 +64,7 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   const access = accessPolicyOf(config.externalIdp)
   const emailDeps: EmailDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access }
 
-  // Also after the database opens, for the data dir.
-  const vapid = loadOrCreateVapidKeys(config.dataDir)
+  const vapid = tenancy.resolve().keys.vapid
   // Queued ahead of any request: the server is not listening yet.
   void resetSubscriptionsForNewKeys(tenancy.resolve(), vapid).catch((error: unknown) => {
     console.error('push: could not drop subscriptions for the old VAPID keys', error)
@@ -95,9 +91,7 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     publicBaseUrl: config.publicBaseUrl,
     appUrl: config.appUrl,
     mcpUrl: config.mcpUrl,
-    signingKey,
     externalIdp: config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp),
-    vapidPublicKey: vapid.keys.publicKey,
     liveFeed,
     changeFeed,
     trustProxy: config.trustProxy,

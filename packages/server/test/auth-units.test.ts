@@ -1,6 +1,3 @@
-import { readFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createExternalIdp } from '../src/auth/external-idp.ts'
 import {
@@ -10,19 +7,6 @@ import {
   verifyPassword,
 } from '../src/auth/password.ts'
 import { ConcurrencyGate, FailureThrottle } from '../src/auth/rate-limit.ts'
-import { SIGNING_KEY_FILENAME, loadOrCreateSigningKey } from '../src/oauth/signing-key.ts'
-
-const dirs: string[] = []
-
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
-})
-
-function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'philo-secret-'))
-  dirs.push(dir)
-  return dir
-}
 
 describe('password hashing', () => {
   it('produces an argon2id hash that verifies', async () => {
@@ -49,39 +33,6 @@ describe('password hashing', () => {
   it('bounds the password length it will hash', () => {
     expect(MIN_PASSWORD_LENGTH).toBeGreaterThanOrEqual(12)
     expect(MAX_PASSWORD_LENGTH).toBeGreaterThan(MIN_PASSWORD_LENGTH)
-  })
-})
-
-describe('id_token signing key', () => {
-  it('generates a key on first call and reuses it after', () => {
-    const dir = tempDir()
-    const first = loadOrCreateSigningKey(dir)
-    expect(first.publicJwk).toMatchObject({ kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig' })
-    expect(loadOrCreateSigningKey(dir).kid).toBe(first.kid)
-  })
-
-  it('writes the key owner-readable only', () => {
-    const dir = tempDir()
-    loadOrCreateSigningKey(dir)
-    const mode = statSync(join(dir, SIGNING_KEY_FILENAME)).mode & 0o777
-    expect(mode).toBe(0o600)
-  })
-
-  it('replaces a key file left half-written by an interrupted write', () => {
-    const dir = tempDir()
-    const path = join(dir, SIGNING_KEY_FILENAME)
-    writeFileSync(path, '{"kty":')
-    const key = loadOrCreateSigningKey(dir)
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ kty: 'EC', crv: 'P-256' })
-    expect(loadOrCreateSigningKey(dir).kid).toBe(key.kid)
-  })
-
-  it('never puts the private half in what it publishes', () => {
-    expect(loadOrCreateSigningKey(tempDir()).publicJwk).not.toHaveProperty('d')
-  })
-
-  it('gives different data dirs different keys', () => {
-    expect(loadOrCreateSigningKey(tempDir()).kid).not.toBe(loadOrCreateSigningKey(tempDir()).kid)
   })
 })
 

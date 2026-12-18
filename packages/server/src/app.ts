@@ -30,7 +30,6 @@ import { llmsTxt } from './llms-txt.ts'
 import type { LeadCreatedHook } from './notify.ts'
 import { ensureFirstPartyClient, FIRST_PARTY_CLIENT_ID } from './oauth/first-party.ts'
 import { createOAuthRoutes, createWellKnownRoutes } from './oauth/routes.ts'
-import type { SigningKey } from './oauth/signing-key.ts'
 import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
 import { LiveFeed, type LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
@@ -173,17 +172,10 @@ export interface AppOptions {
   appUrl: string
   /** Where the MCP app is served — a resource a token may be issued for. */
   mcpUrl: string
-  /** Signs the built-in IdP's id_tokens. */
-  signingKey: SigningKey
   /** Replaces the built-in IdP when set — ADR-0006. */
   externalIdp?: ExternalIdp | undefined
   /** Where roles are decided — ADR-0012. Unset: as `externalIdp` implies. */
   access?: AccessPolicy | undefined
-  /**
-   * The VAPID public key the settings toggle subscribes with. Auto-generated
-   * into the data dir at first boot — ADR-0004, zero operator setup.
-   */
-  vapidPublicKey: string
   /**
    * Where the in-app notification stream hears about new leads. Must be the
    * feed `onLeadCreated` publishes to; unset, the stream never says anything.
@@ -381,7 +373,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/push`,
     createPushRoutes({
       tenant: options.tenant,
-      vapidPublicKey: options.vapidPublicKey,
+      vapidPublicKey: options.tenant.keys.vapid.keys.publicKey,
       liveFeed: options.liveFeed ?? new LiveFeed(),
       streams,
       liveTuning: options.liveTuning,
@@ -426,7 +418,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
         mcpUrl: options.mcpUrl,
         trustProxy: options.trustProxy,
         guards: authGuards,
-        signingKey: options.signingKey,
+        signingKey: options.tenant.keys.signing,
       }),
     )
     app.route('/.well-known', createWellKnownRoutes({ publicBaseUrl: options.publicBaseUrl }))

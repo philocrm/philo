@@ -1,8 +1,11 @@
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import webpush from 'web-push'
 
-/** Lives in PHILO_DATA_DIR alongside the database, so a backup carries it. */
+/**
+ * Where releases before ADR-0029 kept the pair, in PHILO_DATA_DIR. Read once,
+ * to import it into the database; never written.
+ */
 export const VAPID_KEYS_FILENAME = 'vapid-keys.json'
 
 /** URL-safe base64, as `generateVAPIDKeys` returns them and as the browser wants them. */
@@ -26,20 +29,8 @@ function isKey(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
-/**
- * Undefined for a file that is missing, empty, or not a usable pair. A partial
- * file is treated as no file for the same reason the session key is: a process
- * killed mid-write leaves one, and a keypair that cannot be used is not made
- * more usable by refusing to boot behind it.
- */
-function readKeys(path: string): VapidKeys | undefined {
-  let contents: string
-  try {
-    contents = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw error
-  }
+/** The stored form of a pair, as JSON. Undefined for anything that is not a usable pair. */
+export function parseVapidKeys(contents: string): VapidKeys | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(contents) as unknown
@@ -52,24 +43,25 @@ function readKeys(path: string): VapidKeys | undefined {
   return { publicKey, privateKey }
 }
 
-/**
- * The VAPID pair that signs every push. ADR-0004: keys auto-generate at first
- * boot into the data dir, so a self-hoster sets nothing up to get push.
- *
- * Losing the file costs everyone their subscription — the browser has to be
- * asked again — but never a lead, because email is the guaranteed channel.
- */
-export function loadOrCreateVapidKeys(dataDir: string): VapidKeysResult {
-  const path = join(dataDir, VAPID_KEYS_FILENAME)
-  const existing = readKeys(path)
-  if (existing !== undefined) return { keys: existing, generated: false }
+/** A new pair. ADR-0004: generated, so a self-hoster sets nothing up to get push. */
+export function generateVapidKeys(): VapidKeys {
+  const { publicKey, privateKey } = webpush.generateVAPIDKeys()
+  return { publicKey, privateKey }
+}
 
-  const keys = webpush.generateVAPIDKeys()
-  writeFileSync(path, `${JSON.stringify(keys, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-  // `mode` above only applies when the write creates the file; a truncated file
-  // left over from a crash gets its permissions fixed here.
-  chmodSync(path, 0o600)
-  return { keys, generated: true }
+/**
+ * The key file an older release left in `dataDir`, or undefined when there is
+ * none or it is not a usable pair — a process killed mid-write leaves one.
+ */
+export function readLegacyVapidKeys(dataDir: string): VapidKeys | undefined {
+  let contents: string
+  try {
+    contents = readFileSync(join(dataDir, VAPID_KEYS_FILENAME), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  return parseVapidKeys(contents)
 }
 
 /**

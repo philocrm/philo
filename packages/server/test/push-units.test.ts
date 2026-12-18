@@ -1,9 +1,7 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LeadRecord } from '../src/leads/service.ts'
-import { loadOrCreateVapidKeys, vapidSubject, VAPID_KEYS_FILENAME } from '../src/push/keys.ts'
+import { vapidSubject } from '../src/push/keys.ts'
 import { buildLeadNotification } from '../src/push/service.ts'
 import { validateSubscription } from '../src/push/subscriptions.ts'
 
@@ -12,73 +10,6 @@ const tempDirs: string[] = []
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.restoreAllMocks()
-})
-
-function dataDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'philo-vapid-'))
-  tempDirs.push(dir)
-  return dir
-}
-
-describe('loadOrCreateVapidKeys', () => {
-  it('generates a pair on first boot and reports having done so', () => {
-    const result = loadOrCreateVapidKeys(dataDir())
-    expect(result.generated).toBe(true)
-    expect(result.keys.publicKey).toMatch(/^[A-Za-z0-9_-]+$/)
-    expect(result.keys.privateKey).toMatch(/^[A-Za-z0-9_-]+$/)
-  })
-
-  it('returns the same pair on every later boot', () => {
-    const dir = dataDir()
-    const first = loadOrCreateVapidKeys(dir)
-    const second = loadOrCreateVapidKeys(dir)
-    expect(second.generated).toBe(false)
-    expect(second.keys).toEqual(first.keys)
-  })
-
-  it('writes the file readable only by its owner', () => {
-    const dir = dataDir()
-    loadOrCreateVapidKeys(dir)
-    const mode = statSync(join(dir, VAPID_KEYS_FILENAME)).mode & 0o777
-    expect(mode).toBe(0o600)
-  })
-
-  // A process killed mid-write leaves a file that parses to nothing usable.
-  // Regenerating costs a re-subscribe; refusing to boot costs the whole instance.
-  it.each([
-    ['empty', ''],
-    ['malformed', '{not json'],
-    ['missing the private key', '{"publicKey":"abc"}'],
-    ['holding a non-string key', '{"publicKey":"abc","privateKey":123}'],
-  ])('replaces a %s key file', (_label, contents) => {
-    const dir = dataDir()
-    writeFileSync(join(dir, VAPID_KEYS_FILENAME), contents)
-
-    const result = loadOrCreateVapidKeys(dir)
-
-    expect(result.generated).toBe(true)
-    expect(result.keys.privateKey).toMatch(/^[A-Za-z0-9_-]+$/)
-    // And the replacement is what a later boot reads back.
-    expect(loadOrCreateVapidKeys(dir)).toEqual({ keys: result.keys, generated: false })
-  })
-
-  it('repairs the permissions on a file left behind with loose ones', () => {
-    const dir = dataDir()
-    const path = join(dir, VAPID_KEYS_FILENAME)
-    writeFileSync(path, '', { mode: 0o644 })
-    chmodSync(path, 0o644)
-
-    loadOrCreateVapidKeys(dir)
-
-    expect(statSync(path).mode & 0o777).toBe(0o600)
-  })
-
-  it('stores the pair as readable JSON, so an operator can back it up', () => {
-    const dir = dataDir()
-    const { keys } = loadOrCreateVapidKeys(dir)
-    const parsed = JSON.parse(readFileSync(join(dir, VAPID_KEYS_FILENAME), 'utf8')) as unknown
-    expect(parsed).toEqual(keys)
-  })
 })
 
 describe('vapidSubject', () => {

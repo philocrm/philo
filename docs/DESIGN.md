@@ -71,11 +71,11 @@ A headless server, an SDK that tracks it, and two clients of the SDK —
   also be deployed apart — `PHILO_APP_URL` and `PHILO_MCP_URL` say where.
 
 - All state lives under `PHILO_DATA_DIR` (default `/data` in the container):
-  the SQLite database, attachment bytes under `files/` (ADR-0027), and
-  auto-generated secrets (VAPID keys, the IdP's id_token signing key).
-  **Backup = copy that directory**, database before `files/`. With
-  `PHILO_DB=postgres` the database is in Postgres instead, and the rest stays
-  there (ADR-0027).
+  the SQLite database, which also holds the auto-generated secrets (VAPID keys,
+  the IdP's id_token signing key; ADR-0029), and attachment bytes under
+  `files/` (ADR-0027). **Backup = copy that directory**, database before
+  `files/`. With `PHILO_DB=postgres` the database is in Postgres instead, and
+  with `PHILO_STORAGE=s3` the files are in a bucket (ADR-0027).
 - Install story: `docker run -d -p 3000:3000 -v philo-data:/data
   -e PHILO_PUBLIC_BASE_URL=https://philo.example.com ghcr.io/philo-crm/philo`
 - Configuration philosophy: env vars for what the process needs before it can

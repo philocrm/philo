@@ -129,7 +129,7 @@ describe('the filesystem blob store', () => {
 describe('the single-tenant provider', () => {
   it('answers the same tenant for every request, and lists only it', async () => {
     const testApp = await createTestApp()
-    const provider = new SingleTenantProvider(testApp.db, testApp.blobs)
+    const provider = new SingleTenantProvider(testApp.db, testApp.blobs, testApp.tenant.keys)
     const context = provider.resolve()
     expect(context).toMatchObject({ tenantId: SINGLE_TENANT_ID, db: testApp.db, blobs: testApp.blobs })
     expect([...provider.tenants()]).toEqual([context])

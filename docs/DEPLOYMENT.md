@@ -685,18 +685,20 @@ With `PHILO_DB=postgres`, `philo.db` and its `-wal`/`-shm` files are not here: t
 | File | What it is |
 |---|---|
 | `philo.db` (plus `-wal`, `-shm`) | Everything: leads, timeline, stages, users, API keys, OAuth grants, settings, email templates. |
-| `oidc-signing-key.json` | The built-in IdP's id_token signing key, generated at first boot. Losing it costs nothing that lasts: access is granted by tokens in the database, and a new key is generated. |
+| `oidc-signing-key.json` | Only on instances first booted before ADR-0029: the built-in IdP's id_token signing key as it was then. Philo copies it into the database at the next start and never reads the file again; keep it while you might go back to an older release, then delete it. |
 | `session-key` | Only on instances first booted before ADR-0006, when the app used a session cookie. Unused now; safe to delete. |
-| `vapid-keys.json` | Web push keypair, generated at first boot. Losing it costs every device its push subscription — each has to re-subscribe. |
+| `vapid-keys.json` | Likewise for the web push keypair: copied into the database once, then unused. |
 
-**Treat the directory as a secret.** Beyond those keys, the database holds
-your SMTP password in a form that can be read back: SMTP AUTH replays the
-credential on every connection, so there is no hashed form that could work.
+**Treat the directory, and the database wherever it is, as a secret.** The
+database holds the built-in IdP's signing key and the web push keys
+(ADR-0029), and your SMTP password in a form that can be read back: SMTP AUTH
+replays the credential on every connection, so there is no hashed form that
+could work.
 
 ## Backup
 
-Backup is copying the data directory: the database, the two key files, and
-`files/`, where attachment bytes live (ADR-0027). The only wrinkle is that
+Backup is copying the data directory: the database, which also holds the keys
+(ADR-0029), and `files/`, where attachment bytes live (ADR-0027). The only wrinkle is that
 SQLite runs in WAL mode, so a plain `cp` of a live database can capture a torn
 state.
 
@@ -717,13 +719,10 @@ connection, so the running instance is undisturbed:
 docker run --rm -v philo-data:/data -v "$PWD":/backup alpine sh -c \
   'apk add --no-cache sqlite >/dev/null && \
    sqlite3 /data/philo.db ".backup /backup/philo-$(date +%F).db" && \
-   cp /data/oidc-signing-key.json /data/vapid-keys.json /backup/ && \
    cp -a /data/files /backup/'
 ```
 
-Take the two key files alongside the database, as above, or you will restore a
-working CRM that signs everyone out and has lost every push subscription. Copy
-`files/` **after** the database, as above: a file added in between is then only
+Copy `files/` **after** the database, as above: a file added in between is then only
 an extra file the hourly cleanup removes, while the other order can miss a
 file the database still names.
 
@@ -751,7 +750,7 @@ BACKUP=philo-2026-01-31.tar.gz
 docker run --rm -v "$PWD":/backup alpine tar tzf "/backup/$BACKUP" | head
 ```
 
-That should list the database and the two key files — entries carry a `./`
+That should list the database and `files/` — entries carry a `./`
 prefix, since the archive was made with `-C /data .`. Then stop the container,
 replace the volume's contents, and start it again:
 
@@ -783,7 +782,6 @@ docker run --rm -v philo-data:/data -v "$PWD":/backup alpine sh -c "
   test -f '/backup/$BACKUP' &&
   rm -f /data/philo.db /data/philo.db-wal /data/philo.db-shm &&
   cp '/backup/$BACKUP' /data/philo.db &&
-  cp /backup/oidc-signing-key.json /backup/vapid-keys.json /data/ &&
   chown -R 1000:1000 /data"
 docker start philo
 ```
@@ -825,14 +823,9 @@ password.
      ghcr.io/philo-crm/philo:latest philo import /old/philo.export.gz
    ```
 
-4. Copy `oidc-signing-key.json` and `vapid-keys.json` from the old data dir to
-   the new one, so sign-ins and push subscriptions carry over, then start
-   Philo with the new settings and delete `philo.export.gz`.
-
-   ```bash
-   docker run --rm -v philo-data-new:/data -v philo-data:/old:ro ghcr.io/philo-crm/philo:latest \
-     cp /old/oidc-signing-key.json /old/vapid-keys.json /data/
-   ```
+4. Start Philo with the new settings, and delete `philo.export.gz`. The
+   export carried the sign-in and push keys (ADR-0029), so everyone stays
+   signed in and push subscriptions keep working.
 
 Export and import with the same version of Philo; an import refuses an export
 whose tables differ. A failed import leaves the database as it was, so fix the
