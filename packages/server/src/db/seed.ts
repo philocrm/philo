@@ -1,5 +1,6 @@
 import { eq, isNull } from 'drizzle-orm'
 import type { Db } from './index.ts'
+import type { Executor } from './transaction.ts'
 import { emailTemplates, intakeForms, pipelines, settings, stages } from './schema.ts'
 
 export const DEFAULT_PIPELINE_NAME = 'Default'
@@ -40,29 +41,31 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   },
 ] as const
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
-
 /**
  * What every funnel starts with: the default stages and the two templates.
  * Shared by the first-boot seed and by creating a funnel later (ADR-0009), so
  * a second funnel is born exactly as usable as the first.
  */
-/** Synchronous, for first boot's transaction; the async transaction helper's executor is the database itself. */
-export function insertFunnelDefaults(tx: Tx | Db, pipelineId: number): void {
-  tx.insert(stages)
-    .values(
-      DEFAULT_STAGES.map((stage, position) => ({
-        pipelineId,
-        name: stage.name,
-        position,
-        isTerminal: stage.isTerminal,
-      })),
-    )
-    .run()
+export function funnelDefaultRows(pipelineId: number): {
+  stages: (typeof stages.$inferInsert)[]
+  templates: (typeof emailTemplates.$inferInsert)[]
+} {
+  return {
+    stages: DEFAULT_STAGES.map((stage, position) => ({
+      pipelineId,
+      name: stage.name,
+      position,
+      isTerminal: stage.isTerminal,
+    })),
+    templates: DEFAULT_EMAIL_TEMPLATES.map((template) => ({ ...template, pipelineId })),
+  }
+}
 
-  tx.insert(emailTemplates)
-    .values(DEFAULT_EMAIL_TEMPLATES.map((template) => ({ ...template, pipelineId })))
-    .run()
+/** The defaults, inside a caller's transaction — ADR-0028. */
+export async function insertFunnelDefaults(tx: Executor, pipelineId: number): Promise<void> {
+  const rows = funnelDefaultRows(pipelineId)
+  await tx.insert(stages).values(rows.stages)
+  await tx.insert(emailTemplates).values(rows.templates)
 }
 
 /** Settings key recording that first-boot seeding has happened. */
@@ -77,6 +80,10 @@ export const SEEDED_AT_KEY = 'seeded_at'
  *
  * Seeded data added after this point belongs in a migration, which has its own
  * once-per-database guarantee.
+ *
+ * Synchronous, like the migrations it follows: this is the SQLite backend
+ * bringing its own file to a usable state while it opens, before any request
+ * can run (ADR-0028). A Postgres backend seeds in its own opener.
  */
 export function seed(db: Db): void {
   db.transaction((tx) => {
@@ -95,7 +102,9 @@ export function seed(db: Db): void {
       .all()
     if (pipeline === undefined) throw new Error('Failed to seed the default pipeline')
 
-    insertFunnelDefaults(tx, pipeline.id)
+    const defaults = funnelDefaultRows(pipeline.id)
+    tx.insert(stages).values(defaults.stages).run()
+    tx.insert(emailTemplates).values(defaults.templates).run()
     // Migration 0002 inserted the form before there was a funnel to put it in.
     tx.update(intakeForms).set({ pipelineId: pipeline.id }).where(isNull(intakeForms.pipelineId)).run()
 

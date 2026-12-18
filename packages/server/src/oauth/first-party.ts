@@ -1,6 +1,5 @@
-import { eq } from 'drizzle-orm'
-import type { Db } from '../db/index.ts'
 import { oauthClients } from '../db/schema.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 /**
  * The PWA's client id at the built-in IdP. Fixed rather than registered: the
@@ -23,7 +22,7 @@ export function firstPartyRedirectUri(appUrl: string): string {
  *
  * Public (`none`): the PWA cannot keep a secret, and PKCE is what protects it.
  */
-export function ensureFirstPartyClient(db: Db, appUrl: string): void {
+export async function ensureFirstPartyClient(ctx: Pick<PhiloTenantContext, 'db'>, appUrl: string): Promise<void> {
   const values = {
     clientSecretHash: null,
     clientName: 'Philo',
@@ -31,14 +30,9 @@ export function ensureFirstPartyClient(db: Db, appUrl: string): void {
     redirectUris: JSON.stringify([firstPartyRedirectUri(appUrl)]),
     tokenEndpointAuthMethod: 'none',
   }
-  const [existing] = db
-    .select({ clientId: oauthClients.clientId })
-    .from(oauthClients)
-    .where(eq(oauthClients.clientId, FIRST_PARTY_CLIENT_ID))
-    .all()
-  if (existing === undefined) {
-    db.insert(oauthClients).values({ clientId: FIRST_PARTY_CLIENT_ID, ...values }).run()
-  } else {
-    db.update(oauthClients).set(values).where(eq(oauthClients.clientId, FIRST_PARTY_CLIENT_ID)).run()
-  }
+  // One statement, so two app instances starting on one database cannot both insert.
+  await ctx.db
+    .insert(oauthClients)
+    .values({ clientId: FIRST_PARTY_CLIENT_ID, ...values })
+    .onConflictDoUpdate({ target: oauthClients.clientId, set: values })
 }

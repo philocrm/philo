@@ -116,6 +116,14 @@ readers (settings such as the time zone, account links, OAuth grant helpers)
 are therefore among the last to go, whichever domain they live in. (Added
 2026-12-16 with the first domain, users and account.)
 
+What stays synchronous is the SQLite backend opening its own file:
+`openDatabase` sets its pragmas, runs the migrations and the first-boot seed
+before any request can run, so those are part of the backend, not services.
+A Postgres backend does the same in its own (async) opener. Everything a
+request or job reaches goes through the tenant context, including the
+first-party OAuth client's row, which `createApp` writes async and the IdP's
+routes wait for. (Added 2026-12-18 with step 3.)
+
 ## Consequences
 
 - Each service file changes once, in a PR about one area.

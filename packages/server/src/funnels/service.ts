@@ -221,8 +221,7 @@ export async function createFunnel(
     if (count >= MAX_FUNNELS) return undefined
     const [pipeline] = await tx.insert(pipelines).values({ name }).returning({ id: pipelines.id })
     if (pipeline === undefined) throw new Error('funnel insert returned no row')
-    // Still synchronous: the seed shares it with first boot.
-    insertFunnelDefaults(tx, pipeline.id)
+    await insertFunnelDefaults(tx, pipeline.id)
     await tx.insert(intakeForms).values({ name, formKey: newFormKey(), allowedOrigins: '["*"]', pipelineId: pipeline.id })
     return pipeline.id
   })

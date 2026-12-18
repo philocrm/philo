@@ -163,8 +163,7 @@ const isUserRoute = routeMatcher(USER_API_ROUTES)
 export interface AppOptions {
   /**
    * The tenant every request belongs to — ADR-0027: its database and blob
-   * store. Converted services take it whole (ADR-0028); the rest still take
-   * its `db`.
+   * store. Services take it whole, and it is the only way in (ADR-0028).
    */
   tenant: PhiloTenantContext
   trustProxy: boolean
@@ -400,7 +399,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // The built-in IdP, switched off entirely when an external one issues the
   // tokens: two sources of identity would be one too many.
   if (authGuards !== undefined) {
-    ensureFirstPartyClient(options.tenant.db, options.appUrl)
+    // Written as the app starts; the IdP's own routes wait for it, since every
+    // grant they issue references the client's row. A failure is logged here
+    // and answers 500 on those routes rather than taking the app down.
+    const firstParty = ensureFirstPartyClient(options.tenant, options.appUrl)
+    firstParty.catch((error: unknown) => console.error('could not write the first-party OAuth client', error))
+    app.use('/oauth/*', async (_c, next) => {
+      await firstParty
+      await next()
+    })
     app.route(
       LINK_PATH,
       createAccountLinkRoutes({
