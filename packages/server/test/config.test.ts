@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ConfigError, configWarnings, loadConfig } from '../src/config.ts'
+import { configWarnings, loadConfig } from '../src/config.ts'
 import { DEFAULT_ATTACHMENT_QUOTA } from '../src/leads/attachments.ts'
 
 describe('loadConfig', () => {
@@ -402,11 +402,11 @@ describe('file storage', () => {
   })
 
   it('refuses incomplete or contradictory settings', () => {
-    expect(() => loadConfig({ PHILO_STORAGE: 'gcs' })).toThrow(ConfigError)
-    expect(() => loadConfig({ PHILO_S3_BUCKET: 'philo-files' })).toThrow(ConfigError)
-    expect(() => loadConfig({ ...s3, PHILO_S3_BUCKET: '' })).toThrow(ConfigError)
+    expect(() => loadConfig({ PHILO_STORAGE: 'gcs' })).toThrow(/PHILO_STORAGE/)
+    expect(() => loadConfig({ PHILO_S3_BUCKET: 'philo-files' })).toThrow(/PHILO_S3_BUCKET/)
+    expect(() => loadConfig({ ...s3, PHILO_S3_BUCKET: '' })).toThrow(/PHILO_S3_BUCKET/)
     expect(() => loadConfig({ ...s3, PHILO_S3_SECRET_ACCESS_KEY: undefined })).toThrow(/PHILO_S3_SECRET_ACCESS_KEY/)
-    expect(() => loadConfig({ ...s3, PHILO_S3_PATH_STYLE: 'maybe' })).toThrow(ConfigError)
-    expect(() => loadConfig({ ...s3, PHILO_S3_ENDPOINT: 'not a url' })).toThrow(ConfigError)
+    expect(() => loadConfig({ ...s3, PHILO_S3_PATH_STYLE: 'maybe' })).toThrow(/PHILO_S3_PATH_STYLE/)
+    expect(() => loadConfig({ ...s3, PHILO_S3_ENDPOINT: 'not a url' })).toThrow(/PHILO_S3_ENDPOINT/)
   })
 })

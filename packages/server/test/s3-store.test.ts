@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
-import type { BlobStore } from '@philo/contracts'
+import type { BlobStore, StoredBlob } from '@philo/contracts'
 import { AwsClient } from 'aws4fetch'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { BLOB_DIRNAME, FsBlobStore, newBlobKey } from '../src/blobs/fs-store.ts'
@@ -110,8 +110,10 @@ describe.each(stores)('%s', (_name, makeStore) => {
     await store.put(key, Buffer.from('hello'))
     expect(await read(store, key)).toBe('hello')
     expect(await keys(store)).toEqual([key])
-    const [listed] = await Array.fromAsync(store.list())
-    expect(Math.abs(listed!.storedAt.getTime() - Date.now())).toBeLessThan(60_000)
+    const listed: StoredBlob[] = []
+    for await (const blob of store.list()) listed.push(blob)
+    expect(listed).toHaveLength(1)
+    expect(Math.abs(listed[0]!.storedAt.getTime() - Date.now())).toBeLessThan(60_000)
     await store.delete(key)
     expect(await read(store, key)).toBeUndefined()
     expect(await keys(store)).toEqual([])
@@ -185,7 +187,7 @@ describe('the S3 store', () => {
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message).toBe('s3 PUT answered 403 AccessDenied')
     expect((error as Error).message).not.toContain('wrong-secret')
-    await expect(Array.fromAsync(store.list())).rejects.toThrow('s3 LIST answered 403 AccessDenied')
+    await expect(keys(store)).rejects.toThrow('s3 LIST answered 403 AccessDenied')
   })
 
   it('addresses the bucket in the host name unless path style is on', async () => {
