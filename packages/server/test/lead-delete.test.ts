@@ -314,9 +314,9 @@ describe('after a lead is deleted', () => {
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     await remove(testApp, authorization, id)
 
-    expect(() =>
+    await expect(
       createLiveLeadHook({ tenant: testApp.tenant, appUrl: TEST_APP_URL, feed })({ id, formId: null, isSpam: false }),
-    ).not.toThrow()
+    ).resolves.toBeUndefined()
     expect(published).toEqual([])
   })
 
