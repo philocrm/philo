@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { leads, leadEvents, stages } from '../src/db/schema.ts'
 import { ChangeFeed } from '../src/events/feed.ts'
+import { onlyTenant } from '../src/tenancy/jobs.ts'
 import { MAX_RULE_HOURS, MAX_RULES, startRuleRunner, sweepRules } from '../src/rules/service.ts'
 import { stageRules } from '../src/db/schema.ts'
 import {
@@ -435,7 +436,7 @@ describe('the sweep re-checks each move', () => {
     const r = await rule(testApp, auth)
     await enable(testApp, auth, r, { expectedCount: 1 })
     const { calls, tenant } = recorder(testApp)
-    const stop = startRuleRunner(tenant, 60_000)
+    const stop = startRuleRunner(onlyTenant(tenant), 60_000)
     await new Promise((resolve) => setTimeout(resolve, 20))
     stop()
     expect(await stageOf(testApp, lead)).toBe(r.toStageId)

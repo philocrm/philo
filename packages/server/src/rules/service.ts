@@ -2,6 +2,7 @@ import { and, asc, eq, isNull, lte, or, type SQL } from 'drizzle-orm'
 import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { leads, pipelines, stageRules, stages } from '../db/schema.ts'
 import { checklistOf } from '../checklist/service.ts'
 import { fieldsOf } from '../fields/service.ts'
@@ -496,27 +497,6 @@ export async function sweepRules(
  * sweep; the event records when it actually ran. A failing sweep is logged and
  * the next one tries again.
  */
-export function startRuleRunner(
-  ctx: PhiloTenantContext,
-  intervalMs = RULE_SWEEP_MS,
-): () => void {
-  let running = false
-  const run = () => {
-    // A slow sweep must not let the next one start on top of it.
-    if (running) return
-    running = true
-    sweepRules(ctx)
-      .catch((error: unknown) => console.error('stage rules: sweep failed', error))
-      .finally(() => {
-        running = false
-      })
-  }
-  const first = setTimeout(run, 0)
-  first.unref()
-  const timer = setInterval(run, intervalMs)
-  timer.unref()
-  return () => {
-    clearTimeout(first)
-    clearInterval(timer)
-  }
+export function startRuleRunner(tenants: Tenants, intervalMs = RULE_SWEEP_MS): () => void {
+  return startTenantJob(tenants, 'stage rules: sweep', (ctx) => sweepRules(ctx), intervalMs)
 }

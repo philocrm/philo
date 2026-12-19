@@ -5,6 +5,7 @@ import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm'
 import { transaction, type Executor } from '../db/transaction.ts'
 import { blobDeletions, heldAttachments, leadAttachmentBlobs, leadAttachments } from '../db/schema.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { forEachTenant, type Tenants } from '../tenancy/jobs.ts'
 import { newBlobKey } from './fs-store.ts'
 
 /**
@@ -170,9 +171,8 @@ export async function moveLegacyBlobs(ctx: PhiloTenantContext): Promise<number> 
  * boot, then queued deletions every minute and the orphan sweep every hour.
  * Each step logs its own failure and is retried on its next turn.
  */
-export function startBlobUpkeep(ctx: PhiloTenantContext): void {
-  const { db } = ctx
-  void (async () => {
+export function startBlobUpkeep(tenants: Tenants): void {
+  void forEachTenant(tenants, 'blob store: move out of the database', async (ctx) => {
     try {
       const moved = await moveLegacyBlobs(ctx)
       if (moved > 0) console.log(`blob store: moved ${moved} stored file${moved === 1 ? '' : 's'} out of the database`)
@@ -180,10 +180,13 @@ export function startBlobUpkeep(ctx: PhiloTenantContext): void {
       console.error('blob store: could not move stored files out of the database; retrying at next boot', error)
     }
     kickBlobDeletions(ctx)
-  })()
-  setInterval(() => kickBlobDeletions(ctx), DRAIN_EVERY_MS).unref()
+  })
   setInterval(() => {
-    if (!isOpen(db)) return
-    sweepOrphanBlobs(ctx).catch((error: unknown) => console.error('blob store: orphan sweep failed', error))
+    for (const ctx of tenants.tenants()) kickBlobDeletions(ctx)
+  }, DRAIN_EVERY_MS).unref()
+  setInterval(() => {
+    void forEachTenant(tenants, 'blob store: orphan sweep', async (ctx) => {
+      if (isOpen(ctx.db)) await sweepOrphanBlobs(ctx)
+    })
   }, SWEEP_EVERY_MS).unref()
 }

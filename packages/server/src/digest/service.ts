@@ -3,6 +3,7 @@ import { asNumber } from '../db/dialect.ts'
 import { hasAccess, ACCOUNT_COLUMNS, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { leads, pipelines, stages, users } from '../db/schema.ts'
 import { isEmailConfigured, readEmailSettings } from '../email/settings.ts'
 import { smtpSender, type EmailSenderFactory } from '../email/transport.ts'
@@ -257,25 +258,14 @@ export async function runDigestIfOwed(deps: DigestDeps, now = new Date()): Promi
   return sendDigest(deps, now)
 }
 
-/** The in-process sweep: every minute and at boot, `unref`'d, like the rule runner. */
-export function startDigestRunner(deps: DigestDeps, intervalMs = DIGEST_SWEEP_MS): () => void {
-  let running = false
-  const run = () => {
-    // A slow SMTP server must not let two sweeps overlap.
-    if (running) return
-    running = true
-    runDigestIfOwed(deps)
-      .catch((error: unknown) => console.error('follow-up digest: sweep failed', error))
-      .finally(() => {
-        running = false
-      })
-  }
-  const first = setTimeout(run, 0)
-  first.unref()
-  const timer = setInterval(run, intervalMs)
-  timer.unref()
-  return () => {
-    clearTimeout(first)
-    clearInterval(timer)
-  }
+/**
+ * The in-process sweep: every minute and at boot, `unref`'d, like the rule
+ * runner, for each tenant in turn — ADR-0029. `depsFor` builds a tenant's deps.
+ */
+export function startDigestRunner(
+  tenants: Tenants,
+  depsFor: (ctx: PhiloTenantContext) => DigestDeps,
+  intervalMs = DIGEST_SWEEP_MS,
+): () => void {
+  return startTenantJob(tenants, 'follow-up digest: sweep', (ctx) => runDigestIfOwed(depsFor(ctx)), intervalMs)
 }
