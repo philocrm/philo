@@ -45,10 +45,15 @@ export class StreamSlots {
   readonly #perUser = new Map<number, number>()
   #total = 0
 
-  constructor(
-    readonly maxPerUser = MAX_STREAMS_PER_USER,
-    readonly maxTotal = MAX_STREAMS_PER_PROCESS,
-  ) {}
+  readonly maxPerUser: number
+  readonly maxTotal: number
+
+  // Plain fields, not parameter properties: the CLI runs this file through
+  // Node's type stripping, which refuses them.
+  constructor(maxPerUser = MAX_STREAMS_PER_USER, maxTotal = MAX_STREAMS_PER_PROCESS) {
+    this.maxPerUser = maxPerUser
+    this.maxTotal = maxTotal
+  }
 
   /**
    * Takes a slot for `userId`, or returns undefined when either ceiling is

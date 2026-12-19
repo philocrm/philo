@@ -60,7 +60,6 @@ async function appWithPush(send: SendPush): Promise<TestApp> {
     get tenant() {
       return testApp.tenant
     },
-   
     vapidKeys: { publicKey: 'test-public-key', privateKey: 'test-private-key' },
     send,
   })

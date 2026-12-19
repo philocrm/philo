@@ -27,7 +27,7 @@ async function liveApp(tuning?: LiveTuning): Promise<{ testApp: TestApp; feed: L
   // The hook needs the app's own db, which only exists once the app is built.
   // Returns the hook's promise, so a failure reaches notifyLeadCreated's catch.
   const onLeadCreated = async (lead: CreatedLead) => {
-    if (testApp !== undefined) await createLiveLeadHook({ tenant: testApp.tenant, feed })(lead)
+    if (testApp !== undefined) await createLiveLeadHook({ tenant: testApp.tenant })(lead)
   }
   testApp = await createTestApp({ onLeadCreated, liveFeed: feed, liveTuning: tuning })
   const authorization = await setupAdmin(testApp)
@@ -105,7 +105,7 @@ describe('GET /api/v1/push/live', () => {
 
     await submit(testApp, { name: 'Bot', email: 'bot@example.com', [HONEYPOT_FIELD]: 'gotcha' })
     // Fired by hand as well: the guard has to hold even if a caller gets it wrong.
-    await createLiveLeadHook({ tenant: testApp.tenant, feed })({
+    await createLiveLeadHook({ tenant: testApp.tenant })({
       id: await latestLeadId(testApp),
       formId: null,
       isSpam: false,

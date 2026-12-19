@@ -2,7 +2,6 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam, resolveFunnelId } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { rulesNamingStage } from '../rules/service.ts'
@@ -21,8 +20,6 @@ import {
 export interface StageRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Told when a funnel's stages change, so an open board redraws — ADR-0010. */
-  changes: ChangeFeed
 }
 
 /**
@@ -59,7 +56,7 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
 
   function changed(c: Context<AuthEnv>, funnelId: number | undefined): void {
-    if (funnelId !== undefined) deps.changes.publish('funnel.changed', funnelId, actorOf(c))
+    if (funnelId !== undefined) deps.tenant.feed.publish('funnel.changed', funnelId, actorOf(c))
   }
 
   function respondStage(c: Context<AuthEnv>, result: Result<StageRecord, StageError>, funnelId: number | undefined) {

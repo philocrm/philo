@@ -2,7 +2,6 @@ import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import type { Result } from '../result.ts'
@@ -43,13 +42,13 @@ function parseId(raw: string | undefined): number | undefined {
  * USER_API_ROUTES and they need an admin (ADR-0012). Every write tells the
  * feed the funnel changed.
  */
-export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext; changes: ChangeFeed }): void {
+export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext }): void {
   function respond<T>(c: Context<AuthEnv>, funnelId: number, result: Result<T, FieldError>, wrap: (value: T) => object, status: ContentfulStatusCode = 200) {
     if (!result.ok) {
       const body = result.rules === undefined ? { error: result.error } : { error: result.error, rules: result.rules }
       return c.json(body, FIELD_STATUS[result.error])
     }
-    deps.changes.publish('funnel.changed', funnelId, actorOf(c))
+    deps.tenant.feed.publish('funnel.changed', funnelId, actorOf(c))
     return c.json(wrap(result.value), status)
   }
 
@@ -102,7 +101,7 @@ export function registerFieldRoutes(routes: Hono<AuthEnv>, deps: { tenant: Philo
     const result = await fillFieldFromIntake(deps.tenant, funnelId, fieldId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, FIELD_STATUS[result.error])
     for (const leadId of result.value.changedLeadIds) {
-      await deps.changes.publishLead(deps.tenant.db, 'lead.updated', leadId, actorOf(c))
+      await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', leadId, actorOf(c))
     }
     return c.json({ filled: result.value.filled, issues: result.value.issues })
   })

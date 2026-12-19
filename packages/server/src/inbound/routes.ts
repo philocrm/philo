@@ -3,7 +3,6 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { readJsonBody } from '../json-body.ts'
 import {
   approveDraft,
@@ -26,7 +25,6 @@ import { assignUnmatched, discardUnmatched, getHeldAttachment, listUnmatched, ty
 export interface MessageQueueRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  changes: ChangeFeed
   messages: MessageDeps
   attachmentQuota: AttachmentQuota
 }
@@ -71,7 +69,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await assignUnmatched(deps.tenant, id, body['leadId'], actorOf(c), deps.attachmentQuota)
     if (!result.ok) return c.json({ error: result.error }, STATUS[result.error])
-    if (result.value.leadId !== null) await deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
+    if (result.value.leadId !== null) await deps.tenant.feed.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
   })
 
@@ -104,7 +102,7 @@ export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<Aut
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await updateDraft(deps.tenant, id, { subject: body['subject'], body: body['body'] })
     if (!result.ok) return c.json({ error: result.error }, DRAFT_STATUS[result.error] ?? 400)
-    if (result.value.leadId !== null) await deps.changes.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
+    if (result.value.leadId !== null) await deps.tenant.feed.publishMessages(deps.tenant.db, result.value.leadId, [result.value.id], actorOf(c))
     return c.json({ message: result.value })
   })
 

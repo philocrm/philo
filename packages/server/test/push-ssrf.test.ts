@@ -118,7 +118,6 @@ function authed(authorization: string, body: unknown): RequestInit {
 function pushDeps(testApp: TestApp): PushDeps {
   return {
     tenant: testApp.tenant,
-   
     vapidKeys: testApp.tenant.keys.vapid.keys,
   }
 }

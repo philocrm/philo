@@ -12,7 +12,7 @@ import { isOpen } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads } from '../db/schema.ts'
-import type { ChangeEvent, ChangeFeed } from '../events/feed.ts'
+import type { ChangeEvent } from '../events/feed.ts'
 import type { LeadRecord } from '../leads/service.ts'
 import { isConsent, normalizeEmail, normalizePhone, sha256Hex } from './hashing.ts'
 import type { Conversion, Fetch, SendContext, SendOutcome } from './provider.ts'
@@ -122,7 +122,6 @@ async function currentContact(db: Executor, id: number): Promise<{ email: string
 /** Reports stage entries to every enabled connection of the lead's funnel. Returns the stop. */
 export function startConversionDelivery(
   ctx: PhiloTenantContext,
-  feed: ChangeFeed,
   tuning: ConversionTuning = {},
 ): () => void {
   const { db } = ctx
@@ -256,7 +255,7 @@ export function startConversionDelivery(
     }
   }
 
-  const unsubscribe = feed.listen((event) => {
+  const unsubscribe = ctx.feed.listen((event) => {
     onChange(event).catch((caught: unknown) => console.error('could not queue a conversion', caught))
   })
   return () => {

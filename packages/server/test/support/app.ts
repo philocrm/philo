@@ -152,6 +152,8 @@ export async function createTestApp(
   const blobs = options.blobStore ?? new FsBlobStore(join(dataDir, BLOB_DIRNAME))
   const tenant = (await SingleTenantProvider.open(db, blobs, {
       dataDir,
+      feed: options.changeFeed,
+      live: options.liveFeed,
       urls: {
         publicBaseUrl,
         appUrl: options.appUrl ?? TEST_APP_URL,
@@ -168,9 +170,7 @@ export async function createTestApp(
     intakeTuning: options.intakeTuning,
     onLeadCreated: options.onLeadCreated,
     createEmailSender: options.createEmailSender,
-    liveFeed: options.liveFeed,
     liveTuning: options.liveTuning,
-    changeFeed: options.changeFeed,
     webhookTuning: options.webhookTuning,
     conversionTuning: options.conversionTuning,
     webHost: options.webHost,

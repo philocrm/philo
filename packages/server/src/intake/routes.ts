@@ -5,7 +5,6 @@ import { clientKey } from '../client-key.ts'
 import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { intakeForms, leadEvents, leads, stages } from '../db/schema.ts'
 import { defaultFunnelId } from '../funnels/service.ts'
 import { fieldsOf, intakeFieldValues } from '../fields/service.ts'
@@ -54,8 +53,6 @@ export interface IntakeDeps {
    * Spam submissions are not announced.
    */
   onLeadCreated?: LeadCreatedHook | undefined
-  /** Told about each accepted non-spam lead — ADR-0010. */
-  changes: ChangeFeed
   /**
    * Reverse proxies in front of this process, from the config of the same name.
    * Without it every submission behind a proxy shares one bucket, and one
@@ -352,7 +349,7 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
 
     if (!created.isSpam) {
       notifyLeadCreated(deps.onLeadCreated, created)
-      await deps.changes.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
+      await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
     }
     return accepted(c)
   })

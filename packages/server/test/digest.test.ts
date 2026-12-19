@@ -59,7 +59,6 @@ function digestDeps(testApp: TestApp, sender = recordingSender(), push = recordi
 } {
   return {
     tenant: testApp.tenant,
-   
     createSender: sender.factory,
     push: { tenant: testApp.tenant, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' }, send: push.send },
     sender,

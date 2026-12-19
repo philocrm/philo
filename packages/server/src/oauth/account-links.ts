@@ -18,7 +18,6 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 export interface AccountLinkDeps {
   tenant: PhiloTenantContext
-  /** Where a person lands once their password is set: the PWA, which signs them in. */
   trustProxy: boolean
   guards: AuthGuards
 }

@@ -5,7 +5,7 @@ import { request as httpRequest, type RequestOptions } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeEvent, ChangeFeed } from '../events/feed.ts'
+import type { ChangeEvent } from '../events/feed.ts'
 import { findLead } from '../leads/service.ts'
 import { VERSION } from '../version.ts'
 import { findWebhookTarget, recordDelivery, webhooksFor, type WebhookDelivery, type WebhookTarget } from './service.ts'
@@ -184,8 +184,8 @@ async function retryDelivery(
 }
 
 /** Posts each change to every registration that wants it. Returns the stop. */
-export function startWebhookDelivery(ctx: PhiloTenantContext, feed: ChangeFeed, tuning: DeliveryTuning = {}): () => void {
-  return feed.listen((event: ChangeEvent) => {
+export function startWebhookDelivery(ctx: PhiloTenantContext, tuning: DeliveryTuning = {}): () => void {
+  return ctx.feed.listen((event: ChangeEvent) => {
     void webhooksFor(ctx.db, event).then(
       (targets) => {
         for (const target of targets) deliver(ctx, target, event, tuning)

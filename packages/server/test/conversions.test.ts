@@ -67,7 +67,7 @@ async function harness(
   const feed = new ChangeFeed()
   const { calls, fetch } = platform(statuses)
   const testApp = await createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
-  startConversionDelivery(testApp.tenant, feed, {
+  startConversionDelivery(testApp.tenant, {
     fetch,
     batchWindowMs: tuning.batchWindowMs ?? 1,
     retryDelaysMs: tuning.retryDelaysMs ?? [1, 1],

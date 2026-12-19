@@ -5,7 +5,7 @@ import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, tenantUrlsOf, type Config } from './config.ts'
 import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
-import { ChangeFeed } from './events/feed.ts'
+import type { ChangeFeed } from './events/feed.ts'
 import { accessPolicyOf } from './auth/access.ts'
 import { createLeadEmailHook, sweepUnsentEmails, type EmailDeps } from './email/service.ts'
 import { isEmailConfigured, readEmailSettings } from './email/settings.ts'
@@ -13,7 +13,7 @@ import { createSmtpSender, smtpGreetingName } from './email/transport.ts'
 import { HONEYPOT_FIELD } from './intake/payload.ts'
 import { intakeUrls } from './intake/routes.ts'
 import { combineLeadCreatedHooks } from './notify.ts'
-import { createLiveLeadHook, LiveFeed } from './push/live.ts'
+import { createLiveLeadHook } from './push/live.ts'
 import { startReplyNotifications } from './push/replies.ts'
 import { createLeadPushHook, resetSubscriptionsForNewKeys } from './push/service.ts'
 import { startWebhookDelivery } from './webhooks/deliver.ts'
@@ -76,24 +76,20 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   const pushDeps = { tenant: tenancy.resolve(), vapidKeys: vapid.keys, access }
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
   startDigestRunner({ tenant: tenancy.resolve(), createSender, access, push: pushDeps })
-  const liveFeed = new LiveFeed()
-  const changeFeed = new ChangeFeed()
-  startWebhookDelivery(tenancy.resolve(), changeFeed)
+  startWebhookDelivery(tenancy.resolve())
   // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
-  startConversionDelivery(tenancy.resolve(), changeFeed)
+  startConversionDelivery(tenancy.resolve())
   // The one unattended writer — ADR-0014. Publishes its own moves.
-  startRuleRunner(tenancy.resolve(), changeFeed)
+  startRuleRunner(tenancy.resolve())
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
-  startReplyNotifications({ tenant: tenancy.resolve(), changes: changeFeed, live: liveFeed, push: pushDeps })
+  startReplyNotifications({ tenant: tenancy.resolve(), push: pushDeps })
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
-  startMessageSender({ tenant: tenancy.resolve(), createSender, changes: changeFeed })
+  startMessageSender({ tenant: tenancy.resolve(), createSender })
 
   const app = createApp({
     tenant: tenancy.resolve(),
     access,
     externalIdp: config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp),
-    liveFeed,
-    changeFeed,
     trustProxy: config.trustProxy,
     attachmentQuota: config.attachmentQuota,
     webHost: config.webHost,
@@ -104,22 +100,22 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     onLeadCreated: combineLeadCreatedHooks(
       createLeadEmailHook(emailDeps),
       createLeadPushHook(pushDeps),
-      createLiveLeadHook({ tenant: tenancy.resolve(), feed: liveFeed }),
+      createLiveLeadHook({ tenant: tenancy.resolve() }),
     ),
   })
 
   return {
     app,
-    changes: { listen: (listener) => changeFeed.listen(listener) },
+    changes: { listen: (listener) => tenancy.resolve().feed.listen(listener) },
     onListening: () => {
-      onListening(config, db, emailDeps, changeFeed).catch((error: unknown) => {
+      onListening(config, db, emailDeps).catch((error: unknown) => {
         console.error('startup after listening failed', error)
       })
     },
   }
 }
 
-async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes: ChangeFeed): Promise<void> {
+async function onListening(config: Config, db: Db, emailDeps: EmailDeps): Promise<void> {
   console.log(`  public base url: ${config.publicBaseUrl}`)
   console.log(`  app url:         ${config.appUrl}`)
   console.log(
@@ -165,7 +161,7 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes
   // in memory, so this is what carries the guarantee across a restart — but a
   // mail server that is down must not hold up serving.
   void sweepUnsentEmails(emailDeps)
-  startSmtpReceiver(config, emailDeps.tenant, emailSettings.replyDomain, changes)
+  startSmtpReceiver(config, emailDeps.tenant, emailSettings.replyDomain)
   for (const warning of configWarnings(config)) console.warn(`  note: ${warning}`)
   if (config.trustProxy) {
     // Worth stating positively: this is the setting that decides whether a header
@@ -191,13 +187,13 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps, changes
  * is reported and the rest keeps serving: replies then go to the funnel's
  * reply-to, as on an instance with no receiver.
  */
-function startSmtpReceiver(config: Config, tenant: PhiloTenantContext, replyDomain: string, changes: ChangeFeed): void {
+function startSmtpReceiver(config: Config, tenant: PhiloTenantContext, replyDomain: string): void {
   const receiver = config.smtpReceiver
   if (receiver === undefined) {
     console.log('  replies:         not received (set PHILO_SMTP_LISTEN to run the receiver, ADR-0020)')
     return
   }
-  startReceiver({ tenant, quota: config.attachmentQuota, changes, ...receiver }).then(
+  startReceiver({ tenant, quota: config.attachmentQuota, ...receiver }).then(
     (running) => {
       console.log(`  replies:         receiving on ${receiver.host}:${running.port}`)
       if (replyDomain === '') {

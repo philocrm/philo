@@ -4,7 +4,6 @@ import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadEvents, leadMessages, leads } from '../db/schema.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { replyToFor } from '../inbound/tokens.ts'
 import { maxAttempts, retryDelayMs, type RetryTuning } from '../email/retry.ts'
 import {
@@ -97,8 +96,6 @@ export interface MessageDeps {
   tenant: PhiloTenantContext
   createSender?: EmailSenderFactory | undefined
   retry?: RetryTuning | undefined
-  /** Where a sent message is announced as `lead.message` — ADR-0019, #144. */
-  changes?: ChangeFeed | undefined
 }
 
 type Row = typeof leadMessages.$inferSelect
@@ -628,7 +625,7 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
       })
       if (accepted.length === 0) throw new Error('the server refused the recipient')
       await recordSent(deps.tenant, row, new Date())
-      await deps.changes?.publishMessages(deps.tenant.db, row.leadId, [row.id])
+      await deps.tenant.feed.publishMessages(deps.tenant.db, row.leadId, [row.id])
     } catch (error: unknown) {
       console.error(`message ${id}: send failed`, error)
       await recordFailure(deps, row, error, now)

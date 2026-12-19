@@ -2,7 +2,6 @@ import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import type { Result } from '../result.ts'
@@ -40,7 +39,7 @@ function parseId(raw: string | undefined): number | undefined {
  * write tells the feed the funnel changed: a lead's overall result moves with
  * the items, though no lead row is written.
  */
-export function registerChecklistRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext; changes: ChangeFeed }): void {
+export function registerChecklistRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext }): void {
   function respond<T>(
     c: Context<AuthEnv>,
     funnelId: number,
@@ -52,7 +51,7 @@ export function registerChecklistRoutes(routes: Hono<AuthEnv>, deps: { tenant: P
       const body = result.rules === undefined ? { error: result.error } : { error: result.error, rules: result.rules }
       return c.json(body, CHECKLIST_STATUS[result.error])
     }
-    deps.changes.publish('funnel.changed', funnelId, actorOf(c))
+    deps.tenant.feed.publish('funnel.changed', funnelId, actorOf(c))
     return c.json(wrap(result.value), status)
   }
 

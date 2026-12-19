@@ -320,7 +320,6 @@ async function appWithLeadPush(): Promise<TestApp> {
     onLeadCreated: (lead) => {
       createLeadPushHook({
         tenant: testApp.tenant,
-       
         vapidKeys: readVapidKeys(testApp),
       })(lead)
     },

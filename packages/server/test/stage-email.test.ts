@@ -314,7 +314,7 @@ describe('POST /api/v1/leads/:id/stage with sendEmail', () => {
     // Enabled directly: the preview handshake is the rules suite's business.
     await db.update(stageRules).set({ enabled: true })
     await db.update(leads).set({ stageEnteredAt: new Date(Date.now() - 2 * 3_600_000) }).where(eq(leads.id, leadId))
-    await sweepRules(testApp.tenant, undefined)
+    await sweepRules(testApp.tenant)
     await settle()
     const [row] = await db.select({ stage: leads.currentStageId }).from(leads).where(eq(leads.id, leadId))
     expect(row?.stage).toBe(stage)

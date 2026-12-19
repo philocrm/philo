@@ -11,7 +11,7 @@ import { leadAttachmentBlobs, leadAttachments, leadEvents, leads, pushSubscripti
 import { sendNewLeadEmails, type EmailDeps } from '../src/email/service.ts'
 import { WAL_RETRY_MS } from '../src/db/index.ts'
 import type { OutgoingEmail } from '../src/email/transport.ts'
-import { createLiveLeadHook, LiveFeed } from '../src/push/live.ts'
+import { createLiveLeadHook } from '../src/push/live.ts'
 import { sendNewLeadPush, type SendPush } from '../src/push/service.ts'
 import {
   agentAuth,
@@ -271,7 +271,6 @@ describe('after a lead is deleted', () => {
     const queued: (() => void)[] = []
     const deps: EmailDeps = {
       tenant: testApp.tenant,
-     
       createSender: () => () => {
         attempts += 1
         return Promise.reject(new Error('greylisted'))
@@ -298,7 +297,6 @@ describe('after a lead is deleted', () => {
     const sent: OutgoingEmail[] = []
     const deps: EmailDeps = {
       tenant: testApp.tenant,
-     
       createSender: () => async (email) => {
         if (sent.length === 0) await remove(testApp, authorization, id)
         sent.push(email)
@@ -336,14 +334,13 @@ describe('after a lead is deleted', () => {
   it('the live feed publishes nothing for it', async () => {
     const testApp = await createTestApp()
     const authorization = await setupAdmin(testApp)
-    const feed = new LiveFeed()
     const published: unknown[] = []
-    feed.listen((notification) => published.push(notification))
+    testApp.tenant.live.listen((notification) => published.push(notification))
     const id = await submit(testApp, { name: 'Dana Rivers', email: 'dana@example.com' })
     await remove(testApp, authorization, id)
 
     await expect(
-      createLiveLeadHook({ tenant: testApp.tenant, feed })({ id, formId: null, isSpam: false }),
+      createLiveLeadHook({ tenant: testApp.tenant })({ id, formId: null, isSpam: false }),
     ).resolves.toBeUndefined()
     expect(published).toEqual([])
   })

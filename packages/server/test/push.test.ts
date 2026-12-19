@@ -50,7 +50,6 @@ function recordingPush(failWith?: (endpoint: string) => unknown) {
 function deps(testApp: TestApp, send: SendPush) {
   return {
     tenant: testApp.tenant,
-   
     vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' },
     send,
   }

@@ -54,14 +54,13 @@ async function leadEmails(testApp: TestApp): Promise<string[]> {
  * The production fan-out (`boot.ts`): email, push, and the in-app feed, each
  * isolated the way `combineLeadCreatedHooks` isolates them.
  */
-function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed): {
+function wireNotifications(testApp: TestApp, pushSend: SendPush): {
   sender: ReturnType<typeof recordingSender>
   notify: LeadCreatedHook
 } {
   const sender = recordingSender()
   const emailDeps: EmailDeps = {
     tenant: testApp.tenant,
-   
     createSender: sender.factory,
     retry: { maxAttempts: 1, jitterRatio: 0 },
   }
@@ -70,12 +69,11 @@ function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed)
       createLeadEmailHook(emailDeps),
       createLeadPushHook({
         tenant: testApp.tenant,
-       
         // Unused: `send` below is what delivers, so the real key pair is never read.
         vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'unused' },
         send: pushSend,
       }),
-      createLiveLeadHook({ tenant: testApp.tenant, feed: live }),
+      createLiveLeadHook({ tenant: testApp.tenant }),
     ) ?? (() => {})
   return { sender, notify }
 }
@@ -105,9 +103,10 @@ describe('public intake shares one allowance across an IPv6 /64', () => {
       trustProxy: true,
       intakeTuning: ONE_SUBMISSION,
       changeFeed: changes,
+      liveFeed: live,
       onLeadCreated: (lead) => dispatch.current?.(lead),
     })
-    const wired = wireNotifications(testApp, push.send, live)
+    const wired = wireNotifications(testApp, push.send)
     dispatch.current = wired.notify
 
     await setupAdmin(testApp)

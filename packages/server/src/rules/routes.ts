@@ -2,7 +2,6 @@ import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import {
@@ -44,14 +43,14 @@ function parseId(raw: string | undefined): number | undefined {
  * Reading the list is open to every user; everything else is configuration,
  * left off USER_API_ROUTES in app.ts so it needs an admin (ADR-0012).
  */
-export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext; changes: ChangeFeed }): void {
+export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloTenantContext }): void {
   function answer(c: Context<AuthEnv>, funnelId: number, result: RuleResult, status: ContentfulStatusCode = 200) {
     if (!result.ok) {
       if ('count' in result) return c.json({ error: result.error, count: result.count }, RULE_STATUS[result.error])
       if ('rules' in result) return c.json({ error: result.error, rules: result.rules }, RULE_STATUS[result.error])
       return c.json({ error: result.error }, RULE_STATUS[result.error])
     }
-    deps.changes.publish('funnel.changed', funnelId, actorOf(c))
+    deps.tenant.feed.publish('funnel.changed', funnelId, actorOf(c))
     return c.json({ rule: result.value }, status)
   }
 
@@ -102,7 +101,7 @@ export function registerRuleRoutes(routes: Hono<AuthEnv>, deps: { tenant: PhiloT
     if (funnelId === undefined || ruleId === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await deleteRule(deps.tenant, funnelId, ruleId)
     if (!result.ok) return c.json({ error: result.error }, RULE_STATUS[result.error])
-    deps.changes.publish('funnel.changed', funnelId, actorOf(c))
+    deps.tenant.feed.publish('funnel.changed', funnelId, actorOf(c))
     return c.json({ rules: result.value })
   })
 }

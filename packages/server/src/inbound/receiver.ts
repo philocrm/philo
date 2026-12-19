@@ -4,11 +4,9 @@ import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import { SMTPServer, type SMTPServerAddress, type SMTPServerDataStream, type SMTPServerSession } from 'smtp-server'
 import { count, eq } from 'drizzle-orm'
 import { addressBlock, resolveClientAddress } from '../client-key.ts'
-import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leadMessages } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import type { AttachmentQuota } from '../leads/attachments.ts'
 import { textOfHtml } from '../messages/service.ts'
 import { fileInbound, purgeUnmatched, type FileOutcome, type InboundMail } from './file.ts'
@@ -68,18 +66,16 @@ export interface ReceiverOptions {
   senderHourly?: number | undefined
   /** Replaced in tests, which have no DNS. */
   checkDmarc?: DmarcCheck | undefined
-  /** Where a message stored on a lead is announced — ADR-0019, #144. */
-  changes?: ChangeFeed | undefined
 }
 
 /**
  * `lead.message` per message newly stored on a lead, then one `lead.updated`.
  * A duplicate or mail left in the review queue announces nothing. Never throws.
  */
-export async function publishFiled(changes: ChangeFeed | undefined, db: Db, outcome: FileOutcome): Promise<void> {
-  if (changes === undefined) return
-  if (outcome.status === 'filed' && outcome.leadId !== null) await changes.publishMessages(db, outcome.leadId, [outcome.id])
-  else if (outcome.status === 'imported') await changes.publishMessages(db, outcome.leadId, outcome.ids)
+export async function publishFiled(ctx: PhiloTenantContext, outcome: FileOutcome): Promise<void> {
+  const { db, feed } = ctx
+  if (outcome.status === 'filed' && outcome.leadId !== null) await feed.publishMessages(db, outcome.leadId, [outcome.id])
+  else if (outcome.status === 'imported') await feed.publishMessages(db, outcome.leadId, outcome.ids)
 }
 
 export interface RunningReceiver {
@@ -347,7 +343,7 @@ export async function startReceiver(options: ReceiverOptions): Promise<RunningRe
           throw smtpError(451, '4.3.0 Could not store the message, try again later')
         }
         // After the commit, and outside the 451 path: the message is stored.
-        await publishFiled(options.changes, db, outcome)
+        await publishFiled(options.tenant, outcome)
       })().then(
         () => callback(),
         (error: unknown) => {

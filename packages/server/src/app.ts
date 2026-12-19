@@ -12,7 +12,6 @@ import type { WebHostConfig } from './config.ts'
 import type { PhiloTenantContext } from './tenancy/single-tenant.ts'
 import type { RetryTuning } from './email/retry.ts'
 import type { EmailSenderFactory } from './email/transport.ts'
-import { ChangeFeed } from './events/feed.ts'
 import { createEventRoutes } from './events/routes.ts'
 import type { ConversionTuning } from './conversions/dispatch.ts'
 import { createFunnelRoutes } from './funnels/routes.ts'
@@ -31,7 +30,7 @@ import type { LeadCreatedHook } from './notify.ts'
 import { ensureFirstPartyClient, FIRST_PARTY_CLIENT_ID } from './oauth/first-party.ts'
 import { createOAuthRoutes, createWellKnownRoutes } from './oauth/routes.ts'
 import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
-import { LiveFeed, type LiveTuning } from './push/live.ts'
+import type { LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
 import { StreamSlots } from './sse.ts'
@@ -166,23 +165,11 @@ export interface AppOptions {
    */
   tenant: PhiloTenantContext
   trustProxy: boolean
-  /** Where the PWA is served: the first-party redirect URI, and links in emails. */
-  /** Where the MCP app is served — a resource a token may be issued for. */
   /** Replaces the built-in IdP when set — ADR-0006. */
   externalIdp?: ExternalIdp | undefined
   /** Where roles are decided — ADR-0012. Unset: as `externalIdp` implies. */
   access?: AccessPolicy | undefined
-  /**
-   * Where the in-app notification stream hears about new leads. Must be the
-   * feed `onLeadCreated` publishes to; unset, the stream never says anything.
-   */
-  liveFeed?: LiveFeed | undefined
   liveTuning?: LiveTuning | undefined
-  /**
-   * Where every committed change is published — ADR-0010. The change stream
-   * reads it, and boot.ts hangs webhook delivery off it. Unset, a private one.
-   */
-  changeFeed?: ChangeFeed | undefined
   /** The webhook Test button's timeout. Defaults are the production ones. */
   webhookTuning?: DeliveryTuning | undefined
   /** How a conversion connection's Test reaches its platform — ADR-0015. Tests substitute it. */
@@ -257,7 +244,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   const requireAuth = createRequireAuth(options.externalIdp)
   const requireAdmin = createRequireAdmin(options.externalIdp)
   const app = new Hono<AuthEnv>()
-  const changes = options.changeFeed ?? new ChangeFeed()
   const streams = new StreamSlots()
 
   app.get('/version', (c) => c.json({ name: 'philo', version: VERSION }))
@@ -329,24 +315,22 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createLeadRoutes({
       tenant: options.tenant,
       onLeadCreated: options.onLeadCreated,
-      changes,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       attachmentUploads,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, changes },
+      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry },
     }),
   )
-  app.route(`${API_PREFIX}/stages`, createStageRoutes({ tenant: options.tenant, changes }))
+  app.route(`${API_PREFIX}/stages`, createStageRoutes({ tenant: options.tenant }))
   app.route(
     `${API_PREFIX}/funnels`,
     createFunnelRoutes({
       tenant: options.tenant,
-      changes,
       conversionTuning: options.conversionTuning,
     }),
   )
   app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/views`, createViewRoutes({ tenant: options.tenant }))
-  app.route(`${API_PREFIX}/events`, createEventRoutes({ changes, streams, liveTuning: options.liveTuning }))
+  app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
     createWebhookRoutes({ tenant: options.tenant, deliveryTuning: options.webhookTuning }),
@@ -355,8 +339,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/messages`,
     createMessageQueueRoutes({
       tenant: options.tenant,
-      changes,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, changes },
+      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry },
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
     }),
   )
@@ -367,7 +350,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createPushRoutes({
       tenant: options.tenant,
       vapidPublicKey: options.tenant.keys.vapid.keys.publicKey,
-      liveFeed: options.liveFeed ?? new LiveFeed(),
       streams,
       liveTuning: options.liveTuning,
     }),
@@ -420,8 +402,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       {
         tenant: options.tenant,
         onLeadCreated: options.onLeadCreated,
-        changes,
-        trustProxy: options.trustProxy,
+          trustProxy: options.trustProxy,
       },
       options.intakeTuning ?? {},
     ),

@@ -10,7 +10,6 @@ import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
 import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { MAX_UTM_LENGTH } from '../intake/attribution.ts'
 import { readJsonBody } from '../json-body.ts'
 import { notifyLeadCreated, type LeadCreatedHook } from '../notify.ts'
@@ -65,8 +64,6 @@ export interface LeadRoutesDeps {
   tenant: PhiloTenantContext
   /** Re-fired when a quarantined lead is promoted — see clearLeadSpam. */
   onLeadCreated?: LeadCreatedHook | undefined
-  /** Told about every committed change — ADR-0010. */
-  changes: ChangeFeed
   attachmentQuota: AttachmentQuota
   /** One slot per upload body being buffered. app.ts refuses early when it is full. */
   attachmentUploads: ConcurrencyGate
@@ -450,7 +447,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   /** Answers with the lead, and tells the feed it changed. */
   async function updated(c: Context<AuthEnv>, result: Result<LeadDetail, LeadError>) {
     if (!result.ok) return fail(c, result.error, result.key)
-    await deps.changes.publishLead(deps.tenant.db, 'lead.updated', result.value.id, actorOf(c))
+    await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', result.value.id, actorOf(c))
     return c.json({ lead: result.value })
   }
 
@@ -483,7 +480,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await createLead(deps.tenant, body, actorOf(c))
     if (!result.ok) return fail(c, result.error, result.key)
-    await deps.changes.publishLead(deps.tenant.db, 'lead.created', result.value.id, actorOf(c))
+    await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', result.value.id, actorOf(c))
     return c.json({ lead: result.value }, 201)
   })
 
@@ -525,7 +522,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const lead = await findLead(deps.tenant.db, id)
     if (lead === undefined || !(await deleteLead(deps.tenant, id, actorOf(c)))) return fail(c, 'not_found')
     // The id alone — ADR-0010: an event naming the person would outlive the erasure.
-    if (!lead.isSpam) deps.changes.publish('lead.deleted', lead.funnelId, actorOf(c), { leadId: id })
+    if (!lead.isSpam) deps.tenant.feed.publish('lead.deleted', lead.funnelId, actorOf(c), { leadId: id })
     return c.body(null, 204)
   })
 
@@ -551,7 +548,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (!result.ok) return fail(c, result.error)
     const moved = before !== undefined && before.stageId !== result.value.stageId
     if (moved) {
-      await deps.changes.publishLead(deps.tenant.db, 'lead.stage_changed', id, actorOf(c), {
+      await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.stage_changed', id, actorOf(c), {
         id: before.stageId,
         name: before.stageName,
         funnelId: before.funnelId,
@@ -646,7 +643,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         outcome.ids.length === 0
           ? []
           : await deps.tenant.db.select().from(leadMessages).where(inArray(leadMessages.id, outcome.ids))
-      await deps.changes.publishMessages(deps.tenant.db, id, outcome.ids, actorOf(c))
+      await deps.tenant.feed.publishMessages(deps.tenant.db, id, outcome.ids, actorOf(c))
       return c.json(
         { messages: rows.map(toRecord), duplicates: outcome.duplicates, dropped: outcome.dropped },
         outcome.ids.length > 0 ? 201 : 200,
@@ -696,7 +693,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const { lead, promoted, formId } = result.value
     if (promoted) {
       notifyLeadCreated(deps.onLeadCreated, { id: lead.id, formId, isSpam: false })
-      await deps.changes.publishLead(deps.tenant.db, 'lead.created', lead.id, actorOf(c))
+      await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', lead.id, actorOf(c))
     }
     return c.json({ lead })
   })
@@ -740,7 +737,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
         deps.attachmentQuota,
       )
       if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
-      await deps.changes.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
+      await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
       return c.json({ lead: result.value }, 201)
     } finally {
       deps.attachmentUploads.release()
@@ -773,7 +770,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined || attachmentId === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await removeAttachment(deps.tenant, id, attachmentId, actorOf(c))
     if (!result.ok) return c.json({ error: result.error }, ATTACHMENT_STATUS[result.error])
-    await deps.changes.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
+    await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
     return c.json({ lead: result.value })
   })
 

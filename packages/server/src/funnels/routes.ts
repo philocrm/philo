@@ -2,7 +2,6 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { registerChecklistRoutes } from '../checklist/routes.ts'
 import { registerRuleRoutes } from '../rules/routes.ts'
 import { registerConversionRoutes } from '../conversions/routes.ts'
@@ -24,8 +23,6 @@ import {
 export interface FunnelRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Told when a funnel is renamed, created or deleted — ADR-0010. */
-  changes: ChangeFeed
   /** Test sends only; tests substitute the platform. */
   conversionTuning?: ConversionTuning | undefined
 }
@@ -78,7 +75,7 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await createFunnel(deps.tenant, body)
-    if (result.ok) deps.changes.publish('funnel.changed', result.value.id, actorOf(c))
+    if (result.ok) deps.tenant.feed.publish('funnel.changed', result.value.id, actorOf(c))
     return one(c, result, 201)
   })
 
@@ -101,7 +98,7 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: 'approval_needs_person' }, 403)
     }
     const result = await updateFunnel(deps.tenant, id, body)
-    if (result.ok) deps.changes.publish('funnel.changed', id, actorOf(c))
+    if (result.ok) deps.tenant.feed.publish('funnel.changed', id, actorOf(c))
     return one(c, result)
   })
 
@@ -110,7 +107,7 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
     const id = parseFunnelParam(c.req.param('id'))
     if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await deleteFunnel(deps.tenant, id)
-    if (result.ok) deps.changes.publish('funnel.changed', id, actorOf(c))
+    if (result.ok) deps.tenant.feed.publish('funnel.changed', id, actorOf(c))
     return result.ok ? all(c, result.value) : fail(c, result.error)
   })
 

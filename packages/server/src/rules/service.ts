@@ -3,7 +3,6 @@ import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { leads, pipelines, stageRules, stages } from '../db/schema.ts'
-import type { ChangeFeed } from '../events/feed.ts'
 import { checklistOf } from '../checklist/service.ts'
 import { fieldsOf } from '../fields/service.ts'
 import { moveLeadInTx } from '../leads/service.ts'
@@ -433,7 +432,6 @@ export interface SweepResult {
  */
 export async function sweepRules(
   ctx: PhiloTenantContext,
-  changes: Pick<ChangeFeed, 'publishLead'> | undefined,
   now = new Date(),
   limit = RULE_SWEEP_LIMIT,
 ): Promise<SweepResult> {
@@ -483,7 +481,7 @@ export async function sweepRules(
     })
     if (outcome === undefined) continue
     moved.push({ leadId, ruleId: rule.id })
-    await changes?.publishLead(db, 'lead.stage_changed', leadId, actor, {
+    await ctx.feed.publishLead(db, 'lead.stage_changed', leadId, actor, {
       id: outcome.stageId,
       name: outcome.stageName,
       funnelId: outcome.funnelId,
@@ -500,7 +498,6 @@ export async function sweepRules(
  */
 export function startRuleRunner(
   ctx: PhiloTenantContext,
-  changes: Pick<ChangeFeed, 'publishLead'>,
   intervalMs = RULE_SWEEP_MS,
 ): () => void {
   let running = false
@@ -508,7 +505,7 @@ export function startRuleRunner(
     // A slow sweep must not let the next one start on top of it.
     if (running) return
     running = true
-    sweepRules(ctx, changes)
+    sweepRules(ctx)
       .catch((error: unknown) => console.error('stage rules: sweep failed', error))
       .finally(() => {
         running = false

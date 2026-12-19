@@ -66,7 +66,6 @@ async function setup() {
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },
     checkDmarc: async () => 'pass' as const,
-    changes,
   })
   const res = await testApp.app.request('/api/v1/leads', request('POST', { name: 'Dana', email: 'dana@example.com' }, user))
   const lead = ((await res.json()) as { lead: { id: number; funnelId: number } }).lead
@@ -74,7 +73,7 @@ async function setup() {
   changes.listen((event) => events.push(event))
   const notices: LiveNotification[] = []
   live.listen((notice) => notices.push(notice))
-  startReplyNotifications({ tenant: testApp.tenant, changes, live })
+  startReplyNotifications({ tenant: testApp.tenant })
   return { testApp, sender, user, userId, leadId: lead.id, funnelId: lead.funnelId, port: receiver.port, events, notices }
 }
 
@@ -302,11 +301,8 @@ describe('reply notifications (ADR-0019, #144)', () => {
     const send: SendPush = async (_subscription, payload) => {
       pushed.push(JSON.parse(payload))
     }
-    const changes = new ChangeFeed()
     startReplyNotifications({
       tenant: testApp.tenant,
-     
-      changes,
       push: { tenant: testApp.tenant, vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'private' }, send },
     })
     const { replyTo } = await writeToLead(testApp, user, leadId, sender)
@@ -317,7 +313,6 @@ describe('reply notifications (ADR-0019, #144)', () => {
       port: 0,
       quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },
       checkDmarc: async () => 'pass' as const,
-      changes,
     })
     expect(port).not.toBe(receiver.port)
     await mail(receiver.port, { to: replyTo })

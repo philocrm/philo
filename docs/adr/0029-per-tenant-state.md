@@ -85,6 +85,8 @@ Keys option 2, jobs option 1, inbound option 1.
   fresh data dir does today.
 - `feed`: the tenant's change feed. SSE listeners subscribe to their own
   tenant's feed only.
+- `live`: the tenant's in-app notification stream, the stand-in for push in a
+  browser that cannot subscribe. Same rule as `feed`.
 - Process-wide settings stay process-wide: the listen port, trust-proxy,
   the attachment quota defaults, the external IdP (a self-host choice; a
   hosted tenant uses the built-in IdP until a later ADR says otherwise), the

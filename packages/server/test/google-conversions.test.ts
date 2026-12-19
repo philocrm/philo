@@ -100,7 +100,7 @@ async function harness(ingestAnswers?: Answer[], tokenAnswers?: Answer[], batchW
   const feed = new ChangeFeed()
   const { calls, fetch, ingestCalls } = google(ingestAnswers, tokenAnswers)
   const testApp = await createTestApp({ changeFeed: feed, conversionTuning: { fetch } })
-  startConversionDelivery(testApp.tenant, feed, { fetch, batchWindowMs, retryDelaysMs: [1, 1] })
+  startConversionDelivery(testApp.tenant, { fetch, batchWindowMs, retryDelaysMs: [1, 1] })
   const authorization = await setupAdmin(testApp)
   const api = (path: string, init: RequestInit = {}) =>
     testApp.app.request(`/api/v1${path}`, {
