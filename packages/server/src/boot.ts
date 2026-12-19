@@ -2,6 +2,7 @@ import { createApp } from './app.ts'
 import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
+import { forEachTenant } from './tenancy/jobs.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, tenantUrlsOf, type Config } from './config.ts'
 import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
@@ -15,7 +16,7 @@ import { intakeUrls } from './intake/routes.ts'
 import { combineLeadCreatedHooks } from './notify.ts'
 import { createLiveLeadHook } from './push/live.ts'
 import { startReplyNotifications } from './push/replies.ts'
-import { createLeadPushHook, resetSubscriptionsForNewKeys } from './push/service.ts'
+import { createLeadPushHook, resetSubscriptionsForNewKeys, type PushDeps } from './push/service.ts'
 import { startWebhookDelivery } from './webhooks/deliver.ts'
 import { startConversionDelivery } from './conversions/dispatch.ts'
 import { startRuleRunner } from './rules/service.ts'
@@ -59,32 +60,39 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     dataDir: config.dataDir,
     urls: tenantUrlsOf(config),
   })
-  for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
+  startBlobUpkeep(tenancy)
 
   // Links in emails and notifications open the PWA, wherever it is served.
   const createSender = createSmtpSender(smtpGreetingName(config.publicBaseUrl))
   // Roles live on the account unless an external IdP grants them by scope — ADR-0012.
   const access = accessPolicyOf(config.externalIdp)
-  const emailDeps: EmailDeps = { tenant: tenancy.resolve(), createSender, access }
+  const emailDepsOf = (tenant: PhiloTenantContext): EmailDeps => ({ tenant, createSender, access })
+  const emailDeps = emailDepsOf(tenancy.resolve())
 
-  const vapid = tenancy.resolve().keys.vapid
+  // Each tenant's devices are reached with its own keys — ADR-0029.
+  const pushDepsOf = (tenant: PhiloTenantContext): PushDeps => ({ tenant, vapidKeys: tenant.keys.vapid.keys, access })
   // Queued ahead of any request: the server is not listening yet.
-  void resetSubscriptionsForNewKeys(tenancy.resolve(), vapid).catch((error: unknown) => {
-    console.error('push: could not drop subscriptions for the old VAPID keys', error)
-  })
+  void forEachTenant(tenancy, 'push: could not drop subscriptions for the old VAPID keys', (tenant) =>
+    resetSubscriptionsForNewKeys(tenant, tenant.keys.vapid),
+  )
 
-  const pushDeps = { tenant: tenancy.resolve(), vapidKeys: vapid.keys, access }
+  // Background work runs for every tenant — ADR-0029. The timed jobs walk the
+  // tenants on each tick; the feed listeners subscribe once per tenant.
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
-  startDigestRunner({ tenant: tenancy.resolve(), createSender, access, push: pushDeps })
-  startWebhookDelivery(tenancy.resolve())
-  // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
-  startConversionDelivery(tenancy.resolve())
+  startDigestRunner(tenancy, (tenant) => ({ tenant, createSender, access, push: pushDepsOf(tenant) }))
   // The one unattended writer — ADR-0014. Publishes its own moves.
-  startRuleRunner(tenancy.resolve())
-  // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
-  startReplyNotifications({ tenant: tenancy.resolve(), push: pushDeps })
+  startRuleRunner(tenancy)
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
-  startMessageSender({ tenant: tenancy.resolve(), createSender })
+  startMessageSender(tenancy, (tenant) => ({ tenant, createSender }))
+  for (const tenant of tenancy.tenants()) {
+    startWebhookDelivery(tenant)
+    // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
+    startConversionDelivery(tenant)
+    // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
+    startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
+  }
+
+  const pushDeps = pushDepsOf(tenancy.resolve())
 
   const app = createApp({
     tenant: tenancy.resolve(),
@@ -108,14 +116,21 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     app,
     changes: { listen: (listener) => tenancy.resolve().feed.listen(listener) },
     onListening: () => {
-      onListening(config, db, emailDeps).catch((error: unknown) => {
+      onListening(config, db, emailDeps, () =>
+        forEachTenant(tenancy, 'email: unsent sweep', (tenant) => sweepUnsentEmails(emailDepsOf(tenant))),
+      ).catch((error: unknown) => {
         console.error('startup after listening failed', error)
       })
     },
   }
 }
 
-async function onListening(config: Config, db: Db, emailDeps: EmailDeps): Promise<void> {
+async function onListening(
+  config: Config,
+  db: Db,
+  emailDeps: EmailDeps,
+  sweepUnsent: () => Promise<void>,
+): Promise<void> {
   console.log(`  public base url: ${config.publicBaseUrl}`)
   console.log(`  app url:         ${config.appUrl}`)
   console.log(
@@ -160,7 +175,7 @@ async function onListening(config: Config, db: Db, emailDeps: EmailDeps): Promis
   // After the socket is up, and deliberately not awaited: retry schedules live
   // in memory, so this is what carries the guarantee across a restart — but a
   // mail server that is down must not hold up serving.
-  void sweepUnsentEmails(emailDeps)
+  void sweepUnsent()
   startSmtpReceiver(config, emailDeps.tenant, emailSettings.replyDomain)
   for (const warning of configWarnings(config)) console.warn(`  note: ${warning}`)
   if (config.trustProxy) {

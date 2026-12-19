@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, lt, lte, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { leadEvents, leadMessages, leads } from '../db/schema.ts'
 import { replyToFor } from '../inbound/tokens.ts'
 import { maxAttempts, retryDelayMs, type RetryTuning } from '../email/retry.ts'
@@ -654,10 +655,11 @@ export async function sweepMessages(deps: MessageDeps, now = new Date()): Promis
   }
 }
 
-/** At boot and every minute after, `unref`'d like the rule runner. */
-export function startMessageSender(deps: MessageDeps, intervalMs = MESSAGE_SWEEP_MS): () => void {
-  void sweepMessages(deps)
-  const timer = setInterval(() => void sweepMessages(deps), intervalMs)
-  timer.unref()
-  return () => clearInterval(timer)
+/** At boot and every minute after, `unref`'d like the rule runner, per tenant — ADR-0029. */
+export function startMessageSender(
+  tenants: Tenants,
+  depsFor: (ctx: PhiloTenantContext) => MessageDeps,
+  intervalMs = MESSAGE_SWEEP_MS,
+): () => void {
+  return startTenantJob(tenants, 'message sweep', (ctx) => sweepMessages(depsFor(ctx)), intervalMs)
 }
