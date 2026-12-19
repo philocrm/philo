@@ -70,8 +70,6 @@ export interface LeadRoutesDeps {
   attachmentQuota: AttachmentQuota
   /** One slot per upload body being buffered. app.ts refuses early when it is full. */
   attachmentUploads: ConcurrencyGate
-  /** Where `{{lead_url}}` points when a stage email renders. */
-  appUrl: string
   /** How a message to a lead goes out — ADR-0019. */
   messages: MessageDeps
 }
@@ -545,7 +543,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (emailHash !== undefined && typeof emailHash !== 'string') return c.json({ error: 'invalid_request' }, 400)
     if (sendEmail === true && emailHash !== undefined && Number.isSafeInteger(body['stageId'])) {
       if (await findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
-      const planned = await planStageEmail(deps.tenant, deps.appUrl, id, body['stageId'] as number)
+      const planned = await planStageEmail(deps.tenant, deps.tenant.urls.appUrl, id, body['stageId'] as number)
       if (!planned.ok || planned.plan.hash !== emailHash) return c.json({ error: 'stage_email_changed' }, 409)
     }
     const before = await findLead(deps.tenant.db, id)
@@ -563,7 +561,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (sendEmail !== true) stageEmail = { status: 'not_sent', reason: 'not_requested' }
     else if (!moved) stageEmail = { status: 'not_sent', reason: 'unchanged' }
     else {
-      const planned = await planStageEmail(deps.tenant, deps.appUrl, id, result.value.stageId)
+      const planned = await planStageEmail(deps.tenant, deps.tenant.urls.appUrl, id, result.value.stageId)
       if (planned.ok) {
         const queued = await queueStageEmail(deps.tenant, id, planned.plan, actorOf(c))
         if (queued.status === 'draft') stageEmail = { status: 'draft', to: planned.plan.to }
@@ -664,7 +662,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const stageId = parseId(c.req.param('stageId'))
     if (id === undefined || stageId === undefined) return c.json({ error: 'invalid_request' }, 400)
     if (await findLead(deps.tenant.db, id) === undefined) return fail(c, 'not_found')
-    return c.json(await previewStageEmail(deps.tenant, deps.appUrl, id, stageId))
+    return c.json(await previewStageEmail(deps.tenant, deps.tenant.urls.appUrl, id, stageId))
   })
 
   routes.post('/:id/notes', async (c) => {

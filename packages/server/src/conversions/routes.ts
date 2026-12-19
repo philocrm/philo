@@ -68,7 +68,7 @@ function revokeDropped(
  */
 export function registerConversionRoutes(
   routes: Hono<AuthEnv>,
-  deps: { tenant: PhiloTenantContext; publicBaseUrl: string; conversionTuning?: ConversionTuning | undefined },
+  deps: { tenant: PhiloTenantContext; conversionTuning?: ConversionTuning | undefined },
 ): void {
   routes.get('/:id/conversions', async (c) => {
     const funnelId = parseId(c.req.param('id'))
@@ -129,7 +129,7 @@ export function registerConversionRoutes(
     const funnelId = parseId(c.req.param('id'))
     const id = parseId(c.req.param('connectionId'))
     if (funnelId === undefined || id === undefined) return c.json({ error: 'invalid_request' }, 400)
-    const result = await startGoogleSignIn(deps.tenant, funnelId, id, deps.publicBaseUrl)
+    const result = await startGoogleSignIn(deps.tenant, funnelId, id, deps.tenant.urls.publicBaseUrl)
     return result.ok ? c.json(result.value) : fail(c, result.error)
   })
 }
@@ -142,8 +142,6 @@ export function registerConversionRoutes(
  */
 export function createGoogleCallbackRoutes(deps: {
   tenant: PhiloTenantContext
-  publicBaseUrl: string
-  appUrl: string
   conversionTuning?: ConversionTuning | undefined
 }): Hono {
   const routes = new Hono()
@@ -151,13 +149,13 @@ export function createGoogleCallbackRoutes(deps: {
     const { result } = await finishGoogleSignIn(
       deps.tenant,
       { state: c.req.query('state'), code: c.req.query('code'), error: c.req.query('error') },
-      deps.publicBaseUrl,
+      deps.tenant.urls.publicBaseUrl,
       sendContext(deps.conversionTuning ?? {}),
     )
     c.header('Cache-Control', 'no-store')
     // The code was in this request's URL: the next page must not be told it.
     c.header('Referrer-Policy', 'no-referrer')
-    return c.redirect(`${trimTrailingSlashes(deps.appUrl)}/funnel/tracking?google=${result}`, 303)
+    return c.redirect(`${trimTrailingSlashes(deps.tenant.urls.appUrl)}/funnel/tracking?google=${result}`, 303)
   })
   return routes
 }

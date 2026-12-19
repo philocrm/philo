@@ -14,7 +14,6 @@ import { buildReplyNotification, createReplyPusher, type PushDeps } from './serv
 
 export interface ReplyNotifyDeps {
   tenant: PhiloTenantContext
-  appUrl: string
   changes: ChangeFeed
   live?: LiveFeed | undefined
   push?: PushDeps | undefined
@@ -43,7 +42,7 @@ export function startReplyNotifications(deps: ReplyNotifyDeps): () => void {
     try {
       if (deps.live !== undefined) {
         const lead = await getLead(deps.tenant.db, leadId)
-        if (lead !== undefined && !lead.isSpam) deps.live.publish(buildReplyNotification(lead, deps.appUrl).notification)
+        if (lead !== undefined && !lead.isSpam) deps.live.publish(buildReplyNotification(lead, deps.tenant.urls.appUrl).notification)
       }
     } catch (error: unknown) {
       console.error(`lead ${leadId}: in-app reply notification failed`, error)

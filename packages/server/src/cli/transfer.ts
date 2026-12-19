@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { finished } from 'node:stream/promises'
 import { createGunzip, createGzip } from 'node:zlib'
 import { describeBlobStore, openConfiguredBlobStore } from '../blobs/open.ts'
-import { loadConfig } from '../config.ts'
+import { loadConfig, tenantUrlsOf } from '../config.ts'
 import { closeDatabase, describeDatabase, openConfiguredDatabase } from '../db/index.ts'
 import { SingleTenantProvider } from '../tenancy/single-tenant.ts'
 import { exportArchive, ImportError, importArchive } from '../transfer/archive.ts'
@@ -22,7 +22,10 @@ export async function runExport(file: string, env: NodeJS.ProcessEnv, io: CliIo)
   }
   const config = loadConfig(env)
   const db = await openConfiguredDatabase(config)
-  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), {
+    dataDir: config.dataDir,
+    urls: tenantUrlsOf(config),
+  })).resolve()
   const gzip = createGzip()
   const out = createWriteStream(file, { flags: 'wx', mode: 0o600 })
   gzip.pipe(out)
@@ -54,7 +57,10 @@ export async function runImport(file: string, env: NodeJS.ProcessEnv, io: CliIo)
   }
   const config = loadConfig(env)
   const db = await openConfiguredDatabase(config)
-  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), {
+    dataDir: config.dataDir,
+    urls: tenantUrlsOf(config),
+  })).resolve()
   const input = createReadStream(file).pipe(createGunzip())
   const lines = createInterface({ input, crlfDelay: Infinity })
   try {

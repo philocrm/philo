@@ -55,7 +55,6 @@ export class LiveFeed {
 
 export interface LiveHookDeps {
   tenant: PhiloTenantContext
-  appUrl: string
   feed: LiveFeed
 }
 
@@ -65,7 +64,7 @@ export function createLiveLeadHook(deps: LiveHookDeps): LeadCreatedHook {
     if (created.isSpam) return
     const lead = await getLead(deps.tenant.db, created.id)
     if (lead === undefined || lead.isSpam) return
-    deps.feed.publish(buildLeadNotification(lead, deps.appUrl).notification)
+    deps.feed.publish(buildLeadNotification(lead, deps.tenant.urls.appUrl).notification)
   }
 }
 

@@ -16,7 +16,6 @@ import {
   createTestApp,
   defaultFormKey,
   setupAdmin,
-  TEST_APP_URL,
   type TestApp,
 } from './support/app.ts'
 
@@ -435,7 +434,7 @@ describe('new-lead notification', () => {
       })
 
       await sendNewLeadEmails(
-        { tenant: testApp.tenant, appUrl: TEST_APP_URL, retry: { maxAttempts: 1, jitterRatio: 0 } },
+        { tenant: testApp.tenant, retry: { maxAttempts: 1, jitterRatio: 0 } },
         leadId,
       )
 

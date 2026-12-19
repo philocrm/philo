@@ -150,14 +150,18 @@ export async function createTestApp(
   const tuning = options.authTuning ?? {}
   const publicBaseUrl = options.publicBaseUrl ?? TEST_PUBLIC_BASE_URL
   const blobs = options.blobStore ?? new FsBlobStore(join(dataDir, BLOB_DIRNAME))
-  const tenant = (await SingleTenantProvider.open(db, blobs, dataDir)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, blobs, {
+      dataDir,
+      urls: {
+        publicBaseUrl,
+        appUrl: options.appUrl ?? TEST_APP_URL,
+        mcpUrl: options.mcpUrl ?? `${publicBaseUrl}/mcp`,
+      },
+    })).resolve()
   const vapidPublicKey = tenant.keys.vapid.keys.publicKey
   const signingKey = tenant.keys.signing
   const app = createApp({
     tenant,
-    publicBaseUrl,
-    appUrl: options.appUrl ?? TEST_APP_URL,
-    mcpUrl: options.mcpUrl ?? `${publicBaseUrl}/mcp`,
     externalIdp: options.externalIdp,
     trustProxy: options.trustProxy ?? false,
     authTuning: { ...tuning, throttle: { ...FAST_THROTTLE, ...tuning.throttle } },

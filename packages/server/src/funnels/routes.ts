@@ -24,8 +24,6 @@ import {
 export interface FunnelRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Where intake is served, so each form can be listed with the URL a website posts to. */
-  publicBaseUrl: string
   /** Told when a funnel is renamed, created or deleted — ADR-0010. */
   changes: ChangeFeed
   /** Test sends only; tests substitute the platform. */
@@ -68,7 +66,7 @@ function present(funnel: FunnelRecord, base: string) {
 /** Funnels — ADR-0009. Open to any credential acting for the user (ADR-0007). */
 export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
-  const base = trimTrailingSlashes(deps.publicBaseUrl)
+  const base = trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)
   const one = (c: Context, result: Result<FunnelRecord, FunnelError>, status: ContentfulStatusCode = 200) =>
     result.ok ? c.json({ funnel: present(result.value, base) }, status) : fail(c, result.error)
   const all = (c: Context, funnels: FunnelRecord[]) =>

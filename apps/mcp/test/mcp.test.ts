@@ -678,7 +678,6 @@ describe('mcp lead tools', () => {
     const sender = recordingSender()
     const swept = await sweepUnsentEmails({
       tenant: testApp.tenant,
-      appUrl: TEST_PUBLIC_BASE_URL,
       createSender: sender.factory,
       retry: { maxAttempts: 1, jitterRatio: 0 },
     })

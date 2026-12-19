@@ -231,7 +231,11 @@ async function main(): Promise<void> {
   const here = fileURLToPath(new URL('.', import.meta.url))
   const dataDir = resolve(process.env['PHILO_DATA_DIR'] || resolve(here, '../../../apps/standalone/data'))
   const db = openDatabase(dataDir)
-  const tenant = (await SingleTenantProvider.open(db, new FsBlobStore(join(dataDir, BLOB_DIRNAME)), dataDir)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, new FsBlobStore(join(dataDir, BLOB_DIRNAME)), {
+    dataDir,
+    // The seed sends nothing; the addresses only fill the tenant context.
+    urls: { publicBaseUrl: 'http://localhost:3000', appUrl: 'http://localhost:3000', mcpUrl: 'http://localhost:3000/mcp' },
+  })).resolve()
   try {
     if (db.select({ id: users.id }).from(users).limit(1).all().length > 0) {
       console.error(`${dataDir} already has an account. Seed a fresh data directory: delete it, or set PHILO_DATA_DIR.`)

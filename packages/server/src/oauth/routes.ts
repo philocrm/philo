@@ -77,14 +77,10 @@ const MAX_NAME_LENGTH = 200
 export interface OAuthDeps {
   /** The tenant whose clients and grants these are — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Externally reachable origin. The issuer, and what every advertised URL is built from. */
-  publicBaseUrl: string
   trustProxy: boolean
   guards: AuthGuards
   /** Signs id_tokens; published at `/oauth/jwks`. */
   signingKey: SigningKey
-  /** The MCP app's URL — a resource a token may name besides this server. */
-  mcpUrl: string
 }
 
 /** A form or query value, when it is a string rather than an uploaded file. */
@@ -209,7 +205,7 @@ async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unk
  * forwards it to the API. Clients differ on whether the identifier includes a
  * path, so the bare base URL and the API prefix name the instance too.
  */
-function resourceMatches(deps: Pick<OAuthDeps, 'publicBaseUrl' | 'mcpUrl'>, resource: string): boolean {
+function resourceMatches(deps: Pick<OAuthDeps, 'tenant'>, resource: string): boolean {
   let normalized: string
   try {
     const url = new URL(resource)
@@ -218,7 +214,7 @@ function resourceMatches(deps: Pick<OAuthDeps, 'publicBaseUrl' | 'mcpUrl'>, reso
   } catch {
     return false
   }
-  return [deps.publicBaseUrl, `${deps.publicBaseUrl}/api/v1`, deps.mcpUrl].includes(normalized)
+  return [deps.tenant.urls.publicBaseUrl, `${deps.tenant.urls.publicBaseUrl}/api/v1`, deps.tenant.urls.mcpUrl].includes(normalized)
 }
 
 /**
@@ -321,7 +317,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
   // from the socket — so behind the TLS-terminating proxy DESIGN.md deploys
   // against, the server would compute `http://host` while the browser sends
   // `https://host`, and approval would rest entirely on `Sec-Fetch-Site`.
-  routes.use('/authorize', csrf({ origin: new URL(deps.publicBaseUrl).origin }))
+  routes.use('/authorize', csrf({ origin: new URL(deps.tenant.urls.publicBaseUrl).origin }))
 
   routes.get('/authorize', async (c) => {
     const check = await checkAuthorizeRequest(deps, c.req.query())
@@ -520,7 +516,7 @@ async function idToken(deps: OAuthDeps, subject: GrantSubject, nonce: string | n
   const { sub, ...rest } = claims
   const jwt = new SignJWT({ ...rest, ...(nonce === null ? {} : { nonce }) })
     .setProtectedHeader({ alg: ID_TOKEN_ALG, kid: deps.signingKey.kid, typ: 'JWT' })
-    .setIssuer(deps.publicBaseUrl)
+    .setIssuer(deps.tenant.urls.publicBaseUrl)
     .setSubject(sub)
     .setAudience(subject.clientId)
     .setIssuedAt()
@@ -676,15 +672,15 @@ function parseBasicAuth(header: string | undefined): { clientId: string; clientS
  * Discovery, mounted at `/.well-known`. Public, and read by clients that have
  * no credential yet — which is the whole point of them.
  */
-export function createWellKnownRoutes(deps: { publicBaseUrl: string }): Hono {
+export function createWellKnownRoutes(deps: { tenant: PhiloTenantContext }): Hono {
   const routes = new Hono()
   routes.use('/*', cors())
   const prefix = '/.well-known'
   for (const path of [AUTHORIZATION_SERVER_METADATA_PATH, OPENID_CONFIGURATION_PATH]) {
-    routes.get(path.slice(prefix.length), (c) => c.json(authorizationServerMetadata(deps.publicBaseUrl)))
+    routes.get(path.slice(prefix.length), (c) => c.json(authorizationServerMetadata(deps.tenant.urls.publicBaseUrl)))
   }
   routes.get(PROTECTED_RESOURCE_METADATA_PATH.slice(prefix.length), (c) =>
-    c.json(protectedResourceMetadata(deps.publicBaseUrl, deps.publicBaseUrl)),
+    c.json(protectedResourceMetadata(deps.tenant.urls.publicBaseUrl, deps.tenant.urls.publicBaseUrl)),
   )
   return routes
 }

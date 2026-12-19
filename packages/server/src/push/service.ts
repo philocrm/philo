@@ -77,8 +77,6 @@ export type SendPush = (subscription: StoredSubscription, payload: string) => Pr
 export interface PushDeps {
   /** The tenant whose devices are reached — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Builds the URL a tap opens, as it does on the email path. */
-  appUrl: string
   vapidKeys: VapidKeys
   send?: SendPush | undefined
   /** Whose devices count — ADR-0012. Unset: roles live on the account. */
@@ -286,7 +284,7 @@ async function sendLeadPush(
     const send = deps.send ?? (await buildSender(deps))
     if (send === undefined) return
 
-    const payload = JSON.stringify(build(lead, deps.appUrl))
+    const payload = JSON.stringify(build(lead, deps.tenant.urls.appUrl))
     await Promise.all(
       subscriptions.map((subscription) =>
         slots(async () => {
@@ -347,7 +345,7 @@ export async function sendPushToUsers(
 
 /** Undefined when there is no usable VAPID subject, which is a send that cannot be signed. */
 async function buildSender(deps: PushDeps): Promise<SendPush | undefined> {
-  const subject = vapidSubject(deps.appUrl, await firstAdminEmail(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS))
+  const subject = vapidSubject(deps.tenant.urls.appUrl, await firstAdminEmail(deps.tenant.db, deps.access ?? ROLES_ON_ACCOUNTS))
   if (subject === undefined) {
     console.warn(
       'push: no VAPID contact could be determined, so no notification was sent. ' +

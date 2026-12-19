@@ -3,7 +3,7 @@ import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
-import { configWarnings, type Config } from './config.ts'
+import { configWarnings, tenantUrlsOf, type Config } from './config.ts'
 import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
 import { ChangeFeed } from './events/feed.ts'
 import { accessPolicyOf } from './auth/access.ts'
@@ -55,14 +55,17 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   const blobs = openConfiguredBlobStore(config)
   // The tenant's keys are in its settings; an older release's key files in the
   // data dir are imported once — ADR-0029.
-  const tenancy = await SingleTenantProvider.open(db, blobs, config.dataDir)
+  const tenancy = await SingleTenantProvider.open(db, blobs, {
+    dataDir: config.dataDir,
+    urls: tenantUrlsOf(config),
+  })
   for (const tenant of tenancy.tenants()) startBlobUpkeep(tenant)
 
   // Links in emails and notifications open the PWA, wherever it is served.
   const createSender = createSmtpSender(smtpGreetingName(config.publicBaseUrl))
   // Roles live on the account unless an external IdP grants them by scope — ADR-0012.
   const access = accessPolicyOf(config.externalIdp)
-  const emailDeps: EmailDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access }
+  const emailDeps: EmailDeps = { tenant: tenancy.resolve(), createSender, access }
 
   const vapid = tenancy.resolve().keys.vapid
   // Queued ahead of any request: the server is not listening yet.
@@ -70,9 +73,9 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     console.error('push: could not drop subscriptions for the old VAPID keys', error)
   })
 
-  const pushDeps = { tenant: tenancy.resolve(), appUrl: config.appUrl, vapidKeys: vapid.keys, access }
+  const pushDeps = { tenant: tenancy.resolve(), vapidKeys: vapid.keys, access }
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
-  startDigestRunner({ tenant: tenancy.resolve(), appUrl: config.appUrl, createSender, access, push: pushDeps })
+  startDigestRunner({ tenant: tenancy.resolve(), createSender, access, push: pushDeps })
   const liveFeed = new LiveFeed()
   const changeFeed = new ChangeFeed()
   startWebhookDelivery(tenancy.resolve(), changeFeed)
@@ -81,16 +84,13 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   // The one unattended writer — ADR-0014. Publishes its own moves.
   startRuleRunner(tenancy.resolve(), changeFeed)
   // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
-  startReplyNotifications({ tenant: tenancy.resolve(), appUrl: config.appUrl, changes: changeFeed, live: liveFeed, push: pushDeps })
+  startReplyNotifications({ tenant: tenancy.resolve(), changes: changeFeed, live: liveFeed, push: pushDeps })
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
   startMessageSender({ tenant: tenancy.resolve(), createSender, changes: changeFeed })
 
   const app = createApp({
     tenant: tenancy.resolve(),
     access,
-    publicBaseUrl: config.publicBaseUrl,
-    appUrl: config.appUrl,
-    mcpUrl: config.mcpUrl,
     externalIdp: config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp),
     liveFeed,
     changeFeed,
@@ -104,7 +104,7 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     onLeadCreated: combineLeadCreatedHooks(
       createLeadEmailHook(emailDeps),
       createLeadPushHook(pushDeps),
-      createLiveLeadHook({ tenant: tenancy.resolve(), appUrl: config.appUrl, feed: liveFeed }),
+      createLiveLeadHook({ tenant: tenancy.resolve(), feed: liveFeed }),
     ),
   })
 

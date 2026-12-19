@@ -20,7 +20,6 @@ import {
   jsonPost,
   operatorAuth,
   setupAdmin,
-  TEST_APP_URL,
   type TestApp,
 } from './support/app.ts'
 
@@ -119,7 +118,7 @@ function authed(authorization: string, body: unknown): RequestInit {
 function pushDeps(testApp: TestApp): PushDeps {
   return {
     tenant: testApp.tenant,
-    appUrl: TEST_APP_URL,
+   
     vapidKeys: testApp.tenant.keys.vapid.keys,
   }
 }

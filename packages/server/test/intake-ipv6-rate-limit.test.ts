@@ -13,7 +13,6 @@ import {
   defaultFormKey,
   recordingSender,
   setupAdmin,
-  TEST_APP_URL,
   withServer,
   type TestApp,
 } from './support/app.ts'
@@ -62,7 +61,7 @@ function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed)
   const sender = recordingSender()
   const emailDeps: EmailDeps = {
     tenant: testApp.tenant,
-    appUrl: TEST_APP_URL,
+   
     createSender: sender.factory,
     retry: { maxAttempts: 1, jitterRatio: 0 },
   }
@@ -71,12 +70,12 @@ function wireNotifications(testApp: TestApp, pushSend: SendPush, live: LiveFeed)
       createLeadEmailHook(emailDeps),
       createLeadPushHook({
         tenant: testApp.tenant,
-        appUrl: TEST_APP_URL,
+       
         // Unused: `send` below is what delivers, so the real key pair is never read.
         vapidKeys: { publicKey: testApp.vapidPublicKey, privateKey: 'unused' },
         send: pushSend,
       }),
-      createLiveLeadHook({ tenant: testApp.tenant, appUrl: TEST_APP_URL, feed: live }),
+      createLiveLeadHook({ tenant: testApp.tenant, feed: live }),
     ) ?? (() => {})
   return { sender, notify }
 }

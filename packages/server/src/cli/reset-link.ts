@@ -3,7 +3,7 @@ import { SingleTenantProvider } from '../tenancy/single-tenant.ts'
 import { eq } from 'drizzle-orm'
 import { accessPolicyOf } from '../auth/access.ts'
 import { normalizeEmail } from '../auth/credentials.ts'
-import { loadConfig } from '../config.ts'
+import { loadConfig, tenantUrlsOf } from '../config.ts'
 import { closeDatabase, openConfiguredDatabase } from '../db/index.ts'
 import { users } from '../db/schema.ts'
 import { linkUrl } from '../users/links.ts'
@@ -29,7 +29,10 @@ export async function runResetLink(address: string, env: NodeJS.ProcessEnv, io: 
     return 2
   }
   const db = await openConfiguredDatabase(config)
-  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), config.dataDir)).resolve()
+  const tenant = (await SingleTenantProvider.open(db, openConfiguredBlobStore(config), {
+    dataDir: config.dataDir,
+    urls: tenantUrlsOf(config),
+  })).resolve()
   try {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
     if (row === undefined) {
@@ -42,7 +45,7 @@ export async function runResetLink(address: string, env: NodeJS.ProcessEnv, io: 
       io.err(result.error === 'account_disabled' ? `${email} is deactivated; an admin can reactivate it.` : result.error)
       return 1
     }
-    io.out(linkUrl(config.publicBaseUrl, result.value.token))
+    io.out(linkUrl(tenant.urls.publicBaseUrl, result.value.token))
     io.err(`Valid until ${result.value.expiresAt.toISOString()}, once.`)
     return 0
   } finally {

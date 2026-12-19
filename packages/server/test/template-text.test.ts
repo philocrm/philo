@@ -16,6 +16,7 @@ import {
   recordingSender,
   settle,
   setupAdmin,
+  TEST_APP_URL,
   TEST_EMAIL_SETTINGS,
   type TestApp,
 } from './support/app.ts'
@@ -29,7 +30,7 @@ import {
 const TEMPLATES = '/api/v1/settings/email/templates'
 const ACK = `${TEMPLATES}/new_lead_ack`
 const NOTIFY = `${TEMPLATES}/new_lead_notify`
-const APP_URL = 'https://crm.example.com'
+const APP_URL = TEST_APP_URL
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -64,7 +65,7 @@ async function arrivalEmails(testApp: TestApp, lead: Record<string, unknown>) {
   const sender = recordingSender()
   const leadId = await submitLead(testApp, lead)
   await sendNewLeadEmails(
-    { tenant: testApp.tenant, appUrl: APP_URL, createSender: sender.factory, retry: { maxAttempts: 1, jitterRatio: 0 } },
+    { tenant: testApp.tenant, createSender: sender.factory, retry: { maxAttempts: 1, jitterRatio: 0 } },
     leadId,
   )
   const notify = sender.sent.find((email) => email.subject.startsWith('New lead'))

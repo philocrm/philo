@@ -166,12 +166,8 @@ export interface AppOptions {
    */
   tenant: PhiloTenantContext
   trustProxy: boolean
-  /** Externally reachable origin of this server. The built-in IdP's issuer. */
-  publicBaseUrl: string
   /** Where the PWA is served: the first-party redirect URI, and links in emails. */
-  appUrl: string
   /** Where the MCP app is served — a resource a token may be issued for. */
-  mcpUrl: string
   /** Replaces the built-in IdP when set — ADR-0006. */
   externalIdp?: ExternalIdp | undefined
   /** Where roles are decided — ADR-0012. Unset: as `externalIdp` implies. */
@@ -230,7 +226,7 @@ function signInConfig(options: AppOptions) {
     }
   }
   return {
-    issuer: options.publicBaseUrl,
+    issuer: options.tenant.urls.publicBaseUrl,
     clientId: FIRST_PARTY_CLIENT_ID,
     scope: `${OPENID_SCOPE} ${OPERATOR_SCOPE}`,
     resource: [],
@@ -256,7 +252,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   const people = {
     tenant: options.tenant,
     mode: { policy: deps.access ?? accessPolicyOf(options.externalIdp), builtIn: options.externalIdp === undefined },
-    publicBaseUrl: options.publicBaseUrl,
     guards: authGuards,
   }
   const requireAuth = createRequireAuth(options.externalIdp)
@@ -271,7 +266,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // before it has a credential. Unhashed and rewritten by an upgrade, so it
   // must revalidate.
   app.get('/llms.txt', (c) =>
-    c.text(llmsTxt(options.publicBaseUrl, options.mcpUrl), 200, { 'Cache-Control': 'no-cache' }),
+    c.text(llmsTxt(options.tenant.urls.publicBaseUrl, options.tenant.urls.mcpUrl), 200, { 'Cache-Control': 'no-cache' }),
   )
 
   // The upload route holds one of these slots while it buffers a body. With
@@ -337,7 +332,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       changes,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       attachmentUploads,
-      appUrl: options.appUrl,
       messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, changes },
     }),
   )
@@ -346,7 +340,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/funnels`,
     createFunnelRoutes({
       tenant: options.tenant,
-      publicBaseUrl: options.publicBaseUrl,
       changes,
       conversionTuning: options.conversionTuning,
     }),
@@ -383,7 +376,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/settings`,
     createSettingsRoutes({
       tenant: options.tenant,
-      appUrl: options.appUrl,
       createEmailSender: options.createEmailSender,
     }),
   )
@@ -394,7 +386,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     // Written as the app starts; the IdP's own routes wait for it, since every
     // grant they issue references the client's row. A failure is logged here
     // and answers 500 on those routes rather than taking the app down.
-    const firstParty = ensureFirstPartyClient(options.tenant, options.appUrl)
+    const firstParty = ensureFirstPartyClient(options.tenant, options.tenant.urls.appUrl)
     firstParty.catch((error: unknown) => console.error('could not write the first-party OAuth client', error))
     app.use('/oauth/*', async (_c, next) => {
       await firstParty
@@ -404,8 +396,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       LINK_PATH,
       createAccountLinkRoutes({
         tenant: options.tenant,
-        publicBaseUrl: options.publicBaseUrl,
-        appUrl: options.appUrl,
         trustProxy: options.trustProxy,
         guards: authGuards,
       }),
@@ -414,14 +404,12 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       '/oauth',
       createOAuthRoutes({
         tenant: options.tenant,
-        publicBaseUrl: options.publicBaseUrl,
-        mcpUrl: options.mcpUrl,
         trustProxy: options.trustProxy,
         guards: authGuards,
         signingKey: options.tenant.keys.signing,
       }),
     )
-    app.route('/.well-known', createWellKnownRoutes({ publicBaseUrl: options.publicBaseUrl }))
+    app.route('/.well-known', createWellKnownRoutes({ tenant: options.tenant }))
   }
 
   // Deliberately unauthenticated, cross-origin, and form-encoding-friendly: the
@@ -445,15 +433,13 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     '/conversions/google',
     createGoogleCallbackRoutes({
       tenant: options.tenant,
-      publicBaseUrl: options.publicBaseUrl,
-      appUrl: options.appUrl,
       conversionTuning: options.conversionTuning,
     }),
   )
 
   // The one page the PWA frames: the email template preview, which needs a
   // policy of its own (email/preview-frame.ts).
-  app.route(EMAIL_PREVIEW_FRAME_PATH, createEmailPreviewFrameRoutes({ appUrl: options.appUrl }))
+  app.route(EMAIL_PREVIEW_FRAME_PATH, createEmailPreviewFrameRoutes({ appUrl: options.tenant.urls.appUrl }))
 
   // Headless: nothing here is a page, so a miss is JSON for any client.
   app.notFound((c) => c.json({ error: 'not_found' }, 404))

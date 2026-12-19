@@ -37,7 +37,6 @@ export const FOLLOW_UPS_PATH = '/follow-ups'
 export interface DigestDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  appUrl: string
   createSender?: EmailSenderFactory | undefined
   access?: AccessPolicy | undefined
   /** Unset: no push, as when VAPID keys are not loaded (tests). */
@@ -203,7 +202,7 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
 
     const config = await readEmailSettings(db)
     if (isEmailConfigured(config)) {
-      const { subject, html } = renderDigestEmail(due, deps.appUrl, config.businessName)
+      const { subject, html } = renderDigestEmail(due, deps.tenant.urls.appUrl, config.businessName)
       const send = (deps.createSender ?? smtpSender)(config)
       // One message each: colleagues' addresses are not shared on a header,
       // and one refused address does not cost the others theirs.
@@ -229,7 +228,7 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
         {
           title: digestHeadline(due),
           body: due.total > 3 ? `${names} and ${due.total - 3} more` : names,
-          navigate: `${base(deps.appUrl)}${FOLLOW_UPS_PATH}`,
+          navigate: `${base(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
           tag: 'philo-follow-ups',
         },
         'follow-up digest',

@@ -18,9 +18,7 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 export interface AccountLinkDeps {
   tenant: PhiloTenantContext
-  publicBaseUrl: string
   /** Where a person lands once their password is set: the PWA, which signs them in. */
-  appUrl: string
   trustProxy: boolean
   guards: AuthGuards
 }
@@ -43,7 +41,7 @@ export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
     c.res.headers.set('Cache-Control', 'no-store')
   })
   routes.use('/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.html(renderLinkGone(), 400) }))
-  routes.use('/*', csrf({ origin: new URL(deps.publicBaseUrl).origin }))
+  routes.use('/*', csrf({ origin: new URL(deps.tenant.urls.publicBaseUrl).origin }))
 
   const usable = async (token: string) => {
     const link = await findUsableLink(deps.tenant.db, token)
@@ -120,7 +118,7 @@ export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
     )
     if (!used) return c.html(renderLinkGone(), 410)
     deps.guards.throttle.reset(key)
-    return c.redirect(deps.appUrl, 302)
+    return c.redirect(deps.tenant.urls.appUrl, 302)
   })
 
   return routes

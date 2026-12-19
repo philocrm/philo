@@ -39,8 +39,6 @@ const MAX_FAILURE_DETAIL = 400
 export interface EmailDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Builds `{{lead_url}}`, so the operator's notification links somewhere real. */
-  appUrl: string
   /** Tests substitute one. Production leaves it unset and gets SMTP. */
   createSender?: EmailSenderFactory | undefined
   /** Attempt count and backoff curve. Defaults are the production ones. */
@@ -320,7 +318,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
       businessName: config.businessName,
       fromName: config.fromName,
       funnelName: funnel?.name ?? '',
-      appUrl: deps.appUrl,
+      appUrl: deps.tenant.urls.appUrl,
     })
     const send = (deps.createSender ?? smtpSender)(config)
 

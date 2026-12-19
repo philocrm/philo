@@ -750,6 +750,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
  * Settings that load but are probably not what the operator meant, for boot
  * to print. Each is legal on purpose, so it warns rather than refusing.
  */
+/** The operator's web addresses: the single tenant's, on a self-hosted instance — ADR-0029. */
+export function tenantUrlsOf(config: Pick<Config, 'publicBaseUrl' | 'appUrl' | 'mcpUrl'>): {
+  publicBaseUrl: string
+  appUrl: string
+  mcpUrl: string
+} {
+  return { publicBaseUrl: config.publicBaseUrl, appUrl: config.appUrl, mcpUrl: config.mcpUrl }
+}
+
 export function configWarnings(config: Pick<Config, 'externalIdp'>): string[] {
   const warnings: string[] = []
   const idp = config.externalIdp

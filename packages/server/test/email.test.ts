@@ -23,11 +23,12 @@ import {
   recordingSender,
   settle,
   setupAdmin,
+  TEST_APP_URL,
   TEST_EMAIL_SETTINGS,
   type TestApp,
 } from './support/app.ts'
 
-const PUBLIC_BASE_URL = 'https://crm.example.com'
+const PUBLIC_BASE_URL = TEST_APP_URL
 
 beforeEach(() => {
   // The service logs every skip and every failure. Tests assert on behaviour,
@@ -85,7 +86,6 @@ function byTemplate(sent: OutgoingEmail[], subjectFragment: string): OutgoingEma
 function onceDeps(testApp: TestApp, factory: EmailSenderFactory): EmailDeps {
   return {
     tenant: testApp.tenant,
-    appUrl: PUBLIC_BASE_URL,
     createSender: factory,
     retry: { maxAttempts: 1, jitterRatio: 0 },
   }
@@ -392,18 +392,17 @@ describe('sendNewLeadEmails', () => {
   })
 })
 
-describe('retrying a failed send', () => {
-  /** Deps whose retries queue on the fake schedule instead of a real timer. */
-  function retryDeps(testApp: TestApp, factory: EmailSenderFactory, schedule: ScheduleRetry, attempts = 5) {
-    return {
-      tenant: testApp.tenant,
-      appUrl: PUBLIC_BASE_URL,
-      createSender: factory,
-      retry: { maxAttempts: attempts, jitterRatio: 0 },
-      scheduleRetry: schedule,
-    }
+/** Deps whose retries queue on the fake schedule instead of a real timer. */
+function retryDeps(testApp: TestApp, factory: EmailSenderFactory, schedule: ScheduleRetry, attempts = 5) {
+  return {
+    tenant: testApp.tenant,
+    createSender: factory,
+    retry: { maxAttempts: attempts, jitterRatio: 0 },
+    scheduleRetry: schedule,
   }
+}
 
+describe('retrying a failed send', () => {
   it('gets the message through on a later attempt', async () => {
     const testApp = await createTestApp()
     await setupAdmin(testApp)

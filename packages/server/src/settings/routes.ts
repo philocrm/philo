@@ -30,8 +30,6 @@ import { isDigestHour, isTimezone, readSchedule, writeDigestHour, writeTimezone 
 export interface SettingsRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
-  /** Builds `{{lead_url}}` in a template preview, as it does on the send path. */
-  appUrl: string
   createEmailSender?: EmailSenderFactory | undefined
 }
 
@@ -185,7 +183,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
 
-    const result = await updateEmailTemplate(deps.tenant, deps.appUrl, funnelId, trigger, body)
+    const result = await updateEmailTemplate(deps.tenant, deps.tenant.urls.appUrl, funnelId, trigger, body)
     if (!result.ok) return templateError(c, result)
     return c.json({ template: result.value })
   })
@@ -213,7 +211,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
 
-    const result = await previewEmailTemplate(deps.tenant, deps.appUrl, funnelId, trigger, body)
+    const result = await previewEmailTemplate(deps.tenant, deps.tenant.urls.appUrl, funnelId, trigger, body)
     if (!result.ok) return templateError(c, result)
     return c.json({ preview: result.value })
   })
@@ -232,7 +230,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     const body = await readJsonBody(c)
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
 
-    const rendered = await previewEmailTemplate(deps.tenant, deps.appUrl, funnelId, trigger, body)
+    const rendered = await previewEmailTemplate(deps.tenant, deps.tenant.urls.appUrl, funnelId, trigger, body)
     if (!rendered.ok) return templateError(c, rendered)
 
     // Sent as the funnel sends it: its sender name and reply-to, not the instance's.

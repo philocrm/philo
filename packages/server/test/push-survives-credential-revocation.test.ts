@@ -11,7 +11,6 @@ import {
   jsonPost,
   operatorAuth,
   setupAdmin,
-  TEST_APP_URL,
   TEST_PUBLIC_BASE_URL,
   type TestApp,
 } from './support/app.ts'
@@ -61,7 +60,7 @@ async function appWithPush(send: SendPush): Promise<TestApp> {
     get tenant() {
       return testApp.tenant
     },
-    appUrl: TEST_APP_URL,
+   
     vapidKeys: { publicKey: 'test-public-key', privateKey: 'test-private-key' },
     send,
   })

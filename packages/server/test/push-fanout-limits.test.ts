@@ -20,7 +20,6 @@ import {
   operatorAuth,
   rawRows,
   setupAdmin,
-  TEST_APP_URL,
   type TestApp,
 } from './support/app.ts'
 
@@ -321,7 +320,7 @@ async function appWithLeadPush(): Promise<TestApp> {
     onLeadCreated: (lead) => {
       createLeadPushHook({
         tenant: testApp.tenant,
-        appUrl: TEST_APP_URL,
+       
         vapidKeys: readVapidKeys(testApp),
       })(lead)
     },

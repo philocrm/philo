@@ -297,7 +297,10 @@ describe('roles (ADR-0012)', () => {
     // Confirmed at upgrade time, so an external-IdP account's keys get the full window.
     expect(owner!.confirmed!.getTime()).toBeGreaterThanOrEqual(before - 1000)
 
-    const tenant = (await SingleTenantProvider.open(db, new FsBlobStore(join(dataDir, BLOB_DIRNAME)), dataDir)).resolve()
+    const tenant = (await SingleTenantProvider.open(db, new FsBlobStore(join(dataDir, BLOB_DIRNAME)), {
+      dataDir,
+      urls: { publicBaseUrl: 'https://crm.example.com', appUrl: 'https://crm.example.com', mcpUrl: 'https://crm.example.com/mcp' },
+    })).resolve()
     const principal = await resolvePrincipal({ tenant, trustProxy: false }, key)
     expect(principal).toMatchObject({ role: 'admin', actor: 'api_key:1' })
   })

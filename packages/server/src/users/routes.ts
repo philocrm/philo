@@ -29,8 +29,6 @@ export const MAX_NAME_LENGTH = 200
 export interface UserRoutesDeps {
   tenant: PhiloTenantContext
   mode: PeopleMode
-  /** Where invite and reset links open: the built-in IdP's origin. */
-  publicBaseUrl: string
   /** The built-in IdP's password budget. Undefined with an external IdP, which has no passwords. */
   guards: AuthGuards | undefined
 }
@@ -96,7 +94,7 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     if (!result.ok) return fail(c, result.error)
     const { person, link } = result.value
     return c.json(
-      { user: person, inviteUrl: linkUrl(deps.publicBaseUrl, link.token), expiresAt: link.expiresAt.toISOString() },
+      { user: person, inviteUrl: linkUrl(deps.tenant.urls.publicBaseUrl, link.token), expiresAt: link.expiresAt.toISOString() },
       201,
     )
   })
@@ -127,7 +125,7 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     const result = await reinvitePerson(tenant, mode, id, currentUser(c).id)
     if (!result.ok) return fail(c, result.error)
     const { person, link } = result.value
-    return c.json({ user: person, inviteUrl: linkUrl(deps.publicBaseUrl, link.token), expiresAt: link.expiresAt.toISOString() })
+    return c.json({ user: person, inviteUrl: linkUrl(deps.tenant.urls.publicBaseUrl, link.token), expiresAt: link.expiresAt.toISOString() })
   })
 
   routes.post('/:id/reset-link', async (c) => {
@@ -136,7 +134,7 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await issueResetLink(tenant, mode, id, currentUser(c).id)
     if (!result.ok) return fail(c, result.error)
-    return c.json({ resetUrl: linkUrl(deps.publicBaseUrl, result.value.token), expiresAt: result.value.expiresAt.toISOString() })
+    return c.json({ resetUrl: linkUrl(deps.tenant.urls.publicBaseUrl, result.value.token), expiresAt: result.value.expiresAt.toISOString() })
   })
 
   return routes
