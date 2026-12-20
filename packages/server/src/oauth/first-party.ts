@@ -1,4 +1,5 @@
 import { oauthClients } from '../db/schema.ts'
+import { perTenant } from '../db/dialect.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 /**
@@ -34,5 +35,5 @@ export async function ensureFirstPartyClient(ctx: Pick<PhiloTenantContext, 'db'>
   await ctx.db
     .insert(oauthClients)
     .values({ clientId: FIRST_PARTY_CLIENT_ID, ...values })
-    .onConflictDoUpdate({ target: oauthClients.clientId, set: values })
+    .onConflictDoUpdate({ target: perTenant(oauthClients, oauthClients.clientId), set: values })
 }

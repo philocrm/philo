@@ -38,6 +38,7 @@ const pgTables = tables(pgSchema, PgTable)
  */
 const PG_TENANT_KEYS: Record<string, { primary?: string[]; uniques?: string[] }> = {
   settings: { primary: ['settings_tenant_key_pk'] },
+  oauthClients: { primary: ['oauth_clients_tenant_client_pk'] },
   users: { uniques: ['users_tenant_email_idx', 'users_tenant_external_subject_idx'] },
 }
 
@@ -80,12 +81,17 @@ interface ForeignKeyLike {
   reference: () => { columns: { name: string }[]; foreignColumns: { name: string }[]; foreignTable: Table }
 }
 
+/** A Postgres reference may also carry the tenant (ADR-0029): compared without it. */
+function untenanted(columns: { name: string }[]): string[] {
+  return columns.map((column) => column.name).filter((name) => name !== 'tenant_id')
+}
+
 function references(keys: ForeignKeyLike[]): string[] {
   return keys
     .map((key) => {
       const ref = key.reference()
-      const from = ref.columns.map((column) => column.name).join(',')
-      const to = ref.foreignColumns.map((column) => column.name).join(',')
+      const from = untenanted(ref.columns).join(',')
+      const to = untenanted(ref.foreignColumns).join(',')
       return `${from}->${getTableName(ref.foreignTable)}(${to})`
     })
     .toSorted()

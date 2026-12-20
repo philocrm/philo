@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { closeDatabase, type Db } from '../src/db/index.ts'
 import { DB_KIND } from '../src/db/kind.ts'
 import { openPostgres } from '../src/db/pg/index.ts'
-import { leads, pipelines, settings, stages, users } from '../src/db/schema.ts'
+import { leads, oauthClients, pipelines, settings, stages, users } from '../src/db/schema.ts'
+import { getClient, registerClient } from '../src/oauth/clients.ts'
+import { ensureFirstPartyClient, FIRST_PARTY_CLIENT_ID } from '../src/oauth/first-party.ts'
 import { cleanupTestApps, createTestApp, rawRows, type TestApp } from './support/app.ts'
 
 /*
@@ -35,6 +37,15 @@ async function addLead(db: Db, email: string): Promise<number> {
     .values({ currentStageId: stage!.id, email, source: 'test' })
     .returning({ id: leads.id })
   return row!.id
+}
+
+/** The first-party client's URI as one business sees it. */
+async function firstParty(db: Db): Promise<(string | null)[]> {
+  const rows = await db
+    .select({ uri: oauthClients.clientUri })
+    .from(oauthClients)
+    .where(eq(oauthClients.clientId, FIRST_PARTY_CLIENT_ID))
+  return rows.map((row) => row.uri)
 }
 
 describe.runIf(DB_KIND === 'postgres')('tenant isolation on Postgres', () => {
@@ -86,6 +97,27 @@ describe.runIf(DB_KIND === 'postgres')('tenant isolation on Postgres', () => {
       await db.insert(users).values({ email: 'same@example.com', passwordHash: 'x', role: 'admin' })
     }
     await expect(testApp.db.insert(users).values({ email: 'same@example.com', passwordHash: 'x' })).rejects.toThrow()
+  })
+
+  it('gives each business its own sign-in clients, the first-party one under the same id', async () => {
+    const { testApp, other } = await twoBusinesses()
+    const theirs = { ...testApp.tenant, tenantId: 'other-business', db: other }
+    await ensureFirstPartyClient(testApp.tenant, 'https://a.example.com')
+    await ensureFirstPartyClient(theirs, 'https://b.example.com')
+    // Twice: the upsert finds the business's own row, not the other's.
+    await ensureFirstPartyClient(theirs, 'https://b.example.com')
+    expect(await firstParty(testApp.db)).toEqual(['https://a.example.com'])
+    expect(await firstParty(other)).toEqual(['https://b.example.com'])
+
+    const registered = await registerClient(theirs, {
+      client_name: 'Agent',
+      redirect_uris: ['https://agent.example.com/callback'],
+      token_endpoint_auth_method: 'none',
+    })
+    expect(registered.ok).toBe(true)
+    const clientId = registered.ok ? registered.value.client_id : ''
+    expect(await getClient(theirs, clientId)).toBeDefined()
+    expect(await getClient(testApp.tenant, clientId)).toBeUndefined()
   })
 
   it("refuses a row written into another business's name", async () => {

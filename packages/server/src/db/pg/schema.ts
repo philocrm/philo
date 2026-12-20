@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   customType,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -647,20 +648,37 @@ export const apiKeys = pgTable('api_keys', {
  * access). Nobody types these in: an MCP client that wants OAuth registers
  * itself, so the table is written by strangers and pruned in clients.ts.
  */
-export const oauthClients = pgTable('oauth_clients', {
-  tenantId: tenantId(),
-  /** The `client_id` handed out at registration. A UUID; never guessed, only echoed. */
-  clientId: text('client_id').primaryKey(),
-  /** SHA-256 of the issued secret. Null for a public client (`token_endpoint_auth_method: none`). */
-  clientSecretHash: text('client_secret_hash'),
-  /** Whatever the client called itself. Untrusted display text — escape it. */
-  clientName: text('client_name'),
-  /** JSON array of registered redirect URIs. */
-  redirectUris: text('redirect_uris').notNull(),
-  clientUri: text('client_uri'),
-  tokenEndpointAuthMethod: text('token_endpoint_auth_method').notNull(),
-  createdAt: createdAt(),
-})
+export const oauthClients = pgTable(
+  'oauth_clients',
+  {
+    tenantId: tenantId(),
+    /**
+     * The `client_id` handed out at registration. A UUID; never guessed, only
+     * echoed. Unique per tenant, so every tenant has the first-party client under
+     * the same fixed id — ADR-0029.
+     */
+    clientId: text('client_id').notNull(),
+    /** SHA-256 of the issued secret. Null for a public client (`token_endpoint_auth_method: none`). */
+    clientSecretHash: text('client_secret_hash'),
+    /** Whatever the client called itself. Untrusted display text — escape it. */
+    clientName: text('client_name'),
+    /** JSON array of registered redirect URIs. */
+    redirectUris: text('redirect_uris').notNull(),
+    clientUri: text('client_uri'),
+    tokenEndpointAuthMethod: text('token_endpoint_auth_method').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ name: 'oauth_clients_tenant_client_pk', columns: [table.tenantId, table.clientId] })],
+)
+
+/** A grant's client, in the grant's own tenant — ADR-0029. */
+function clientOf(table: { tenantId: AnyPgColumn; clientId: AnyPgColumn }, name: string) {
+  return foreignKey({
+    name,
+    columns: [table.tenantId, table.clientId],
+    foreignColumns: [oauthClients.tenantId, oauthClients.clientId],
+  }).onDelete('cascade')
+}
 
 /**
  * One-shot authorization codes. Hashed at rest for the same reason session
@@ -671,9 +689,7 @@ export const authorizationCodes = pgTable(
   {
     tenantId: tenantId(),
     codeHash: text('code_hash').primaryKey(),
-    clientId: text('client_id')
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -689,7 +705,10 @@ export const authorizationCodes = pgTable(
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at').notNull(),
   },
-  (table) => [index('authorization_codes_expires_at_idx').on(table.expiresAt)],
+  (table) => [
+    index('authorization_codes_expires_at_idx').on(table.expiresAt),
+    clientOf(table, 'authorization_codes_tenant_client_fk'),
+  ],
 )
 
 export const accessTokens = pgTable(
@@ -697,9 +716,7 @@ export const accessTokens = pgTable(
   {
     tenantId: tenantId(),
     tokenHash: text('token_hash').primaryKey(),
-    clientId: text('client_id')
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -708,7 +725,10 @@ export const accessTokens = pgTable(
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at').notNull(),
   },
-  (table) => [index('access_tokens_expires_at_idx').on(table.expiresAt)],
+  (table) => [
+    index('access_tokens_expires_at_idx').on(table.expiresAt),
+    clientOf(table, 'access_tokens_tenant_client_fk'),
+  ],
 )
 
 /** Rotated on every use: redeeming one deletes it and issues its replacement. */
@@ -717,9 +737,7 @@ export const refreshTokens = pgTable(
   {
     tenantId: tenantId(),
     tokenHash: text('token_hash').primaryKey(),
-    clientId: text('client_id')
-      .notNull()
-      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
     userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -728,7 +746,10 @@ export const refreshTokens = pgTable(
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at').notNull(),
   },
-  (table) => [index('refresh_tokens_expires_at_idx').on(table.expiresAt)],
+  (table) => [
+    index('refresh_tokens_expires_at_idx').on(table.expiresAt),
+    clientOf(table, 'refresh_tokens_tenant_client_fk'),
+  ],
 )
 
 export const pushSubscriptions = pgTable(
