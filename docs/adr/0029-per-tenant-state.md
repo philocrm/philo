@@ -139,6 +139,11 @@ the SMTP conversation, as an unknown recipient is today. The single-tenant
 provider answers its one context when the domain is its configured reply
 domain.
 
+One message goes to one tenant, routed by its first accepted recipient. A
+recipient on another tenant's domain in the same message gets a temporary
+refusal (452), so the sending server delivers it again in a message of its
+own. The review-queue purge walks every tenant, like the other jobs.
+
 ### OAuth clients per tenant
 
 On Postgres, `oauth_clients` becomes keyed by `(tenant_id, client_id)`, and

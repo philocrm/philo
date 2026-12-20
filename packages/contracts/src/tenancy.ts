@@ -32,4 +32,10 @@ export interface TenancyProvider<Db> {
   resolve(request: TenantRequest): TenantContext<Db> | undefined
   /** Every tenant, for jobs that run per tenant. */
   tenants(): Iterable<TenantContext<Db>>
+  /**
+   * The tenant whose reply domain this is, for an inbound recipient —
+   * ADR-0029. Undefined: no tenant receives mail there, and the recipient is
+   * refused.
+   */
+  resolveByReplyDomain(domain: string): Promise<TenantContext<Db> | undefined>
 }

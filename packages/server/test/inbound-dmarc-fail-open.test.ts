@@ -1,3 +1,4 @@
+import { SingleTenantProvider } from '../src/tenancy/single-tenant.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { promises as dns } from 'node:dns'
 import { eq } from 'drizzle-orm'
@@ -82,7 +83,7 @@ async function setup(): Promise<{ testApp: TestApp; userId: number; leadId: numb
   const user = await operatorAuth(testApp, userId)
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
-    tenant: testApp.tenant,
+    tenants: new SingleTenantProvider(testApp.tenant),
     host: '127.0.0.1',
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },

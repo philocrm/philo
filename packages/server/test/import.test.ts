@@ -1,3 +1,4 @@
+import { SingleTenantProvider } from '../src/tenancy/single-tenant.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { createTransport } from 'nodemailer'
@@ -45,7 +46,7 @@ async function setup(options: { dmarcFails?: boolean } = {}) {
   const user = await operatorAuth(testApp, userId)
   await configureEmail(testApp, { replyDomain: REPLY_DOMAIN })
   receiver = await startReceiver({
-    tenant: testApp.tenant,
+    tenants: new SingleTenantProvider(testApp.tenant),
     host: '127.0.0.1',
     port: 0,
     quota: { leadBytes: 1024 * 1024, totalBytes: 2 * 1024 * 1024 },

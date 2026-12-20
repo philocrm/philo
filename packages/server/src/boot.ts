@@ -22,7 +22,7 @@ import { startConversionDelivery } from './conversions/dispatch.ts'
 import { startRuleRunner } from './rules/service.ts'
 import { startDigestRunner } from './digest/service.ts'
 import { startMessageSender } from './messages/service.ts'
-import { startReceiver } from './inbound/receiver.ts'
+import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
 export { loadConfig, type Config } from './config.ts'
 export { VERSION } from './version.ts'
@@ -116,7 +116,7 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     app,
     changes: { listen: (listener) => tenancy.resolve().feed.listen(listener) },
     onListening: () => {
-      onListening(config, db, emailDeps, () =>
+      onListening(config, db, tenancy, () =>
         forEachTenant(tenancy, 'email: unsent sweep', (tenant) => sweepUnsentEmails(emailDepsOf(tenant))),
       ).catch((error: unknown) => {
         console.error('startup after listening failed', error)
@@ -128,7 +128,7 @@ export async function bootServer(config: Config): Promise<BootedServer> {
 async function onListening(
   config: Config,
   db: Db,
-  emailDeps: EmailDeps,
+  tenancy: InboundTenants,
   sweepUnsent: () => Promise<void>,
 ): Promise<void> {
   console.log(`  public base url: ${config.publicBaseUrl}`)
@@ -176,7 +176,7 @@ async function onListening(
   // in memory, so this is what carries the guarantee across a restart — but a
   // mail server that is down must not hold up serving.
   void sweepUnsent()
-  startSmtpReceiver(config, emailDeps.tenant, emailSettings.replyDomain)
+  startSmtpReceiver(config, tenancy, emailSettings.replyDomain)
   for (const warning of configWarnings(config)) console.warn(`  note: ${warning}`)
   if (config.trustProxy) {
     // Worth stating positively: this is the setting that decides whether a header
@@ -202,13 +202,13 @@ async function onListening(
  * is reported and the rest keeps serving: replies then go to the funnel's
  * reply-to, as on an instance with no receiver.
  */
-function startSmtpReceiver(config: Config, tenant: PhiloTenantContext, replyDomain: string): void {
+function startSmtpReceiver(config: Config, tenants: InboundTenants, replyDomain: string): void {
   const receiver = config.smtpReceiver
   if (receiver === undefined) {
     console.log('  replies:         not received (set PHILO_SMTP_LISTEN to run the receiver, ADR-0020)')
     return
   }
-  startReceiver({ tenant, quota: config.attachmentQuota, ...receiver }).then(
+  startReceiver({ tenants, quota: config.attachmentQuota, ...receiver }).then(
     (running) => {
       console.log(`  replies:         receiving on ${receiver.host}:${running.port}`)
       if (replyDomain === '') {

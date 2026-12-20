@@ -2,6 +2,7 @@ import type { BlobStore, TenancyProvider, TenantContext } from '@philo/contracts
 import type { Db } from '../db/index.ts'
 import { ChangeFeed } from '../events/feed.ts'
 import { LiveFeed } from '../push/live.ts'
+import { readEmailSettings } from '../email/settings.ts'
 import { loadTenantKeys, type TenantKeys } from './keys.ts'
 
 /** The one tenant of an open-source instance. Opaque; never shown. */
@@ -41,16 +42,8 @@ export interface TenantUrls {
 export class SingleTenantProvider implements TenancyProvider<Db> {
   readonly context: PhiloTenantContext
 
-  constructor(db: Db, blobs: BlobStore, keys: TenantKeys, urls: TenantUrls, feeds: TenantFeeds = {}) {
-    this.context = {
-      tenantId: SINGLE_TENANT_ID,
-      db,
-      blobs,
-      keys,
-      urls,
-      feed: feeds.feed ?? new ChangeFeed(),
-      live: feeds.live ?? new LiveFeed(),
-    }
+  constructor(context: PhiloTenantContext) {
+    this.context = context
   }
 
   /**
@@ -63,7 +56,15 @@ export class SingleTenantProvider implements TenancyProvider<Db> {
     blobs: BlobStore,
     options: { dataDir: string | undefined; urls: TenantUrls } & TenantFeeds,
   ): Promise<SingleTenantProvider> {
-    return new SingleTenantProvider(db, blobs, await loadTenantKeys(db, options.dataDir), options.urls, options)
+    return new SingleTenantProvider({
+      tenantId: SINGLE_TENANT_ID,
+      db,
+      blobs,
+      keys: await loadTenantKeys(db, options.dataDir),
+      urls: options.urls,
+      feed: options.feed ?? new ChangeFeed(),
+      live: options.live ?? new LiveFeed(),
+    })
   }
 
   resolve(): PhiloTenantContext {
@@ -72,5 +73,11 @@ export class SingleTenantProvider implements TenancyProvider<Db> {
 
   *tenants(): Iterable<PhiloTenantContext> {
     yield this.context
+  }
+
+  /** Its one context, when `domain` is the reply domain set in Server settings. */
+  async resolveByReplyDomain(domain: string): Promise<PhiloTenantContext | undefined> {
+    const own = (await readEmailSettings(this.context.db)).replyDomain
+    return own !== '' && own === domain.toLowerCase() ? this.context : undefined
   }
 }
