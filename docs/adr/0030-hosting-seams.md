@@ -1,6 +1,6 @@
 # 0030 — Hosting seams: a tenant per request, a pluggable provider, and the interfaces a hosted module builds on
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Builds on:** [ADR-0027](0027-tenancy-provider-and-backends.md) and
   [ADR-0029](0029-per-tenant-state.md). Lists interfaces under
