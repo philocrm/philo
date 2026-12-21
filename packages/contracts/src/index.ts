@@ -9,6 +9,14 @@
  * removed or retyped.
  */
 
+export type {
+  ChannelCapabilities,
+  ChannelDriver,
+  ChannelInbound,
+  ChannelOutbound,
+  ChannelSendResult,
+  ChannelSink,
+} from './channel.ts'
 export type { BlobStore, StoredBlob } from './blob-store.ts'
 export type { ModelMessage, ModelProvider, ModelRequest, ModelResult } from './model.ts'
 export type { TenancyProvider, TenantContext, TenantRequest, TenantSpec, TenantUrls } from './tenancy.ts'

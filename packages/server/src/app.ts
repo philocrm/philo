@@ -1,3 +1,5 @@
+import type { ChannelDriver, ModelProvider } from '@philo/contracts'
+import { channelsOf } from './channels/registry.ts'
 import { createMessageQueueRoutes } from './inbound/routes.ts'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -36,7 +38,6 @@ import type { LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
 import { createAiRoutes } from './ai/routes.ts'
-import type { ModelProvider } from '@philo/contracts'
 import { SlotCeiling, StreamSlots } from './sse.ts'
 import { createStageRoutes } from './stages/routes.ts'
 import { discardUnreadBody } from './request-body.ts'
@@ -228,6 +229,8 @@ export interface AppOptions {
   modelProvider?: ModelProvider | undefined
   /** The `fetch` the settings-built model client uses. Unset: the global one. */
   modelFetch?: typeof fetch | undefined
+  /** Chat drivers in place of the business's own — ADR-0034. Tests and hosted drivers. */
+  channels?: ReadonlyMap<string, ChannelDriver> | undefined
 }
 
 /**
@@ -358,7 +361,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       onLeadCreated: options.onLeadCreated,
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       attachmentUploads,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry },
+      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
     }),
   )
   app.route(`${API_PREFIX}/stages`, createStageRoutes({ tenant: options.tenant }))
@@ -385,7 +388,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/messages`,
     createMessageQueueRoutes({
       tenant: options.tenant,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry },
+      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
       attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
     }),
   )

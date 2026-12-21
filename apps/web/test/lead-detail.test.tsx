@@ -312,6 +312,7 @@ describe('LeadDetail', () => {
           direction: 'in',
           status: 'received',
           kind: 'reply',
+          channel: 'email',
           from: 'lead5@example.com',
           to: 'abcdefghij@reply.example.com',
           subject: 'Re: Your interview',

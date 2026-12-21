@@ -645,6 +645,8 @@ export interface LeadMessage {
   status: 'draft' | 'queued' | 'sent' | 'failed' | 'received' | 'unmatched'
   /** `imported`: forwarded to the lead's address by the business, or uploaded as a .eml (5.5). */
   kind: 'composed' | 'stage_email' | 'reply' | 'imported'
+  /** ADR-0034: `email`, or the chat channel that carried it (`telegram`, `webhook`, hosted ids). */
+  channel: string
   from: string
   to: string
   subject: string

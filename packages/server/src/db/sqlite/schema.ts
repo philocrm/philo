@@ -316,6 +316,7 @@ export const leadEvents = sqliteTable(
         'message_failed',
         'message_received',
         'message_drafted',
+        'channel_opt_out',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),
@@ -360,6 +361,10 @@ export const leadMessages = sqliteTable(
      * the same mail delivered again, and is not filed twice.
      */
     messageId: text('message_id').notNull(),
+    /** ADR-0034: `email`, or the driver that carried the message (`telegram`, `webhook`, hosted ids). */
+    channel: text('channel').notNull().default('email'),
+    /** ADR-0034: the provider's id for the message, for delivery reports and dedupe. */
+    externalId: text('external_id'),
     /** Inbound: the `In-Reply-To` header as received, for threading. */
     inReplyTo: text('in_reply_to'),
     /** Inbound: an auto-reply or bulk mail, which never moves `last_reply_at`. */
@@ -846,3 +851,27 @@ export const aiBriefs = sqliteTable('ai_briefs', {
   model: text('model').notNull(),
   createdAt: createdAt(),
 })
+
+/**
+ * Who a lead is on a chat channel — ADR-0034. Written by a driver when a reply
+ * token matched, or by a person filing an unfiled chat. Email needs none.
+ */
+export const leadChannelIdentities = sqliteTable(
+  'lead_channel_identities',
+  {
+    id: id(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    channel: text('channel').notNull(),
+    /** The channel's own id for the lead: a chat id, a phone number, a gateway's address. */
+    address: text('address').notNull(),
+    createdAt: createdAt(),
+    /** Set by an opt-out (`/stop`, STOP, a block); sends on this identity are refused while set. */
+    optedOutAt: timestamp('opted_out_at'),
+  },
+  (table) => [
+    uniqueIndex('lead_channel_identities_address_idx').on(table.channel, table.address),
+    index('lead_channel_identities_lead_idx').on(table.leadId),
+  ],
+)

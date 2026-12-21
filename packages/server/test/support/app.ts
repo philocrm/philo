@@ -1,3 +1,4 @@
+import type { ChannelDriver } from '@philo/contracts'
 import type { ModelProvider } from '@philo/contracts'
 import type { SQL } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -135,6 +136,7 @@ export async function createTestApp(
     createEmailSender?: EmailSenderFactory | undefined
     modelProvider?: ModelProvider | undefined
     modelFetch?: typeof fetch | undefined
+    channels?: ReadonlyMap<string, ChannelDriver> | undefined
     trustProxy?: boolean
     liveFeed?: LiveFeed | undefined
     liveTuning?: LiveTuning | undefined
@@ -175,6 +177,7 @@ export async function createTestApp(
     createEmailSender: options.createEmailSender,
     modelProvider: options.modelProvider,
     modelFetch: options.modelFetch,
+    channels: options.channels,
     liveTuning: options.liveTuning,
     webhookTuning: options.webhookTuning,
     conversionTuning: options.conversionTuning,

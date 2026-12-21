@@ -41,3 +41,4 @@ export const conversionSuppressions = tables.conversionSuppressions
 export const savedViews = tables.savedViews
 export const aiRequests = tables.aiRequests
 export const aiBriefs = tables.aiBriefs
+export const leadChannelIdentities = tables.leadChannelIdentities

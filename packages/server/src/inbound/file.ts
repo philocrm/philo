@@ -216,7 +216,7 @@ export async function fileInbound(
  * the queue as a whole may hold no more than one lead's worth. Returns the
  * names of those that did not fit.
  */
-async function holdAttachments(
+export async function holdAttachments(
   ctx: PhiloTenantContext,
   messageId: number,
   files: InboundMail['attachments'],

@@ -1,3 +1,5 @@
+import type { ChannelDriver } from '@philo/contracts'
+import { identityByAddress } from '../channels/identities.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, isNull, lt, lte, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
@@ -49,6 +51,8 @@ export interface MessageRecord {
   direction: 'out' | 'in'
   status: MessageStatus
   kind: MessageKind
+  /** ADR-0034: `email`, or the chat channel that carried it. */
+  channel: string
   from: string
   to: string
   subject: string
@@ -97,6 +101,8 @@ export interface MessageDeps {
   tenant: PhiloTenantContext
   createSender?: EmailSenderFactory | undefined
   retry?: RetryTuning | undefined
+  /** Chat channel drivers by id — ADR-0034. Email is not one: it keeps its own path. */
+  channels?: ReadonlyMap<string, ChannelDriver> | undefined
 }
 
 type Row = typeof leadMessages.$inferSelect
@@ -126,6 +132,7 @@ export function toRecord(row: Row): MessageRecord {
     direction: row.direction,
     status: row.status,
     kind: row.kind,
+    channel: row.channel,
     from: row.fromAddr,
     to: row.toAddr,
     subject: row.subject,
@@ -326,6 +333,8 @@ interface QueueInput {
   actor: string
   /** Saved for a person to approve instead of queued — ADR-0019. */
   draft?: boolean | undefined
+  /** ADR-0034: a chat channel; `to` is then the lead's identity on it. Default `email`. */
+  channel?: string | undefined
 }
 
 /**
@@ -361,12 +370,13 @@ export async function queueMessage(ctx: PhiloTenantContext, input: QueueInput): 
         direction: 'out',
         status: draft ? 'draft' : 'queued',
         kind: input.kind,
+        channel: input.channel ?? 'email',
         fromAddr: input.from,
         toAddr: input.to,
         subject: input.subject,
         bodyText: input.bodyText,
         bodyHtml: input.bodyHtml,
-        messageId: newMessageId(input.from),
+        messageId: input.channel === undefined || input.channel === 'email' ? newMessageId(input.from) : `<${crypto.randomUUID()}@philo.invalid>`,
         nextAttemptAt: draft ? null : new Date(),
         actor: input.actor,
       })
@@ -551,10 +561,10 @@ function errorText(error: unknown): string {
  * Sent: the row says so, the timeline says so as whoever wrote it, and
  * `last_contact_at` moves forward — a person reached the lead (ADR-0019).
  */
-async function recordSent(ctx: PhiloTenantContext, row: Row, sentAt: Date): Promise<void> {
+async function recordSent(ctx: PhiloTenantContext, row: Row, sentAt: Date, externalId: string | null = null): Promise<void> {
   await transaction(ctx, async (tx) => {
     await tx.update(leadMessages)
-      .set({ status: 'sent', sentAt, attempts: row.attempts + 1, nextAttemptAt: null, lastError: null })
+      .set({ status: 'sent', sentAt, attempts: row.attempts + 1, nextAttemptAt: null, lastError: null, ...(externalId === null ? {} : { externalId }) })
       .where(eq(leadMessages.id, row.id))
     if (row.leadId === null) return
     await tx.insert(leadEvents)
@@ -572,10 +582,10 @@ async function recordSent(ctx: PhiloTenantContext, row: Row, sentAt: Date): Prom
 }
 
 /** Not this time: try again later, or give up and say so on the timeline. */
-async function recordFailure(deps: MessageDeps, row: Row, error: unknown, now: Date): Promise<void> {
+async function recordFailure(deps: MessageDeps, row: Row, error: unknown, now: Date, final = false): Promise<void> {
   const attempts = row.attempts + 1
   const lastError = errorText(error)
-  if (attempts < maxAttempts(deps.retry)) {
+  if (!final && attempts < maxAttempts(deps.retry)) {
     await deps.tenant.db
       .update(leadMessages)
       .set({ attempts, lastError, nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempts, deps.retry)) })
@@ -612,6 +622,10 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
     if (row.nextAttemptAt === null || row.nextAttemptAt.getTime() > now.getTime()) return
     const lead = await findLead(deps.tenant.db, row.leadId)
     if (lead === undefined) return
+    if (row.channel !== 'email') {
+      await sendOnChannel(deps, row, now)
+      return
+    }
     try {
       const config = await funnelMailConfig(deps.tenant.db, lead.funnelId)
       if (!isEmailConfigured(config)) throw new Error('email is not set up')
@@ -635,6 +649,43 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
     console.error(`message ${id}: could not be sent or recorded`, error)
   } finally {
     inFlight.delete(id)
+  }
+}
+
+/**
+ * One attempt on a chat channel — ADR-0034. The driver carries it; the queue
+ * keeps retries, and a refusal the driver calls final, an unknown channel or
+ * an opted-out identity fails the message at once.
+ */
+async function sendOnChannel(deps: MessageDeps, row: Row, now: Date): Promise<void> {
+  const driver = deps.channels?.get(row.channel)
+  if (driver === undefined) {
+    await recordFailure(deps, row, new Error(`the ${row.channel} channel is not set up`), now, true)
+    return
+  }
+  const identity = await identityByAddress(deps.tenant.db, row.channel, row.toAddr)
+  if (identity === undefined || identity.leadId !== row.leadId || identity.optedOut) {
+    const why = identity?.optedOut === true ? 'the lead opted out of this channel' : 'the lead is not on this channel'
+    await recordFailure(deps, row, new Error(why), now, true)
+    return
+  }
+  try {
+    const result = await driver.send({
+      to: row.toAddr,
+      subject: row.subject,
+      text: row.bodyText,
+      html: null,
+      messageId: row.id,
+    })
+    if (!result.ok) {
+      await recordFailure(deps, row, new Error(result.error), now, !result.retryable)
+      return
+    }
+    await recordSent(deps.tenant, row, new Date(), result.externalId)
+    await deps.tenant.feed.publishMessages(deps.tenant.db, row.leadId!, [row.id])
+  } catch (error: unknown) {
+    console.error(`message ${row.id}: ${row.channel} send failed`, error)
+    await recordFailure(deps, row, error, now)
   }
 }
 

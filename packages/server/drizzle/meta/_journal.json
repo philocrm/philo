@@ -267,6 +267,13 @@
       "when": 1797894185898,
       "tag": "0037_ai_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797895569139,
+      "tag": "0038_channels",
+      "breakpoints": true
     }
   ]
 }

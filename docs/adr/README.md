@@ -54,3 +54,4 @@ named `NNNN-short-kebab-title.md`.
 - [0031 — Funnel reports, computed on read](0031-funnel-reports.md)
 - [0032 — Forms served by Philo](0032-hosted-forms.md)
 - [0033 — The AI layer: one model provider, proposals only](0033-ai-layer.md)
+- [0034 — Channels: one conversation per lead, a driver per channel](0034-channel-drivers.md)

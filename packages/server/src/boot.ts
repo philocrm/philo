@@ -1,3 +1,4 @@
+import { channelsOf } from './channels/registry.ts'
 import type { Hono } from 'hono'
 import { createApp } from './app.ts'
 import { createTenantRouter } from './tenancy/router.ts'
@@ -156,7 +157,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   // The one unattended writer — ADR-0014. Publishes its own moves.
   startRuleRunner(tenancy)
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
-  startMessageSender(tenancy, (tenant) => ({ tenant, createSender }))
+  startMessageSender(tenancy, (tenant) => ({ tenant, createSender, channels: channelsOf(tenant) }))
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

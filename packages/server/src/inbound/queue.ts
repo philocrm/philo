@@ -1,3 +1,4 @@
+import { linkIdentity } from '../channels/identities.ts'
 import { and, asc, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
 import type { BlobStore } from '@philo/contracts'
 import { buffer } from 'node:stream/consumers'
@@ -198,6 +199,8 @@ export async function assignUnmatched(
     if (!row.auto && (lead.lastReplyAt === null || lead.lastReplyAt < sentAt)) {
       await tx.update(leads).set({ lastReplyAt: sentAt }).where(eq(leads.id, leadId))
     }
+    // A chat filed by a person: the sender is now this lead on that channel — ADR-0034.
+    if (row.channel !== 'email') await linkIdentity(tx, leadId, row.channel, row.fromAddr)
     // Out of the held table in the same write, so they stop counting there
     // before they are counted on the lead.
     await tx.delete(heldAttachments).where(eq(heldAttachments.messageId, messageId))

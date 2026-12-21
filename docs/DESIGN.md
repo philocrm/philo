@@ -397,6 +397,20 @@ DEPLOYMENT.md (Backup).
   emails, send push — each downstream failure is logged, never blocks the
   201 to the form.
 
+## Channels
+
+ADR-0034, roadmap phase 13. Every message to or from a lead is a row in
+`lead_messages`, whatever carried it; `channel` says which (`email` by
+default) and `external_id` holds the provider's id. A chat lead's identity on
+a channel lives in `lead_channel_identities` (unique per channel and address),
+written only when a reply token matched or a person filed the chat from the
+review queue. `channels/inbound.ts` files a driver's inbound the same way as
+mail: token, then identity, else the review queue; an opt-out sets
+`opted_out_at` and writes `channel_opt_out`. The send queue hands a chat
+message to the business's driver (`channels/registry.ts`) and fails it at once
+when there is no driver, the identity opted out or no longer points at the
+lead, or the driver calls its refusal final. Email keeps its own path.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

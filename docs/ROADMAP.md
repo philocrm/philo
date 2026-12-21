@@ -345,10 +345,11 @@ channels, each served by a driver that sends, receives and reports delivery.
 Drafts, the unfiled queue, reply alerts, sensitive-content flags and erasure
 then work on every channel.
 
-- [ ] 13.0 New ADR amending ADR-0019: the driver interface (identity per
+- [x] 13.0 New ADR amending ADR-0019: the driver interface (identity per
       channel, who may speak first, reply windows and templates, opt-outs,
       capabilities), messages gain a channel
-- [ ] 13.1 Email moved behind the interface, with no visible change
+- [x] 13.1 Send queue and inbound filing made channel-aware (email keeps its
+      own path, ADR-0034), with no visible change
 - [ ] 13.2 Telegram driver (open Bot API, no approval), started by a link
       that carries the lead's reply token
 - [ ] 13.3 Generic webhook driver, so a self-hoster can bridge any gateway

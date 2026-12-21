@@ -11,6 +11,7 @@ function queued(id: number, from: string, subject: string): LeadMessage {
     direction: 'in',
     status: 'unmatched',
     kind: 'reply',
+    channel: 'email',
     from,
     to: 'inbox@reply.example.com',
     subject,

@@ -225,6 +225,9 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
   if (event.type === 'message_drafted') {
     return { label: payload['kind'] === 'stage_email' ? 'Stage email drafted' : 'Email drafted', detail: 'Waiting for approval', body: undefined }
   }
+  if (event.type === 'channel_opt_out') {
+    return { label: 'Opted out', detail: `of ${channelName(text(payload['channel']) ?? '')}`, body: undefined }
+  }
   if (event.type === 'message_received') {
     return { label: 'Reply received', detail: payload['assigned'] === true ? 'Filed from the review queue' : undefined, body: undefined }
   }
@@ -309,4 +312,13 @@ export function formatDuration(seconds: number): string {
   const hours = Math.floor(minutes / 60)
   if (hours < 48) return `${hours}h`
   return `${Math.floor(hours / 24)}d`
+}
+
+/** A channel's name for people — ADR-0034. */
+export function channelName(channel: string): string {
+  if (channel === 'email') return 'email'
+  if (channel === 'telegram') return 'Telegram'
+  if (channel === 'webhook') return 'the message gateway'
+  if (channel === 'sms') return 'text messages'
+  return channel
 }
