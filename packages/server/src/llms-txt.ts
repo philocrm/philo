@@ -427,6 +427,6 @@ recorded on each lead's timeline as your credential, not as them.
 
 - Product and architecture: docs/DESIGN.md in the repository
 - Deployment, backup and environment variables: docs/DEPLOYMENT.md
-- Source: https://github.com/philo-crm/philo
+- Source: https://github.com/philocrm/philo
 `
 }

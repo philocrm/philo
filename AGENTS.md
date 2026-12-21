@@ -74,9 +74,9 @@ conversation, not the repo.
 | Thing | Value |
 |---|---|
 | Product name (UI, docs, emails) | Philo |
-| Org / repo | `philo-crm/philo` |
+| Org / repo | `philocrm/philo` |
 | Binary / package | `philo` |
-| Docker image | `ghcr.io/philo-crm/philo` |
+| Docker image | `ghcr.io/philocrm/philo` |
 | Env var prefix | `PHILO_` |
 | Database name | `philo` |
 | PWA `short_name` | Philo |

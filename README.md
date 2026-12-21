@@ -23,7 +23,7 @@ docker run -d --name philo --restart unless-stopped \
   -v philo-data:/data \
   -e PHILO_PUBLIC_BASE_URL=https://philo.example.com \
   -e PHILO_TRUSTED_PROXY=true \
-  ghcr.io/philo-crm/philo:latest
+  ghcr.io/philocrm/philo:latest
 ```
 
 Point a reverse proxy with TLS at `127.0.0.1:3000`, open your base URL, and sign
@@ -153,7 +153,7 @@ release unless you want `main`, which `:edge` tracks.
 |---|---|
 | Product name | Philo |
 | Binary / package | `philo` |
-| Docker image | `ghcr.io/philo-crm/philo` |
+| Docker image | `ghcr.io/philocrm/philo` |
 | Env var prefix | `PHILO_` |
 | Database name | `philo` |
 | Config dir | `~/.config/philo/` |

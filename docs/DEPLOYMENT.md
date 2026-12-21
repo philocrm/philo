@@ -32,7 +32,7 @@ docker run -d --name philo --restart unless-stopped \
   -v philo-data:/data \
   -e PHILO_PUBLIC_BASE_URL=https://philo.example.com \
   -e PHILO_TRUSTED_PROXY=true \
-  ghcr.io/philo-crm/philo:latest
+  ghcr.io/philocrm/philo:latest
 ```
 
 Then point your reverse proxy at `127.0.0.1:3000` and open
@@ -44,7 +44,7 @@ Or with Compose:
 ```yaml
 services:
   philo:
-    image: ghcr.io/philo-crm/philo:latest
+    image: ghcr.io/philocrm/philo:latest
     restart: unless-stopped
     ports:
       - '127.0.0.1:3000:3000'
@@ -809,7 +809,7 @@ password.
    volume, which the container's user can write to:
 
    ```bash
-   docker run --rm -v philo-data:/data ghcr.io/philo-crm/philo:latest \
+   docker run --rm -v philo-data:/data ghcr.io/philocrm/philo:latest \
      philo export /data/philo.export.gz
    ```
 
@@ -821,7 +821,7 @@ password.
 
    ```bash
    docker run --rm --env-file philo.env -v philo-data-new:/data -v philo-data:/old:ro \
-     ghcr.io/philo-crm/philo:latest philo import /old/philo.export.gz
+     ghcr.io/philocrm/philo:latest philo import /old/philo.export.gz
    ```
 
 4. Start Philo with the new settings, and delete `philo.export.gz`. The
@@ -835,7 +835,7 @@ cause and run it again.
 ## Upgrading
 
 ```bash
-docker pull ghcr.io/philo-crm/philo:latest
+docker pull ghcr.io/philocrm/philo:latest
 docker stop philo && docker rm philo
 # re-run the same `docker run` command
 ```

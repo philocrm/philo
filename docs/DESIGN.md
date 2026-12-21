@@ -38,7 +38,7 @@ Full rationale: [ADR-0001](adr/0001-typescript-node-over-rust.md),
 | Push | Web Push (VAPID) with Declarative Web Push payloads |
 | MCP | `@modelcontextprotocol/server` (SDK v2), streamable HTTP, revisions 2026-07-28 and 2025-11-25; a client of the API through `@philo/sdk` |
 | Identity | Built-in OIDC IdP (authorization code + PKCE), replaceable by an external OIDC provider |
-| Container | Single Docker image, `ghcr.io/philo-crm/philo` |
+| Container | Single Docker image, `ghcr.io/philocrm/philo` |
 
 ## Architecture
 
@@ -77,7 +77,7 @@ A headless server, an SDK that tracks it, and two clients of the SDK —
   `files/`. With `PHILO_DB=postgres` the database is in Postgres instead, and
   with `PHILO_STORAGE=s3` the files are in a bucket (ADR-0027).
 - Install story: `docker run -d -p 3000:3000 -v philo-data:/data
-  -e PHILO_PUBLIC_BASE_URL=https://philo.example.com ghcr.io/philo-crm/philo`
+  -e PHILO_PUBLIC_BASE_URL=https://philo.example.com ghcr.io/philocrm/philo`
 - Configuration philosophy: env vars for what the process needs before it can
   serve (`PHILO_PORT`, `PHILO_DATA_DIR`, `PHILO_PUBLIC_BASE_URL`,
   `PHILO_TRUSTED_PROXY`); the DB `settings` table for everything else
