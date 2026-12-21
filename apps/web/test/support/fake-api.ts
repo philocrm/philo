@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type FormDefinition, type Person, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type Person, type WebConfig } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -131,6 +131,11 @@ export interface FakeApi {
   views: SavedView[]
   /** Each form's page definition, by form id — ADR-0032. Absent means none. */
   formDefinitions: Record<number, FormDefinition | null>
+  /** The model endpoint — ADR-0033. `aiApiKey` is what was stored; the API never returns it. */
+  aiSettings: Omit<AiSettings, 'apiKeySet'>
+  aiApiKey: string
+  /** What `POST /settings/ai/test` answers. */
+  aiTestAnswer: { status: number; body: unknown }
   /** Change a report the fake builds from its own leads, per request — ADR-0031. */
   reportPatch: ((report: FunnelReport, query: URLSearchParams) => FunnelReport) | undefined
   /** What a test delivery reports, for every webhook. */
@@ -544,6 +549,33 @@ function shiftReportDay(day: string, days: number): string {
  * server's own tests own the arithmetic.
  */
 /** Forms and their pages — ADR-0032; the fake checks only that a lead could be filed. */
+/** The AI settings — ADR-0033. Admin only, the key write-only. */
+function handleAi(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
+  if (!path.startsWith('/api/v1/settings/ai')) return undefined
+  if (api.user?.role !== 'admin') return jsonResponse(403, { error: 'admin_required' })
+  const view = () => ({ settings: { ...api.aiSettings, apiKeySet: api.aiApiKey !== '' } })
+  if (path === '/api/v1/settings/ai' && method === 'GET') return jsonResponse(200, view())
+  if (path === '/api/v1/settings/ai' && method === 'PATCH') {
+    const patch = (body ?? {}) as Record<string, unknown>
+    const next = { ...api.aiSettings }
+    if (typeof patch['baseUrl'] === 'string') {
+      const url = patch['baseUrl'].trim().replace(/\/+$/, '')
+      if (url !== '' && !/^https?:\/\//.test(url)) return jsonResponse(400, { error: 'invalid_base_url' })
+      if (url !== next.baseUrl) api.aiApiKey = ''
+      next.baseUrl = url
+    }
+    if (typeof patch['model'] === 'string') next.model = patch['model'].trim()
+    if (typeof patch['enabled'] === 'boolean') next.enabled = patch['enabled']
+    if (typeof patch['dailyLimit'] === 'number') next.dailyLimit = patch['dailyLimit']
+    if (next.enabled && (next.baseUrl === '' || next.model === '')) return jsonResponse(400, { error: 'not_configured' })
+    if (typeof patch['apiKey'] === 'string') api.aiApiKey = patch['apiKey']
+    api.aiSettings = next
+    return jsonResponse(200, view())
+  }
+  if (path === '/api/v1/settings/ai/test' && method === 'POST') return jsonResponse(api.aiTestAnswer.status, api.aiTestAnswer.body)
+  return undefined
+}
+
 function handleForms(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
   const match = /^\/api\/v1\/forms\/(\d+)$/.exec(path)
   if (match === null) return undefined
@@ -940,6 +972,7 @@ function handleFields(api: FakeApi, method: string, path: string, body: unknown)
       type: payload['type'] as FieldType,
       options: toOptions(payload['options']),
       intakeKeys: (payload['intakeKeys'] as string[] | undefined) ?? [],
+      aiExcluded: payload['aiExcluded'] === true,
       position: ofFunnel().length,
       createdAt: new Date().toISOString(),
     }
@@ -978,6 +1011,7 @@ function handleFields(api: FakeApi, method: string, path: string, body: unknown)
     if (typeof payload['label'] === 'string') field.label = payload['label'].trim()
     if (payload['options'] !== undefined) field.options = toOptions(payload['options'])
     if (Array.isArray(payload['intakeKeys'])) field.intakeKeys = payload['intakeKeys'] as string[]
+    if (typeof payload['aiExcluded'] === 'boolean') field.aiExcluded = payload['aiExcluded']
     return jsonResponse(200, { field })
   }
   if (method === 'DELETE') {
@@ -1869,6 +1903,8 @@ async function handle(
     return jsonResponse(200, { user: api.user })
   }
 
+  const aiAnswer = handleAi(api, method, path, body)
+  if (aiAnswer !== undefined) return aiAnswer
   const formAnswer = handleForms(api, method, path, body)
   if (formAnswer !== undefined) return formAnswer
   const csvAnswer = await handleCsv(api, method, path, query, body)
@@ -2340,6 +2376,9 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     views: [],
     reportPatch: undefined,
     formDefinitions: {},
+    aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
+    aiApiKey: '',
+    aiTestAnswer: { status: 200, body: { ok: true, answer: 'Hello!' } },
     webhookTestResult: { at: '2026-07-01T12:00:00.000Z', status: 200, ok: true, error: null },
     people: TEST_PEOPLE,
     builtInIdp: true,

@@ -53,3 +53,4 @@ named `NNNN-short-kebab-title.md`.
 - [0030 — Hosting seams: a tenant per request, a pluggable provider, and the interfaces a hosted module builds on](0030-hosting-seams.md) (Accepted; builds on 0027 and 0029)
 - [0031 — Funnel reports, computed on read](0031-funnel-reports.md)
 - [0032 — Forms served by Philo](0032-hosted-forms.md)
+- [0033 — The AI layer: one model provider, proposals only](0033-ai-layer.md)

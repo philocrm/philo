@@ -1,3 +1,4 @@
+import type { ModelProvider } from '@philo/contracts'
 import type { SQL } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { BLOB_DIRNAME, FsBlobStore } from '../../src/blobs/fs-store.ts'
@@ -132,6 +133,8 @@ export async function createTestApp(
     intakeTuning?: IntakeTuning | undefined
     onLeadCreated?: ((lead: CreatedLead) => void) | undefined
     createEmailSender?: EmailSenderFactory | undefined
+    modelProvider?: ModelProvider | undefined
+    modelFetch?: typeof fetch | undefined
     trustProxy?: boolean
     liveFeed?: LiveFeed | undefined
     liveTuning?: LiveTuning | undefined
@@ -170,6 +173,8 @@ export async function createTestApp(
     intakeTuning: options.intakeTuning,
     onLeadCreated: options.onLeadCreated,
     createEmailSender: options.createEmailSender,
+    modelProvider: options.modelProvider,
+    modelFetch: options.modelFetch,
     liveTuning: options.liveTuning,
     webhookTuning: options.webhookTuning,
     conversionTuning: options.conversionTuning,

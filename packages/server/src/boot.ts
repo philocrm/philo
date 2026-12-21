@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import { createApp } from './app.ts'
 import { createTenantRouter } from './tenancy/router.ts'
 import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
+import { startAiLogUpkeep } from './ai/service.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
 import { forEachTenant, onlyTenant } from './tenancy/jobs.ts'
@@ -148,6 +149,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
 
   // The timed jobs walk the tenants on each tick — ADR-0029.
   startBlobUpkeep(tenancy)
+  // Old AI request log rows — ADR-0033.
+  startAiLogUpkeep(tenancy)
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
   startDigestRunner(tenancy, (tenant) => ({ tenant, createSender, access, push: pushDepsOf(tenant) }))
   // The one unattended writer — ADR-0014. Publishes its own moves.

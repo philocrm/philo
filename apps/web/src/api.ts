@@ -24,6 +24,8 @@ import {
   type ConversionConnectionInput,
   type ConversionOutcome,
   type ConversionProvider,
+  type AiSettings,
+  type AiSettingsPatch,
   type EmailSettings,
   type EmailSettingsPatch,
   type EmailTemplate,
@@ -80,6 +82,8 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  AiSettings,
+  AiSettingsPatch,
   CsvImportResult,
   FormDefinition,
   FormQuestion,
@@ -542,6 +546,19 @@ export function fetchScheduleSettings(signal?: AbortSignal): Promise<ScheduleSet
 
 export function updateScheduleSettings(patch: Partial<ScheduleSettings>): Promise<ScheduleSettings> {
   return philo.scheduleSettings.update(patch)
+}
+
+/** The model endpoint — ADR-0033. Admin only. */
+export function fetchAiSettings(signal?: AbortSignal): Promise<AiSettings> {
+  return philo.aiSettings.get(signal)
+}
+
+export function updateAiSettings(patch: AiSettingsPatch): Promise<AiSettings> {
+  return philo.aiSettings.update(patch)
+}
+
+export function testAiSettings(): Promise<string> {
+  return philo.aiSettings.test()
 }
 
 export function fetchEmailSettings(signal?: AbortSignal): Promise<EmailSettings> {

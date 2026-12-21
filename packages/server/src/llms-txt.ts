@@ -353,6 +353,11 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   when they move a lead in, such as a close reason on a terminal stage. It can
   be skipped, and moves by rules, the API or agents are never asked. Deleting
   the field clears it.
+- GET and PATCH /settings/ai, POST /settings/ai/test — admin only: the
+  model endpoint (any OpenAI-compatible base URL, a model name, a write-only
+  \`apiKey\`, \`enabled\`, \`dailyLimit\`). AI in Philo only proposes; an agent
+  connected here is already a model and needs none of it. A field's
+  \`aiExcluded\` keeps its values out of every model request.
 - GET /settings/email/templates, GET and PATCH /settings/email/templates/{trigger},
   DELETE /settings/email/templates/{trigger},
   POST /settings/email/templates/{trigger}/preview — a funnel's templates:

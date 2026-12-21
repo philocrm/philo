@@ -36,6 +36,7 @@ export type FieldError =
   | 'invalid_type'
   | 'invalid_options'
   | 'invalid_intake_keys'
+  | 'invalid_ai_excluded'
   | 'field_fixed'
   | 'too_many_fields'
   | 'invalid_order'
@@ -56,6 +57,8 @@ export interface FieldDefinition {
   options: FieldOption[]
   /** Intake form keys that fill this field, first match wins. */
   intakeKeys: string[]
+  /** Never sent to a model — ADR-0033. */
+  aiExcluded: boolean
   position: number
   createdAt: string
 }
@@ -87,6 +90,7 @@ function toDefinition(row: typeof funnelFields.$inferSelect): FieldDefinition {
         typeof (option as FieldOption).label === 'string',
     ),
     intakeKeys: parseJsonArray(row.intakeKeys).filter((key): key is string => typeof key === 'string'),
+    aiExcluded: row.aiExcluded,
     position: row.position,
     createdAt: row.createdAt.toISOString(),
   }
@@ -177,7 +181,7 @@ async function findField(db: Executor, funnelId: number, fieldId: number): Promi
 export async function createField(
   ctx: PhiloTenantContext,
   funnelId: number,
-  input: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown },
+  input: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown; aiExcluded?: unknown },
 ): Promise<Result<FieldDefinition, FieldError>> {
   if (typeof input.key !== 'string' || !FIELD_KEY_PATTERN.test(input.key)) return err('invalid_key')
   const key = input.key
@@ -189,6 +193,8 @@ export async function createField(
   if (fieldOptions === undefined) return err('invalid_options')
   const keys = intakeKeys(input.intakeKeys)
   if (keys === undefined) return err('invalid_intake_keys')
+  if (input.aiExcluded !== undefined && typeof input.aiExcluded !== 'boolean') return err('invalid_ai_excluded')
+  const aiExcluded = input.aiExcluded === true
   if (!(await funnelExists(ctx.db, funnelId))) return err('funnel_not_found')
 
   const outcome = await transaction(ctx, async (tx) => {
@@ -208,6 +214,7 @@ export async function createField(
         type,
         options: JSON.stringify(fieldOptions),
         intakeKeys: JSON.stringify(keys),
+        aiExcluded,
         position,
       })
       .returning({ id: funnelFields.id })
@@ -227,7 +234,7 @@ export async function updateField(
   ctx: PhiloTenantContext,
   funnelId: number,
   fieldId: number,
-  patch: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown },
+  patch: { key?: unknown; label?: unknown; type?: unknown; options?: unknown; intakeKeys?: unknown; aiExcluded?: unknown },
 ): Promise<Result<FieldDefinition, FieldError>> {
   const { db } = ctx
   const current = await findField(db, funnelId, fieldId)
@@ -242,14 +249,17 @@ export async function updateField(
   if (optionRules.length > 0) return errRules('field_in_use', optionRules)
   const nextKeys = patch.intakeKeys === undefined ? undefined : intakeKeys(patch.intakeKeys)
   if (patch.intakeKeys !== undefined && nextKeys === undefined) return err('invalid_intake_keys')
+  if (patch.aiExcluded !== undefined && typeof patch.aiExcluded !== 'boolean') return err('invalid_ai_excluded')
+  const nextExcluded = patch.aiExcluded as boolean | undefined
 
-  if (nextLabel !== undefined || nextOptions !== undefined || nextKeys !== undefined) {
+  if (nextLabel !== undefined || nextOptions !== undefined || nextKeys !== undefined || nextExcluded !== undefined) {
     await db
       .update(funnelFields)
       .set({
         ...(nextLabel === undefined ? {} : { label: nextLabel }),
         ...(nextOptions === undefined ? {} : { options: JSON.stringify(nextOptions) }),
         ...(nextKeys === undefined ? {} : { intakeKeys: JSON.stringify(nextKeys) }),
+        ...(nextExcluded === undefined ? {} : { aiExcluded: nextExcluded }),
       })
       .where(eq(funnelFields.id, fieldId))
   }

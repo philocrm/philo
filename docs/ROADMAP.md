@@ -328,7 +328,7 @@ OpenAI-compatible endpoint, so a self-hoster can run a local model or bring a
 key. Everything it does is a proposal a person accepts (ADR-0007, ADR-0019's
 approve-before-send).
 
-- [ ] 12.0 New ADR: the model-provider interface, per-instance settings,
+- [x] 12.0 New ADR: the model-provider interface, per-instance settings,
       what is sent to the model and what never is, limits and logging
 - [ ] 12.1 Lead brief at the top of the lead page
 - [ ] 12.2 Reply drafts into the approval queue

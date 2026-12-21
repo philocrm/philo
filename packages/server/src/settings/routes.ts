@@ -25,12 +25,16 @@ import {
 } from '../email/templates.ts'
 import type { EmailSenderFactory } from '../email/transport.ts'
 import { readJsonBody } from '../json-body.ts'
+import { callModel, callsToday, type AiDeps } from '../ai/service.ts'
+import { readAiSettings, validateAiSettings, writeAiSettings, type AiSettings } from '../ai/settings.ts'
 import { isDigestHour, isTimezone, readSchedule, writeDigestHour, writeTimezone } from './zone.ts'
 
 export interface SettingsRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
   tenant: PhiloTenantContext
   createEmailSender?: EmailSenderFactory | undefined
+  /** The AI layer — ADR-0033. */
+  ai: AiDeps
 }
 
 /**
@@ -48,6 +52,12 @@ interface EmailSettingsResponse extends Omit<EmailSettings, 'smtpPassword'> {
 function toResponse(config: EmailSettings): EmailSettingsResponse {
   const { smtpPassword, ...rest } = config
   return { ...rest, smtpPasswordSet: smtpPassword !== '', receiving: isReceiving() }
+}
+
+/** The AI settings as the screen reads them: the key is write-only, like the SMTP password. */
+function aiResponse(config: AiSettings, usedToday: number) {
+  const { apiKey, ...rest } = config
+  return { ...rest, apiKeySet: apiKey !== '', usedToday }
 }
 
 const TEST_STATUS: Record<TestEmailError, ContentfulStatusCode> = {
@@ -138,6 +148,49 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
       { error: result.error, ...(result.detail === undefined ? {} : { detail: result.detail }) },
       TEST_STATUS[result.error],
     )
+  })
+
+  /** The model endpoint — ADR-0033. Admin-only, like the rest of `/settings`. */
+  routes.get('/ai', async (c) =>
+    c.json({ settings: aiResponse(await readAiSettings(deps.tenant.db), await callsToday(deps.tenant)) }),
+  )
+
+  routes.patch('/ai', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const validated = validateAiSettings(await readAiSettings(deps.tenant.db), body)
+    if (!validated.ok) return c.json({ error: validated.error }, 400)
+    await writeAiSettings(deps.tenant, validated.value)
+    return c.json({ settings: aiResponse(validated.value, await callsToday(deps.tenant)) })
+  })
+
+  /**
+   * One tiny prompt to the endpoint as stored, on or off, so an admin can check
+   * it before turning AI on. Counts against the daily limit like any call.
+   */
+  routes.post('/ai/test', async (c) => {
+    const config = await readAiSettings(deps.tenant.db)
+    if (deps.ai.modelProvider === undefined && (config.baseUrl === '' || config.model === '')) {
+      return c.json({ error: 'not_configured' }, 409)
+    }
+    const result = await callModel(
+      deps.ai,
+      {
+        feature: 'test',
+        userId: currentUser(c).id,
+        request: {
+          messages: [
+            { role: 'system', content: 'You are checking a connection. Answer with one short sentence.' },
+            { role: 'user', content: 'Say hello.' },
+          ],
+          maxTokens: 40,
+        },
+      },
+      { config },
+    )
+    if (result.ok) return c.json({ ok: true, answer: result.value.slice(0, 500) })
+    const status: ContentfulStatusCode = result.error === 'model_failed' ? 502 : result.error === 'limit_reached' ? 429 : 409
+    return c.json({ error: result.error, ...(result.detail === undefined ? {} : { detail: result.detail }) }, status)
   })
 
   /**

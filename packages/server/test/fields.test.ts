@@ -110,6 +110,23 @@ async function names(testApp: TestApp, auth: string, query: string) {
 }
 
 describe('field definitions', () => {
+  it('marks a field as never sent to AI, and refuses a non-boolean — ADR-0033', async () => {
+    const testApp = await createTestApp()
+    const auth = await setupAdmin(testApp)
+    const funnelId = await defaultFunnelId(testApp)
+    const plain = await field(testApp, auth, { key: 'years', label: 'Years', type: 'number' })
+    expect((plain as Field & { aiExcluded: boolean }).aiExcluded).toBe(false)
+    const secret = await field(testApp, auth, { key: 'private_note', label: 'Notes', type: 'text', aiExcluded: true })
+    expect((secret as Field & { aiExcluded: boolean }).aiExcluded).toBe(true)
+
+    const path = `/api/v1/funnels/${funnelId}/fields/${plain.id}`
+    const patched = await testApp.app.request(path, request('PATCH', { aiExcluded: true }, auth))
+    expect(((await patched.json()) as { field: { aiExcluded: boolean } }).field.aiExcluded).toBe(true)
+    const refused = await testApp.app.request(path, request('PATCH', { aiExcluded: 'yes' }, auth))
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: 'invalid_ai_excluded' })
+  })
+
   it('creates, lists in order, edits, reorders and deletes', async () => {
     const testApp = await createTestApp()
     const auth = await setupAdmin(testApp)
@@ -324,6 +341,7 @@ function def(type: FieldDefinition['type'], options: string[] = []): FieldDefini
     type,
     options: options.map((value) => ({ value, label: value.toUpperCase() })),
     intakeKeys: ['k'],
+    aiExcluded: false,
     position: 0,
     createdAt: '',
   }

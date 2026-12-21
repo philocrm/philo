@@ -385,6 +385,8 @@ export interface FieldDefinition {
   options: FieldOption[]
   /** Intake form keys that fill it, first answered wins. */
   intakeKeys: string[]
+  /** Never sent to a model — ADR-0033. */
+  aiExcluded: boolean
   position: number
   createdAt: string
 }
@@ -396,6 +398,7 @@ export interface NewField {
   /** A bare string is an option whose value is its label. */
   options?: (FieldOption | string)[] | undefined
   intakeKeys?: string[] | undefined
+  aiExcluded?: boolean | undefined
 }
 
 /** `key` and `type` cannot change. */
@@ -403,6 +406,7 @@ export interface FieldPatch {
   label?: string | undefined
   options?: (FieldOption | string)[] | undefined
   intakeKeys?: string[] | undefined
+  aiExcluded?: boolean | undefined
 }
 
 /** What "fill from intake answers" did. */
@@ -556,6 +560,25 @@ export interface EmailSettings {
 export type EmailSettingsPatch = Partial<
   Omit<EmailSettings, 'smtpPasswordSet' | 'receiving'> & { smtpPassword: string }
 >
+
+/**
+ * The model endpoint — ADR-0033. Mirrors packages/server/src/settings/routes.ts.
+ * The API key is write-only: `apiKeySet` says whether one is stored.
+ */
+export interface AiSettings {
+  enabled: boolean
+  /** An OpenAI-compatible base URL, such as `https://api.openai.com/v1` or `http://localhost:11434/v1`. */
+  baseUrl: string
+  model: string
+  apiKeySet: boolean
+  /** Calls a day for the whole instance. */
+  dailyLimit: number
+  /** Calls made so far today, in the business's time zone. Read only. */
+  usedToday: number
+}
+
+/** Patch semantics. A new `baseUrl` clears the stored key unless `apiKey` is sent with it. */
+export type AiSettingsPatch = Partial<Omit<AiSettings, 'apiKeySet' | 'usedToday'> & { apiKey: string }>
 
 /**
  * Why a requested stage email is not going out — ADR-0019. Mirrors

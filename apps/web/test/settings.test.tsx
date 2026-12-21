@@ -223,6 +223,7 @@ describe('Settings', () => {
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Email & business',
       'Time zone & digest',
+      'AI',
       'Funnels',
       'People',
       'Notifications',

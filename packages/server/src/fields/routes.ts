@@ -24,6 +24,7 @@ const FIELD_STATUS: Record<FieldError, ContentfulStatusCode> = {
   invalid_type: 400,
   invalid_options: 400,
   invalid_intake_keys: 400,
+  invalid_ai_excluded: 400,
   field_fixed: 400,
   too_many_fields: 409,
   invalid_order: 400,

@@ -397,6 +397,19 @@ DEPLOYMENT.md (Backup).
   emails, send push — each downstream failure is logged, never blocks the
   201 to the form.
 
+## AI layer
+
+ADR-0033. Off by default. An admin points the instance at any
+OpenAI-compatible chat-completions endpoint (`ai.base_url`, `ai.model`, a
+write-only `ai.api_key` cleared when the URL changes, `ai.daily_limit`) under
+Settings → AI, with a test button. `src/ai/client.ts` is one `fetch`, no
+redirects, 60-second timeout; `src/ai/service.ts` `callModel` enforces on/off,
+one call at a time per person, and the daily limit (business-time-zone days),
+and logs each call to `ai_requests` with counts and outcome only, pruned after
+90 days. A request carries one lead, never a field marked `aiExcluded`.
+Everything a model writes is a proposal a person accepts. A hosted module may
+supply its own `ModelProvider` (`@philo/contracts`).
+
 ## CSV import and export
 
 Roadmap phase 9. A file in, a file out; no sync, no mapping screen to keep.

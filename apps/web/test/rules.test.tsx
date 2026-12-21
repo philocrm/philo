@@ -189,7 +189,7 @@ describe('the answer condition editor', () => {
 })
 
 function field(overrides: Partial<FieldDefinition> & Pick<FieldDefinition, 'key' | 'label' | 'type'>): FieldDefinition {
-  return { id: 1, funnelId: 1, options: [], intakeKeys: [], position: 0, createdAt: '2026-07-01T12:00:00.000Z', ...overrides }
+  return { id: 1, funnelId: 1, options: [], intakeKeys: [], aiExcluded: false, position: 0, createdAt: '2026-07-01T12:00:00.000Z', ...overrides }
 }
 
 function item(overrides: Partial<ChecklistItem> & Pick<ChecklistItem, 'key' | 'question'>): ChecklistItem {

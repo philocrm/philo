@@ -323,7 +323,7 @@ describe('LeadList', () => {
       label: 'Years driving',
       type: 'number',
       options: [],
-      intakeKeys: [],
+      intakeKeys: [], aiExcluded: false,
       position: 0,
       createdAt: new Date().toISOString(),
     })

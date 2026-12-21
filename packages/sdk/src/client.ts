@@ -18,6 +18,8 @@ import type {
   ChangeEvent,
   EmailSettings,
   EmailSettingsPatch,
+  AiSettings,
+  AiSettingsPatch,
   ScheduleSettings,
   EmailTemplate,
   EmailTemplateDraft,
@@ -665,6 +667,25 @@ export class PhiloClient {
     /** Sends with the settings as stored, so save first. */
     sendTest: async (to: string): Promise<void> => {
       await this.#http.request('POST', `${API}/settings/email/test`, { to })
+    },
+  }
+
+  /** The model endpoint — ADR-0033. Admin only. */
+  readonly aiSettings = {
+    get: async (signal?: AbortSignal): Promise<AiSettings> => {
+      const body = await this.#http.request<{ settings: AiSettings }>('GET', `${API}/settings/ai`, undefined, signal)
+      return body.settings
+    },
+
+    update: async (patch: AiSettingsPatch): Promise<AiSettings> => {
+      const body = await this.#http.request<{ settings: AiSettings }>('PATCH', `${API}/settings/ai`, patch)
+      return body.settings
+    },
+
+    /** One short prompt to the endpoint as stored. Answers the model's reply. */
+    test: async (): Promise<string> => {
+      const body = await this.#http.request<{ ok: true; answer: string }>('POST', `${API}/settings/ai/test`, {})
+      return body.answer
     },
   }
 

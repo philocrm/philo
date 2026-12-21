@@ -35,6 +35,7 @@ import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
 import type { LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
+import type { ModelProvider } from '@philo/contracts'
 import { SlotCeiling, StreamSlots } from './sse.ts'
 import { createStageRoutes } from './stages/routes.ts'
 import { discardUnreadBody } from './request-body.ts'
@@ -211,6 +212,13 @@ export interface AppOptions {
   emailRetry?: RetryTuning | undefined
   /** The operator host script — ADR-0013. Unset: none. */
   webHost?: WebHostConfig | undefined
+  /**
+   * A model in place of the one built from the AI settings — ADR-0033: the
+   * hosted edition's managed AI, and tests. Unset: the settings decide.
+   */
+  modelProvider?: ModelProvider | undefined
+  /** The `fetch` the settings-built model client uses. Unset: the global one. */
+  modelFetch?: typeof fetch | undefined
 }
 
 /**
@@ -384,6 +392,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createSettingsRoutes({
       tenant: options.tenant,
       createEmailSender: options.createEmailSender,
+      ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
     }),
   )
 

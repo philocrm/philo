@@ -222,7 +222,7 @@ describe('LeadDetail', () => {
         { value: 'no_cdl', label: 'No CDL' },
         { value: 'other_job', label: 'Took another job' },
       ],
-      intakeKeys: [],
+      intakeKeys: [], aiExcluded: false,
       position: 0,
       createdAt: '2026-01-01T00:00:00Z',
     }

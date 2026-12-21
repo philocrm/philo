@@ -144,6 +144,7 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
                       Key <code>{field.key}</code>
                       {hasOptions(field.type) && ` · ${field.options.map((option) => option.label).join(', ') || 'no choices'}`}
                       {field.intakeKeys.length > 0 && ` · filled from ${field.intakeKeys.join(', ')}`}
+                      {field.aiExcluded && ' · not sent to AI'}
                     </p>
                   </div>
                   <div className="row-actions">
@@ -312,7 +313,12 @@ function FieldEditor({
 }: {
   field: FieldDefinition
   busy: boolean
-  onSave: (patch: { label: string; options?: { value: string; label: string }[]; intakeKeys: string[] }) => Promise<void>
+  onSave: (patch: {
+    label: string
+    options?: { value: string; label: string }[]
+    intakeKeys: string[]
+    aiExcluded: boolean
+  }) => Promise<void>
   onCancel: () => void
 }) {
   const [label, setLabel] = useState(field.label)
@@ -321,6 +327,7 @@ function FieldEditor({
   const [existing, setExisting] = useState(field.options)
   const [added, setAdded] = useState('')
   const [intakeKeys, setIntakeKeys] = useState(field.intakeKeys.join(', '))
+  const [aiExcluded, setAiExcluded] = useState(field.aiExcluded)
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -332,7 +339,12 @@ function FieldEditor({
             .map((line) => ({ value: line, label: line })),
         ]
       : undefined
-    void onSave({ label: label.trim(), ...(options === undefined ? {} : { options }), intakeKeys: parseIntakeKeys(intakeKeys) })
+    void onSave({
+      label: label.trim(),
+      ...(options === undefined ? {} : { options }),
+      intakeKeys: parseIntakeKeys(intakeKeys),
+      aiExcluded,
+    })
   }
 
   return (
@@ -381,6 +393,10 @@ function FieldEditor({
       <label className="field">
         <span className="field-label">Fill from form keys (comma-separated, optional)</span>
         <input value={intakeKeys} onChange={(event) => setIntakeKeys(event.target.value)} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={aiExcluded} onChange={(event) => setAiExcluded(event.target.checked)} /> Not sent to
+        AI
       </label>
       <div className="form-footer">
         <button type="button" onClick={onCancel}>

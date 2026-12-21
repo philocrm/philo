@@ -11,7 +11,7 @@ function field(overrides: Partial<FieldDefinition> & Pick<FieldDefinition, 'id' 
     funnelId: 1,
     label: overrides.key,
     options: [],
-    intakeKeys: [],
+    intakeKeys: [], aiExcluded: false,
     position: overrides.id,
     createdAt: '2026-07-01T12:00:00.000Z',
     ...overrides,
@@ -66,7 +66,7 @@ describe('funnel fields settings', () => {
         { value: 'Hazmat', label: 'Hazmat' },
         { value: 'Tanker', label: 'Tanker' },
       ],
-      intakeKeys: ['endorsements', 'cdl_endorsements'],
+      intakeKeys: ['endorsements', 'cdl_endorsements'], aiExcluded: false,
     })
     // The type picker offers "Several choices" too, so look in the list itself.
     await waitFor(() => expect(document.querySelector('.fielddef-list')?.textContent).toContain('Several choices'))

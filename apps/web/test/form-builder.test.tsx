@@ -14,7 +14,7 @@ const OWNS_TRUCK: FieldDefinition = {
   label: 'Owns a truck',
   type: 'boolean',
   options: [],
-  intakeKeys: [],
+  intakeKeys: [], aiExcluded: false,
   position: 0,
   createdAt: '2026-07-01T12:00:00.000Z',
 }

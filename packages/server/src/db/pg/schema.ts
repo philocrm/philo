@@ -137,6 +137,8 @@ export const funnelFields = pgTable(
     options: text('options').notNull().default('[]'),
     /** JSON array of the intake form keys that fill this field. */
     intakeKeys: text('intake_keys').notNull().default('[]'),
+    /** Never sent to a model — ADR-0033. */
+    aiExcluded: boolean('ai_excluded').notNull().default(false),
     position: integer('position').notNull(),
     createdAt: createdAt(),
   },
@@ -907,4 +909,27 @@ export const savedViews = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [index('saved_views_owner_idx').on(table.ownerId)],
+)
+
+/**
+ * One call to the model — ADR-0033. Holds counts and outcome only: the prompt
+ * and the answer are never stored, so the log carries no lead content.
+ */
+export const aiRequests = pgTable(
+  'ai_requests',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    feature: text('feature').notNull(),
+    leadId: integer('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    durationMs: integer('duration_ms').notNull(),
+    /** `ok`, `error` or `limit`. */
+    outcome: text('outcome').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('ai_requests_created_idx').on(table.createdAt)],
 )

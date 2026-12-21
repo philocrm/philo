@@ -26,7 +26,7 @@ const field = (key: string, label: string, type: FieldDefinition['type'] = 'text
   label,
   type,
   options: type === 'select' ? [{ value: 'hazmat', label: 'Hazmat' }, { value: 'tanker', label: 'Tanker' }] : [],
-  intakeKeys: [],
+  intakeKeys: [], aiExcluded: false,
   position: 0,
   createdAt: '2026-01-01T00:00:00Z',
 })
