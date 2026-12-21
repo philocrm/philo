@@ -318,7 +318,7 @@ own website to post a form.
       attachments; spam protection with no captcha vendor; attribution
       capture built in
 - [x] 11.1 Form definitions in the service, REST, SDK and MCP
-- [ ] 11.2 Public form page and embed
+- [x] 11.2 Public form page and embed
 - [ ] 11.3 PWA form builder
 
 ## Phase 12: AI layer

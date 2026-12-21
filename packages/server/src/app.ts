@@ -16,6 +16,7 @@ import { createEventRoutes } from './events/routes.ts'
 import type { ConversionTuning } from './conversions/dispatch.ts'
 import { createFunnelRoutes } from './funnels/routes.ts'
 import { createFormRoutes } from './forms/routes.ts'
+import { createFormPageRoutes } from './forms/public.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
 import { createViewRoutes } from './views/routes.ts'
@@ -420,13 +421,16 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
 
   // Deliberately unauthenticated, cross-origin, and form-encoding-friendly: the
   // caller is a visitor's browser on the business's own website.
+  // The pages Philo serves for forms — ADR-0032. Public, like intake.
+  app.route('/f', createFormPageRoutes({ tenant: options.tenant }))
   app.route(
     INTAKE_PREFIX,
     createIntakeRoutes(
       {
         tenant: options.tenant,
         onLeadCreated: options.onLeadCreated,
-          trustProxy: options.trustProxy,
+        trustProxy: options.trustProxy,
+        attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       },
       options.intakeTuning ?? {},
     ),

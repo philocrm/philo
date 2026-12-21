@@ -55,6 +55,9 @@ const PUBLIC_ROUTES = new Set([
   'GET /api/email-preview',
   'POST /api/intake/:formKey',
   'OPTIONS /api/intake/:formKey',
+  // A form's page and embed — ADR-0032: public as its intake endpoint is.
+  'GET /f/:formKey',
+  'GET /f/:formKey/embed.js',
   'POST /oauth/register',
   'GET /oauth/authorize',
   'POST /oauth/authorize',

@@ -99,9 +99,9 @@ fields, the created event, acknowledgement and notification. Then:
 - Required questions are checked on the server; a missing answer is a 422
   that names the questions, and the no-JS page re-renders with the answers
   kept and the errors shown.
-- Files are stored as attachments after the lead is created, in the same
-  transaction's outcome: a lead whose files failed to store keeps its answers
-  and gets a timeline note, rather than being lost. The intake body limit
+- Files are stored as attachments after the lead is created. A lead whose
+  files failed to store keeps its answers and the failure is logged, rather
+  than the applicant being lost. A quarantined lead's files are not kept. The intake body limit
   for a multipart post is the sum of the file limits: at most 5 files of
   10 MB per form, 50 MB in all.
 - After success the page shows the definition's message (or redirects to a
@@ -115,7 +115,9 @@ On top of the honeypot and rate limit:
   served (HMAC with the instance key, ADR-0029). A submission without a
   valid token, sooner than 3 seconds after serving, or older than 24 hours
   is quarantined as spam, never refused, by DESIGN.md's rule that a bot must
-  learn nothing. Forms the operator built (no definition) are not affected.
+  learn nothing. Once a form has a definition, every post to it is read
+  against its questions and needs the token, so the page is the way in;
+  forms the operator built (no definition) are not affected.
 - Proof-of-work and content scoring stay out until spam shows a need; the
   quarantine view already lets a person promote a false positive.
 

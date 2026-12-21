@@ -387,6 +387,12 @@ DEPLOYMENT.md (Backup).
 - **Idempotency:** hash of `form_key` + normalized payload; an identical
   submission within ~10 minutes returns the original lead's response and
   fires nothing twice.
+- **Forms Philo serves** ([ADR-0032](adr/0032-hosted-forms.md)): a form
+  with a definition gets a page at `/f/{form_key}` and an embed script at
+  `/f/{form_key}/embed.js`. Posts to it are read against its questions
+  (multipart, with files, up to 5 files of 10 MB), answers to hidden
+  questions are dropped, required ones are checked, and a post without a
+  fresh signed timing token from the page is quarantined as spam.
 - On accepted non-spam lead: create lead + `created` event, send both
   emails, send push — each downstream failure is logged, never blocks the
   201 to the form.
