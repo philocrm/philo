@@ -9,6 +9,7 @@ import type { ConversionTuning } from '../conversions/dispatch.ts'
 import { registerFieldRoutes } from '../fields/routes.ts'
 import { readJsonBody } from '../json-body.ts'
 import { funnelReport, type ReportError } from '../reports/service.ts'
+import { importLeadsCsv, MAX_IMPORT_BYTES } from '../csv/import.ts'
 import type { Result } from '../result.ts'
 import {
   createFunnel,
@@ -106,6 +107,31 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
     })
     if (result.ok) return c.json({ report: result.value })
     return c.json({ error: result.error }, REPORT_STATUS[result.error])
+  })
+
+  /**
+   * Leads from a CSV file — DESIGN.md (CSV import and export). Admin-only: it
+   * files many leads at once. `?dryRun=true` checks every row and files none.
+   */
+  routes.post('/:id/import', async (c) => {
+    const id = parseFunnelParam(c.req.param('id'))
+    if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const contentType = c.req.header('content-type')?.toLowerCase() ?? ''
+    if (!contentType.startsWith('text/csv') && !contentType.startsWith('text/plain')) {
+      return c.json({ error: 'invalid_content_type' }, 415)
+    }
+    const dryRun = c.req.query('dryRun') === 'true'
+    const text = await c.req.text()
+    if (Buffer.byteLength(text) > MAX_IMPORT_BYTES) return c.json({ error: 'payload_too_large' }, 413)
+    const actor = actorOf(c)
+    const result = await importLeadsCsv(deps.tenant, id, text, actor, {
+      dryRun,
+      onCreated: async (lead) => await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', lead.id, actor),
+    })
+    if (!result.ok) return c.json({ error: result.error }, result.error === 'not_found' ? 404 : 400)
+    // A row in error files nothing; the body still says which rows to fix.
+    if (result.value.errors.length > 0) return c.json({ error: 'invalid_rows', import: result.value }, 422)
+    return c.json({ import: result.value }, result.value.created > 0 ? 201 : 200)
   })
 
   /** Patch semantics: a key left out keeps its value; `""` or `[]` clears an override. */

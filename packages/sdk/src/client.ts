@@ -1,4 +1,4 @@
-import { Transport, type TransportOptions } from './http.ts'
+import { ApiError, Transport, type TransportOptions } from './http.ts'
 import type {
   Account,
   AccountPatch,
@@ -23,6 +23,7 @@ import type {
   EmailTemplateDraft,
   EmailTemplatePatch,
   EmailTemplatePreview,
+  CsvImportResult,
   FunnelPatch,
   FunnelRecord,
   FunnelReport,
@@ -180,6 +181,12 @@ export class PhiloClient {
 
     get: (id: number, signal?: AbortSignal): Promise<LeadDetail> => this.#lead('GET', `/${id}`, undefined, signal),
 
+    /** The leads `query` matches as one CSV file, without paging (at most 10,000). */
+    exportCsv: async (query: Omit<LeadQuery, 'limit' | 'offset'> = {}, signal?: AbortSignal): Promise<string> => {
+      const res = await this.#http.send('GET', `${API}/leads/export${leadQueryString(query)}`, undefined, signal, 'text/csv')
+      return await res.text()
+    },
+
     /** Files a lead by hand. Sends no email — there was no submission to acknowledge. */
     create: (lead: NewLead): Promise<LeadDetail> => this.#lead('POST', '', lead),
 
@@ -330,6 +337,23 @@ export class PhiloClient {
     delete: async (id: number): Promise<FunnelRecord[]> => {
       const body = await this.#http.request<{ funnels: FunnelRecord[] }>('DELETE', `${API}/funnels/${id}`)
       return body.funnels
+    },
+
+    /**
+     * Leads from a CSV file, admin-only. A file with any row in error files
+     * nothing and answers with the errors rather than throwing; `dryRun` only checks.
+     */
+    importCsv: async (id: number, csv: string | Blob, options: { dryRun?: boolean } = {}): Promise<CsvImportResult> => {
+      const qs = options.dryRun === true ? '?dryRun=true' : ''
+      try {
+        const res = await this.#http.send('POST', `${API}/funnels/${id}/import${qs}`, { data: csv, contentType: 'text/csv' })
+        return ((await res.json()) as { import: CsvImportResult }).import
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'invalid_rows' && error.extra['import'] !== undefined) {
+          return error.extra['import'] as CsvImportResult
+        }
+        throw error
+      }
     },
 
     /** Stages reached, time in stage, who moved leads, breakdowns and close reasons — ADR-0031. */

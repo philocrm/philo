@@ -42,6 +42,7 @@ import { createWebhookRoutes } from './webhooks/routes.ts'
 import { createAccountLinkRoutes } from './oauth/account-links.ts'
 import { LINK_PATH } from './users/links.ts'
 import { createAccountRoutes, createUserRoutes } from './users/routes.ts'
+import { MAX_IMPORT_BYTES } from './csv/import.ts'
 
 /** Mount point for the REST surface. */
 export const API_PREFIX = '/api/v1'
@@ -63,6 +64,12 @@ const ATTACHMENT_UPLOAD_PATH = new RegExp(`^${API_PREFIX}/leads/\\d+/(attachment
 
 function isAttachmentUpload(c: Context): boolean {
   return c.req.method === 'POST' && ATTACHMENT_UPLOAD_PATH.test(c.req.path)
+}
+
+const CSV_IMPORT_PATH = new RegExp(`^${API_PREFIX}/funnels/\\d+/import$`)
+
+function isCsvImport(c: Context): boolean {
+  return c.req.method === 'POST' && CSV_IMPORT_PATH.test(c.req.path)
 }
 
 /**
@@ -95,6 +102,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['POST', `${API_PREFIX}/api-keys`],
   ['DELETE', `${API_PREFIX}/api-keys/:id`],
   ['GET', `${API_PREFIX}/leads`],
+  ['GET', `${API_PREFIX}/leads/export`],
   ['POST', `${API_PREFIX}/leads`],
   ['GET', `${API_PREFIX}/leads/:id`],
   ['GET', `${API_PREFIX}/leads/:id/events`],
@@ -285,8 +293,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     maxSize: MAX_BODY_BYTES,
     onError: (c) => c.json({ error: 'payload_too_large' }, 413),
   })
+  // A CSV import carries a file — DESIGN.md (CSV import and export).
+  const importBodyLimit = bodyLimit({
+    maxSize: MAX_IMPORT_BYTES,
+    onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+  })
   // An attachment upload carries its own, larger limit on its route.
-  app.use(`${API_PREFIX}/*`, (c, next) => (isAttachmentUpload(c) ? next() : apiBodyLimit(c, next)))
+  app.use(`${API_PREFIX}/*`, (c, next) =>
+    isAttachmentUpload(c) ? next() : isCsvImport(c) ? importBodyLimit(c, next) : apiBodyLimit(c, next),
+  )
 
   // Responses here carry account data, so they must not sit in a shared cache.
   // The web config carries none, and a deploy that changes it must land on

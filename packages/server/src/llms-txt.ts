@@ -170,6 +170,12 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   and \`approval\` (\`off\`, \`agents\` or \`everyone\`): email held for a
   person to approve. Only a person signed in to Philo changes \`approval\`.
   A funnel holding leads will not delete, and neither will the last one left.
+- POST /funnels/{id}/import (admin, body \`text/csv\`, at most 2 MB and 2,000
+  rows; \`?dryRun=true\` only checks) — files each row as a lead, sending no
+  email. Columns: \`name\`, \`email\`, \`phone\` (one of those two
+  required), \`source\`, \`stage\` (a stage name), \`created_at\`,
+  \`field:<key>\` for a typed field; any other column is an intake key. Any
+  row in error files nothing: 422 \`invalid_rows\` lists them.
 - GET /funnels/{id}/report?from=&to=&target=&by= — how the funnel performs
   for the leads created from \`from\` to \`to\` (days in the business time
   zone, both inclusive, at most 366; default the last 90 days). A lead counts
@@ -251,6 +257,10 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
 - POST /leads — files a lead by hand: \`name\`, \`email\`, \`phone\`, \`source\`,
   \`funnelId\`, \`stageId\`, \`fields\`, \`fieldValues\`. At least one of email
   or phone. \`fields\` fill typed fields as intake does. Sends no email.
+- GET /leads/export — the leads the same filters match (no paging, at most
+  10,000), as one \`text/csv\` file: the lead's own columns, \`field:<key>\`
+  per typed field, then \`details\` and \`intake\` as JSON. A downloaded file
+  is out of erasure's reach.
 - GET /leads/{id} — the lead, its attachments and its whole timeline, oldest first.
 - GET /leads/{id}/events — the timeline alone, newest first and paged:
   \`?types=note_added,stage_changed&limit=&offset=\`, with a total.

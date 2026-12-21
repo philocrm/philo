@@ -12,6 +12,7 @@ import { EmailTemplates } from './EmailTemplates.tsx'
 import { FunnelChecklist } from './FunnelChecklist.tsx'
 import { FunnelConversions } from './FunnelConversions.tsx'
 import { FunnelFields } from './FunnelFields.tsx'
+import { FunnelImport } from './FunnelImport.tsx'
 import { FunnelRules } from './FunnelRules.tsx'
 import { funnelsChanged, listedLeadCount, selectFunnel, useFunnels, useSelectedFunnel } from './FunnelPicker.tsx'
 import { IntakeDetails } from './IntakeDetails.tsx'
@@ -32,6 +33,7 @@ export const FUNNEL_SECTIONS = {
   rules: 'Rules',
   tracking: 'Ad tracking',
   emails: 'Email templates',
+  import: 'Import leads',
 } as const
 
 export type FunnelSection = keyof typeof FUNNEL_SECTIONS
@@ -110,6 +112,9 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
           {section === 'rules' && <FunnelRules key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />}
           {section === 'tracking' && (
             <FunnelConversions key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
+          )}
+          {section === 'import' && (
+            <FunnelImport key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
           )}
           {section === 'emails' && (
             <EmailTemplates key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />

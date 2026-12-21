@@ -291,7 +291,7 @@ written in its place — a timeline entry or tombstone that named the person
 would keep the thing that was asked to go; the server log gets the id and the
 actor only. No soft delete, undo window, bulk delete or retention schedule.
 
-Copies already sent out are not reached: a webhook receiver (ADR-0010) holds
+Copies already sent out are not reached: a CSV export (see CSV import and export) is a file Philo no longer controls, and a webhook receiver (ADR-0010) holds
 whatever lead events it was delivered, details included. Deleting sends
 `lead.deleted` so a receiver can drop its own copy, and a delivery still
 waiting to retry is dropped rather than re-sending the deleted lead. The same
@@ -382,6 +382,41 @@ DEPLOYMENT.md (Backup).
 - On accepted non-spam lead: create lead + `created` event, send both
   emails, send push — each downstream failure is logged, never blocks the
   201 to the form.
+
+## CSV import and export
+
+Roadmap phase 9. A file in, a file out; no sync, no mapping screen to keep.
+
+- **Export** is `GET /api/v1/leads/export`. It takes the lead list's own
+  filters, with no paging, and answers one `text/csv` file of at most 10,000
+  leads (more is a 400 `too_many_leads`: narrow the query). It is open to any
+  user, as every read is (ADR-0012). The columns are the lead's own (id,
+  dates, funnel, stage, contact, next step, attribution), then one
+  `field:<key>` column per typed field, then `details` and `intake` as JSON.
+  A cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, tab or
+  return first) is written with a leading `'`, except a plain number or phone
+  number. **An exported file is out of erasure's reach**, as a webhook
+  receiver's copy is: deleting the lead later does not touch it.
+- **Import** is `POST /api/v1/funnels/{id}/import` with a `text/csv` body,
+  admin-only because it files many leads at once. At most 2 MB and 2,000
+  rows. Each row goes through `createLead`, as a lead filed through the API:
+  no acknowledgement or notification email goes out (there was no
+  submission), and the timeline's `created` event says `via: import`.
+  Webhooks and the change feed hear `lead.created` for each.
+- **Columns** are read as intake reads a form, so there is no mapping screen:
+  `name`, `email` and `phone` (one of the last two required), `source`
+  (default "CSV import"), `stage` (a stage name in this funnel; default the
+  first stage) and `created_at` (an ISO time, or a day in the business time
+  zone; not in the future, so historical leads keep their dates for reports).
+  `field:<key>` fills that typed field, read the way intake reads an answer.
+  Every other column is an intake key: it lands in the lead's intake answers
+  and fills whichever typed field lists it, as a form's would. The columns an
+  export writes and the server owns (id, timers, attribution, `details`) are
+  ignored, so an export imports back.
+- **All or nothing.** Every row is checked first; if any row is wrong, no
+  lead is filed and the answer (422 `invalid_rows`) lists each row and why.
+  `?dryRun=true` runs the checks alone. Rows are not matched against existing
+  leads: a reapplicant is a new lead, as at intake.
 
 ## Notifications
 

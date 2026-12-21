@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   apiErrorMessage,
+  exportLeadsCsv,
   fetchChecklist,
   fetchFields,
   fetchViews,
@@ -17,6 +18,7 @@ import { useLiveChanges } from './live.ts'
 import { firstFailure } from './http.ts'
 import { Link } from './router.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
+import { saveBlob } from './saveBlob.ts'
 import { funnelInView, removeToken, resolveSearch, tokenize, type SearchContext } from './leadSearch.ts'
 import { LeadSearchBox } from './LeadSearchBox.tsx'
 import { LeadViews, type CurrentSearch } from './LeadViews.tsx'
@@ -81,6 +83,7 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
   const [paging, setPaging] = useState<{ key: string; offset: number }>({ key: '', offset: 0 })
   const [sortKey, setSortKey] = useState(followUps ? 'nextStep' : 'newest')
   const [actionError, setActionError] = useState<unknown>(undefined)
+  const [exporting, setExporting] = useState(false)
   const [promotingId, setPromotingId] = useState<number | undefined>(undefined)
   const [openedViewId, setOpenedViewId] = useState<number | undefined>(undefined)
   // Saved views belong to the lead list itself — ADR-0024: the spam view takes
@@ -276,6 +279,26 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
   const first = leads.length === 0 ? 0 : shown + 1
   const last = shown + leads.length
 
+  /** The list's own query, every page of it — DESIGN.md (CSV import and export). */
+  async function handleExport() {
+    if (goodQuery === undefined) return
+    setExporting(true)
+    setActionError(undefined)
+    try {
+      const csv = await exportLeadsCsv({
+        isSpam,
+        ...(JSON.parse(goodQuery) as Partial<LeadQuery>),
+        ...(isSpam ? {} : SORTS[sortKey]?.query),
+      })
+      const day = new Date().toLocaleDateString('en-CA')
+      saveBlob(new Blob([csv], { type: 'text/csv' }), `leads-${day}.csv`)
+    } catch (caught) {
+      setActionError(caught)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <section className="screen">
       <header className="screen-head">
@@ -289,6 +312,13 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
               : `${total} ${total === 1 ? 'lead' : 'leads'}`}
           </p>
         </div>
+        <button
+          type="button"
+          disabled={exporting || blocked || goodQuery === undefined || total === 0}
+          onClick={() => void handleExport()}
+        >
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </button>
       </header>
 
       {showViews && (

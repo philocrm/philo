@@ -57,7 +57,8 @@ import {
 } from '../checklist/service.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { NEXT_STEP_FILTERS, type NextStepFilter } from './next-step.ts'
-import { localDayBounds, readTimezone } from '../settings/zone.ts'
+import { localClock, localDayBounds, readTimezone } from '../settings/zone.ts'
+import { exportLeadsCsv, MAX_EXPORT_ROWS } from '../csv/export.ts'
 
 export interface LeadRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
@@ -469,6 +470,22 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       )
     }
     return c.json(await listLeads(deps.tenant, filters.value))
+  })
+
+  /**
+   * The leads a list query matches, as one CSV file — DESIGN.md (CSV import
+   * and export). The same filters as `GET /leads`, without paging.
+   */
+  routes.get('/export', async (c) => {
+    const filters = await parseListQuery(c, deps.tenant.db)
+    if (!filters.ok) return c.json(filters.key === undefined ? { error: filters.error } : { error: filters.error, key: filters.key }, 400)
+    const result = await exportLeadsCsv(deps.tenant, filters.value)
+    if (!result.ok) return c.json({ error: result.error, max: MAX_EXPORT_ROWS }, 400)
+    const day = localClock(await readTimezone(deps.tenant.db)).today
+    return c.body(result.value.csv, 200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="leads-${day}.csv"`,
+    })
   })
 
   /**

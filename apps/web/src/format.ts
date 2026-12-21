@@ -172,7 +172,7 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
     const form = text(payload['form'])
     return {
       label: 'Lead created',
-      detail: form === undefined ? undefined : `from ${form}`,
+      detail: form !== undefined ? `from ${form}` : payload['via'] === 'import' ? 'from a CSV import' : undefined,
       body: undefined,
     }
   }

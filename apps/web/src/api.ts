@@ -72,11 +72,13 @@ import {
   type SavedViewInput,
   type FunnelReport,
   type FunnelReportQuery,
+  type CsvImportResult,
 } from '@philo/sdk'
 import { philo } from './client.ts'
 
 export type {
   Account,
+  CsvImportResult,
   FunnelReport,
   FunnelReportQuery,
   AccountPatch,
@@ -676,6 +678,16 @@ export function funnelErrorMessage(error: unknown): string {
 
 export function fetchFunnels(signal?: AbortSignal): Promise<FunnelRecord[]> {
   return philo.funnels.list(signal)
+}
+
+/** The leads a list query matches, as CSV text — DESIGN.md (CSV import and export). */
+export function exportLeadsCsv(query: Omit<LeadQuery, 'limit' | 'offset'>): Promise<string> {
+  return philo.leads.exportCsv(query)
+}
+
+/** Files a CSV's rows into a funnel, or with `dryRun` only checks them. Admin-only. */
+export function importLeadsCsv(funnelId: number, file: Blob, dryRun: boolean): Promise<CsvImportResult> {
+  return philo.funnels.importCsv(funnelId, file, { dryRun })
 }
 
 /** A funnel's report over a range of days — ADR-0031. */

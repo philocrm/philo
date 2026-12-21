@@ -2486,3 +2486,16 @@ fieldset.field > legend {
   background: none;
   white-space: normal;
 }
+
+/* CSV import check — DESIGN.md (CSV import and export) */
+.import-check {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  justify-items: start;
+}
+
+.import-errors {
+  margin: 0;
+  padding-left: 1.25rem;
+}

@@ -541,6 +541,47 @@ function shiftReportDay(day: string, days: number): string {
  * each stage "reached" by the leads in it now. Enough for the screen; the
  * server's own tests own the arithmetic.
  */
+/**
+ * CSV import and export — DESIGN.md. Export writes one row per listed lead;
+ * import counts each non-empty line after the header as a row, and a row with
+ * neither an `@` nor a digit is refused, so a test can make a file fail.
+ */
+async function handleCsv(
+  api: FakeApi,
+  method: string,
+  path: string,
+  query: URLSearchParams,
+  body: unknown,
+): Promise<Response | undefined> {
+  if (method === 'GET' && path === '/api/v1/leads/export') {
+    const { leads } = listLeads(api, query)
+    const lines = ['id,name,email', ...leads.map((lead) => `${lead.id},${lead.name ?? ''},${lead.email ?? ''}`)]
+    return new Response(lines.join('\r\n') + '\r\n', { status: 200, headers: { 'content-type': 'text/csv' } })
+  }
+  const match = /^\/api\/v1\/funnels\/(\d+)\/import$/.exec(path)
+  if (method !== 'POST' || match === null) return undefined
+  if (api.user?.role !== 'admin') return jsonResponse(403, { error: 'forbidden' })
+  const text = body instanceof Blob ? await body.text() : typeof body === 'string' ? body : ''
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '')
+  if (lines.length < 2) return jsonResponse(400, { error: 'empty_csv' })
+  const rows = lines.slice(1)
+  const errors = rows.flatMap((line, index) =>
+    /[@\d]/.test(line) ? [] : [{ row: index + 2, error: 'email_or_phone_required' }],
+  )
+  const dryRun = query.get('dryRun') === 'true'
+  const created = dryRun || errors.length > 0 ? 0 : rows.length
+  const result = {
+    dryRun,
+    rows: rows.length,
+    created,
+    errors,
+    mappedColumns: lines[0]!.split(','),
+    ignoredColumns: lines[0]!.split(',').filter((column) => column === 'id'),
+  }
+  if (errors.length > 0) return jsonResponse(422, { error: 'invalid_rows', import: result })
+  return jsonResponse(created > 0 ? 201 : 200, { import: result })
+}
+
 function handleReport(api: FakeApi, method: string, path: string, query: URLSearchParams): Response | undefined {
   const match = /^\/api\/v1\/funnels\/(\d+)\/report$/.exec(path)
   if (match === null || method !== 'GET') return undefined
@@ -1758,7 +1799,7 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
   return undefined
 }
 
-function handle(
+async function handle(
   api: FakeApi,
   method: string,
   path: string,
@@ -1766,7 +1807,7 @@ function handle(
   body: unknown,
   authorization: string | undefined,
   signal?: AbortSignal,
-): Response | Promise<Response> {
+): Promise<Response> {
   const idpAnswer = handleIdp(api, method, path, body)
   if (idpAnswer !== undefined) return idpAnswer
 
@@ -1782,6 +1823,8 @@ function handle(
     return jsonResponse(200, { user: api.user })
   }
 
+  const csvAnswer = await handleCsv(api, method, path, query, body)
+  if (csvAnswer !== undefined) return csvAnswer
   if (method === 'GET' && path === '/api/v1/leads') return jsonResponse(200, listLeads(api, query))
   if (method === 'POST' && path === '/api/v1/leads') return createLead(api, body)
   if (method === 'GET' && path === '/api/v1/events') return changeResponse(api, query, signal)

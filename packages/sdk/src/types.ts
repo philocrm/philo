@@ -1105,3 +1105,16 @@ export interface FunnelReport {
     counts: { value: string; leads: number }[]
   }[]
 }
+
+/** Mirrors packages/server/src/csv/import.ts — DESIGN.md (CSV import and export). */
+export interface CsvImportResult {
+  dryRun: boolean
+  /** Rows that make (or, in a dry run, would make) a lead. */
+  rows: number
+  /** Leads made: 0 in a dry run, and 0 when any row has an error. */
+  created: number
+  /** `row` counts the header as line 1. */
+  errors: { row: number; error: string; key?: string }[]
+  mappedColumns: string[]
+  ignoredColumns: string[]
+}

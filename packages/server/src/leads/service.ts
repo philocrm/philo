@@ -115,6 +115,7 @@ export const NOT_SPAM_NOTE = 'Marked as not spam.'
  * was ever owed, which memory could not answer across a restart.
  */
 export const CREATED_VIA_API = 'api'
+export const CREATED_VIA_IMPORT = 'import'
 
 export type LeadError =
   | 'not_found'
@@ -310,6 +311,14 @@ export interface CreateLeadInput extends ContactPatch {
   fields?: unknown
   /** Typed values to start with, checked like `updateLead`'s. Win over what `fields` maps to. */
   fieldValues?: unknown
+}
+
+/** What only the server's own callers set: CSV import keeps a lead's original date. */
+export interface CreateLeadOptions {
+  /** When the lead came in, if not now. Also when it entered its stage. */
+  createdAt?: Date | undefined
+  /** The `created` event's `via`; default `api`. */
+  via?: string | undefined
 }
 
 /** A note, and optionally the contact it records — ADR-0014. Same unvalidated contract. */
@@ -855,6 +864,7 @@ export async function createLead(
   ctx: PhiloTenantContext,
   input: CreateLeadInput,
   actor: string,
+  options: CreateLeadOptions = {},
 ): Promise<Result<LeadDetail, LeadError>> {
   const { db } = ctx
   const name = contactField(input.name, MAX_CONTACT_FIELD_LENGTH)
@@ -926,7 +936,7 @@ export async function createLead(
     }
 
     // One instant for both, so a new lead's time in stage is exactly its age.
-    const now = new Date()
+    const now = options.createdAt ?? new Date()
     const [lead] = await tx
       .insert(leads)
       .values({
@@ -951,8 +961,9 @@ export async function createLead(
       .values({
         leadId: lead.id,
         type: 'created',
-        payload: JSON.stringify({ via: CREATED_VIA_API }),
+        payload: JSON.stringify({ via: options.via ?? CREATED_VIA_API }),
         actor,
+        createdAt: now,
       })
     return lead.id
   })

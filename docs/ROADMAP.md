@@ -276,15 +276,15 @@ make the reports richer.
 
 ## Phase 9: CSV import and export (any time)
 
-- [ ] 9.0 A DESIGN.md change. It should say:
+- [x] 9.0 A DESIGN.md change. It should say:
   - import goes through `createLead`, marked as entered, so it sends no
     email
   - the column mapping reuses intake keys
   - the limits on size and row count
   - export is open to any user, as reads are, and the docs say that an
     exported file is out of erasure's reach, as a webhook receiver's copy is
-- [ ] 9.1 Export
-- [ ] 9.2 Import
+- [x] 9.1 Export
+- [x] 9.2 Import
 
 ## Open core and hosted modules (phases 11 to 19)
 
