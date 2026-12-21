@@ -3,9 +3,10 @@
  * Types only: this package has no runtime code and no dependency on the
  * server, so a module can be built against it alone.
  *
- * Not yet Module Interfaces under the Philo Module Exception (ADR-0026,
- * docs/MODULE-INTERFACES.md). Each is listed by a later ADR once it has
- * shipped in a release and settled; until then any of them may change.
+ * Module Interfaces under the Philo Module Exception (ADR-0026), as listed in
+ * docs/MODULE-INTERFACES.md from the first release after v0.11.0 —
+ * ADR-0030. Within a major version their fields are only added, never
+ * removed or retyped.
  */
 
 export type { BlobStore, StoredBlob } from './blob-store.ts'
