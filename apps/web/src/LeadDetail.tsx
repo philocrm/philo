@@ -27,6 +27,9 @@ import {
   type ContactKind,
   type Attribution,
   type LeadAttachmentRecord,
+  fetchAiEnabled,
+  suggestLeadFields,
+  suggestLeadNextStep,
   type LeadDetail as LeadDetailRecord,
   type RelatedLead,
 } from './api.ts'
@@ -121,6 +124,8 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
     [funnelId],
   )
   const fieldDefinitions = useResource(loadFields)
+  const loadAi = useCallback((signal: AbortSignal) => fetchAiEnabled(signal), [])
+  const aiEnabled = useResource(loadAi)
   const loadChecklist = useCallback(
     (signal: AbortSignal) => (funnelId === undefined ? Promise.resolve(undefined) : fetchChecklist(funnelId, signal)),
     [funnelId],
@@ -366,6 +371,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
           nextStep={record.nextStep}
           busy={busy}
           onSave={(nextStep) => run(() => updateLeadNextStep(leadId, nextStep))}
+          suggest={aiEnabled.data === true ? () => suggestLeadNextStep(leadId) : undefined}
         />
       )}
 
@@ -377,6 +383,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
         issues={record.fieldIssues}
         busy={busy}
         onSave={(fieldValues) => run(() => updateLeadFieldValues(leadId, fieldValues))}
+        suggest={aiEnabled.data === true && !record.isSpam ? () => suggestLeadFields(leadId) : undefined}
       />
 
       <LeadChecklistPanel

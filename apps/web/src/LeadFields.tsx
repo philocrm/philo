@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { MAX_FIELD_TEXT_LENGTH, type FieldDefinition, type FieldValue } from './api.ts'
+import { MAX_FIELD_TEXT_LENGTH, type FieldDefinition, type FieldSuggestion, type FieldValue } from './api.ts'
+import { aiRequestMessage } from './LeadBrief.tsx'
 import { formatFieldValue, humanizeKey } from './format.ts'
 
 /** What an input holds while it is edited: text for most types, a list of option values for several choices. */
@@ -61,6 +62,8 @@ export interface LeadFieldsPanelProps {
   issues: string[]
   busy: boolean
   onSave: (patch: Record<string, FieldValue | null>) => Promise<boolean>
+  /** Offers "Suggest from messages" when set — ADR-0033, roadmap 12.3. */
+  suggest?: (() => Promise<FieldSuggestion[]>) | undefined
 }
 
 /**
@@ -68,11 +71,14 @@ export interface LeadFieldsPanelProps {
  * what changed. A value the funnel no longer defines, or one that no longer
  * fits its field, is shown as it was stored and can be cleared.
  */
-export function LeadFieldsPanel({ fields, values, issues, busy, onSave }: LeadFieldsPanelProps) {
+export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest }: LeadFieldsPanelProps) {
   // Only the inputs someone touched, so a live refresh of the lead does not
   // overwrite what is being typed in another.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [invalid, setInvalid] = useState<string | undefined>(undefined)
+  const [suggestions, setSuggestions] = useState<FieldSuggestion[] | undefined>(undefined)
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggestError, setSuggestError] = useState<unknown>(undefined)
 
   if (fields === undefined) return null
   const defined = new Map(fields.map((field) => [field.key, field]))
@@ -105,6 +111,26 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave }: LeadFi
   }
   const changed = Object.keys(patch).length > 0
 
+  async function askForSuggestions() {
+    if (suggest === undefined) return
+    setSuggesting(true)
+    setSuggestError(undefined)
+    try {
+      setSuggestions(await suggest())
+    } catch (caught) {
+      setSuggestError(caught)
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  /** Puts the value in its input; the person still saves. */
+  function applySuggestion(suggestion: FieldSuggestion) {
+    const field = defined.get(suggestion.field)
+    if (field !== undefined) setDraft(field.key, toDraft(field, suggestion.value))
+    setSuggestions((current) => current?.filter((entry) => entry !== suggestion))
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
@@ -119,6 +145,47 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave }: LeadFi
   return (
     <div className="panel">
       <h2>Fields</h2>
+      {suggest !== undefined && fields.length > 0 && (
+        <div className="field-suggestions">
+          <button type="button" className="secondary" disabled={suggesting || busy} onClick={() => void askForSuggestions()}>
+            {suggesting ? 'Reading…' : 'Suggest from messages'}
+          </button>
+          {suggestError !== undefined && (
+            <p className="notice notice-error" role="alert">
+              {aiRequestMessage(suggestError)}
+            </p>
+          )}
+          {suggestions !== undefined && suggestions.length === 0 && (
+            <p className="hint" role="status">
+              Nothing to suggest: no empty field is stated plainly in what this lead wrote.
+            </p>
+          )}
+          {suggestions !== undefined && suggestions.length > 0 && (
+            <ul className="suggestion-list" aria-label="AI suggestions">
+              {suggestions.map((suggestion) => (
+                <li key={suggestion.field}>
+                  <span>
+                    <strong>{suggestion.label}</strong>: {formatFieldValue(suggestion.value)}{' '}
+                    <span className="hint">from “{suggestion.quote}”</span>
+                  </span>
+                  <span className="row-actions">
+                    <button type="button" onClick={() => applySuggestion(suggestion)}>
+                      Use
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => setSuggestions((current) => current?.filter((entry) => entry !== suggestion))}
+                    >
+                      Dismiss
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {fields.length > 0 && (
         <form className="fields fields-2" aria-label="Fields" onSubmit={handleSubmit}>
           {fields.map((field) => (

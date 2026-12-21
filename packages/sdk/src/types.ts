@@ -586,6 +586,23 @@ export interface LeadBrief {
   stale: boolean
 }
 
+/** A value the model read for an empty field, and the words it read it from — ADR-0033. */
+/** A proposed next step — ADR-0033, roadmap 12.5. Set it with the lead's next-step update. */
+export interface NextStepSuggestion {
+  /** `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, business time. */
+  at: string
+  note: string | null
+  /** Why, in one sentence. */
+  reason: string
+}
+
+export interface FieldSuggestion {
+  field: string
+  label: string
+  value: FieldValue
+  quote: string
+}
+
 /** Patch semantics. A new `baseUrl` clears the stored key unless `apiKey` is sent with it. */
 export type AiSettingsPatch = Partial<Omit<AiSettings, 'apiKeySet' | 'usedToday'> & { apiKey: string }>
 

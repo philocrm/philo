@@ -331,10 +331,10 @@ approve-before-send).
 - [x] 12.0 New ADR: the model-provider interface, per-instance settings,
       what is sent to the model and what never is, limits and logging
 - [x] 12.1 Lead brief at the top of the lead page
-- [ ] 12.2 Reply drafts into the approval queue
-- [ ] 12.3 Suggested field values pulled from inbound messages
-- [ ] 12.4 Plain-language search compiled to ADR-0022 syntax, shown as chips
-- [ ] 12.5 Suggested next step after a contact
+- [x] 12.2 Reply drafts into the approval queue
+- [x] 12.3 Suggested field values pulled from inbound messages
+- [x] 12.4 Plain-language search compiled to ADR-0022 syntax, shown as chips
+- [x] 12.5 Suggested next step after a contact
 
 Hosted: managed AI with no keys and usage included.
 

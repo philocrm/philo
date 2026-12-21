@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { MAX_NEXT_STEP_NOTE_LENGTH, type NextStep, type NextStepPatch } from './api.ts'
+import { MAX_NEXT_STEP_NOTE_LENGTH, type NextStep, type NextStepPatch, type NextStepSuggestion } from './api.ts'
+import { aiRequestMessage } from './LeadBrief.tsx'
 import { formatNextStep } from './format.ts'
 
 /**
@@ -25,15 +26,60 @@ export interface NextStepPanelProps {
   nextStep: NextStep | null
   busy: boolean
   onSave: (nextStep: NextStepPatch) => Promise<boolean>
+  /** Asks the model for a step — ADR-0033, roadmap 12.5. Absent while AI is off. */
+  suggest?: (() => Promise<NextStepSuggestion | null>) | undefined
 }
 
-export function NextStepPanel({ nextStep, busy, onSave }: NextStepPanelProps) {
+export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanelProps) {
   const [editing, setEditing] = useState(false)
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
   const [note, setNote] = useState('')
+  const [suggesting, setSuggesting] = useState(false)
+  const [reason, setReason] = useState<string | undefined>(undefined)
+  const [suggestError, setSuggestError] = useState<unknown>(undefined)
+
+  async function handleSuggest() {
+    if (suggest === undefined || suggesting) return
+    setSuggesting(true)
+    setSuggestError(undefined)
+    try {
+      const found = await suggest()
+      if (found === null) {
+        setReason(undefined)
+        setSuggestError('nothing')
+        return
+      }
+      setDate(found.at.slice(0, 10))
+      setTime(found.at.slice(11, 16))
+      setNote(found.note ?? '')
+      setReason(found.reason === '' ? 'Suggested by AI.' : `Suggested by AI: ${found.reason}`)
+      setEditing(true)
+    } catch (caught) {
+      setSuggestError(caught)
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  const suggestButton = suggest !== undefined && (
+    <button type="button" className="secondary" disabled={busy || suggesting} onClick={() => void handleSuggest()}>
+      {suggesting ? 'Thinking…' : 'Suggest with AI'}
+    </button>
+  )
+  const suggestNotice =
+    suggestError === 'nothing' ? (
+      <p className="hint" role="status">
+        AI sees nothing owed to this lead right now.
+      </p>
+    ) : suggestError !== undefined ? (
+      <p className="notice notice-error" role="alert">
+        {aiRequestMessage(suggestError)}
+      </p>
+    ) : null
 
   function startEditing() {
+    setReason(undefined)
     setDate(nextStep?.at.slice(0, 10) ?? '')
     setTime(nextStep?.at.slice(11, 16) ?? '')
     setNote(nextStep?.note ?? '')
@@ -52,6 +98,11 @@ export function NextStepPanel({ nextStep, busy, onSave }: NextStepPanelProps) {
       <h2>Next step</h2>
       {editing ? (
         <form className="next-step-form" onSubmit={handleSave}>
+          {reason !== undefined && (
+            <p className="hint" role="status">
+              {reason} Check it, then save.
+            </p>
+          )}
           <label className="field">
             <span className="field-label">Date</span>
             <input type="date" required value={date} onChange={(event) => setDate(event.target.value)} />
@@ -77,7 +128,9 @@ export function NextStepPanel({ nextStep, busy, onSave }: NextStepPanelProps) {
             <button type="button" disabled={busy} onClick={() => setEditing(false)}>
               Cancel
             </button>
+            {suggestButton}
           </div>
+          {suggestNotice}
         </form>
       ) : nextStep === null ? (
         <>
@@ -85,6 +138,8 @@ export function NextStepPanel({ nextStep, busy, onSave }: NextStepPanelProps) {
           <button type="button" disabled={busy} onClick={startEditing}>
             Set a next step
           </button>
+          {suggestButton}
+          {suggestNotice}
         </>
       ) : (
         <>
@@ -99,7 +154,9 @@ export function NextStepPanel({ nextStep, busy, onSave }: NextStepPanelProps) {
             <button type="button" disabled={busy} onClick={startEditing}>
               Change
             </button>
+            {suggestButton}
           </div>
+          {suggestNotice}
         </>
       )}
     </div>

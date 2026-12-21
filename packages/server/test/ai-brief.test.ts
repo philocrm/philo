@@ -2,7 +2,7 @@ import type { ModelProvider, ModelRequest } from '@philo/contracts'
 import { asc } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { leads } from '../src/db/schema.ts'
-import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
+import { cleanupTestApps, createTestApp, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
 // The lead brief — ADR-0033, roadmap 12.1.
 
@@ -44,7 +44,7 @@ async function setup(model: ModelProvider, enabled = true) {
 }
 
 async function submit(testApp: TestApp, payload: Record<string, unknown>): Promise<number> {
-  const res = await testApp.app.request(`/api/intake/${defaultFormKey(testApp)}`, jsonPost(payload))
+  const res = await testApp.app.request(`/api/intake/${testApp.defaultFormKey}`, jsonPost(payload))
   if (res.status !== 201) throw new Error(`intake failed: ${res.status}`)
   return (await testApp.db.select({ id: leads.id }).from(leads).orderBy(asc(leads.id))).at(-1)!.id
 }

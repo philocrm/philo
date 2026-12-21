@@ -27,6 +27,8 @@ import {
   type AiSettings,
   type AiSettingsPatch,
   type LeadBrief,
+  type FieldSuggestion,
+  type NextStepSuggestion,
   type EmailSettings,
   type EmailSettingsPatch,
   type EmailTemplate,
@@ -85,6 +87,8 @@ export type {
   Account,
   AiSettings,
   LeadBrief,
+  FieldSuggestion,
+  NextStepSuggestion,
   AiSettingsPatch,
   CsvImportResult,
   FormDefinition,
@@ -561,6 +565,26 @@ export function fetchLeadBrief(leadId: number, signal?: AbortSignal): Promise<Le
 
 export function writeLeadBrief(leadId: number): Promise<LeadBrief> {
   return philo.ai.writeBrief(leadId)
+}
+
+/** A plain-language request turned into the lead list's search — ADR-0033, roadmap 12.4. */
+export function compileAiSearch(text: string, funnelId: number | undefined): Promise<string> {
+  return philo.ai.compileSearch(text, funnelId)
+}
+
+/** Values the model read for empty fields — ADR-0033, roadmap 12.3. Nothing is written. */
+/** A proposed next step — ADR-0033, roadmap 12.5. */
+export function suggestLeadNextStep(leadId: number): Promise<NextStepSuggestion | null> {
+  return philo.ai.suggestNextStep(leadId)
+}
+
+export function suggestLeadFields(leadId: number): Promise<FieldSuggestion[]> {
+  return philo.ai.suggestFields(leadId)
+}
+
+/** A reply the model drafts into the approval queue — ADR-0033, roadmap 12.2. */
+export function draftAiReply(leadId: number, instruction?: string): Promise<LeadMessage> {
+  return philo.ai.draftReply(leadId, instruction)
 }
 
 /** The model endpoint — ADR-0033. Admin only. */

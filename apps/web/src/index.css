@@ -2551,3 +2551,65 @@ fieldset.field > legend {
   margin: 0;
   white-space: pre-line;
 }
+
+.ai-draft {
+  display: grid;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+
+.ai-draft > button {
+  justify-self: start;
+}
+
+.field-suggestions {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.field-suggestions > button {
+  justify-self: start;
+}
+
+.suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.375rem;
+}
+
+.suggestion-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ai-search {
+  flex-basis: 100%;
+}
+
+.ai-search summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted, inherit);
+}
+
+.ai-search form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.ai-search form input {
+  flex: 1;
+}
+
+.ai-search-proposal {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}

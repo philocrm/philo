@@ -3,6 +3,8 @@ import {
   apiErrorMessage,
   approveDraft,
   discardMessage,
+  draftAiReply,
+  fetchAiEnabled,
   fetchLeadMessages,
   importLeadEmail,
   saveAndApproveDraft,
@@ -13,6 +15,7 @@ import {
   type LeadMessage,
 } from './api.ts'
 import { PreviewFrame } from './EmailTemplates.tsx'
+import { aiRequestMessage } from './LeadBrief.tsx'
 import { actorLabel, formatDateTime, sensitiveNotice } from './format.ts'
 import { useResource } from './useResource.ts'
 
@@ -54,6 +57,28 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
   const [notice, setNotice] = useState<string | undefined>(undefined)
 
   const { refresh } = thread
+  const loadAi = useCallback((signal: AbortSignal) => fetchAiEnabled(signal), [])
+  const ai = useResource(loadAi)
+  const [instruction, setInstruction] = useState('')
+  const [aiError, setAiError] = useState<unknown>(undefined)
+
+  /** ADR-0033: the model's reply goes to the approval queue, never straight out. */
+  async function handleAiDraft() {
+    if (busy) return
+    setBusy(true)
+    setAiError(undefined)
+    setNotice(undefined)
+    try {
+      await draftAiReply(leadId, instruction)
+      setInstruction('')
+      setNotice('AI draft saved below. Read it, edit it if needed, and approve it to send.')
+      refresh()
+    } catch (caught) {
+      setAiError(caught)
+    } finally {
+      setBusy(false)
+    }
+  }
   useEffect(() => {
     if (version > 0) refresh()
   }, [version, refresh])
@@ -157,6 +182,27 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
               {busy ? 'Sending…' : 'Send email'}
             </button>
           </div>
+          {ai.data === true && (
+            <div className="ai-draft">
+              <label className="field">
+                <span className="field-label">Or have AI draft it (optional: what should it say?)</span>
+                <input
+                  value={instruction}
+                  maxLength={500}
+                  placeholder="Ask when they can start"
+                  onChange={(event) => setInstruction(event.target.value)}
+                />
+              </label>
+              <button type="button" className="secondary" disabled={busy} onClick={() => void handleAiDraft()}>
+                Draft with AI
+              </button>
+              {aiError !== undefined && (
+                <p className="notice notice-error" role="alert">
+                  {aiRequestMessage(aiError)}
+                </p>
+              )}
+            </div>
+          )}
         </form>
       )}
 

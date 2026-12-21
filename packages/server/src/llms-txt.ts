@@ -358,6 +358,21 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   kept until rewritten; \`stale\` once the lead has changed. POST asks for a
   fresh one: 409 \`ai_off\` or \`busy\`, 429 \`limit_reached\`, 502
   \`model_failed\`. It never changes the lead.
+- POST /ai/leads/{id}/reply — \`{ instruction? }\` (at most 500 characters):
+  the model drafts an email to the lead into the approval queue, actor
+  \`ai:<user id>\`. Always a draft; a person approves it to send. 409
+  \`no_email\` or \`not_configured\` before the model is asked.
+- POST /ai/leads/{id}/fields — suggested values for the lead's empty fields,
+  each \`{ field, label, value, quote }\`, where \`quote\` is the words it
+  was read from. Values fit the field as a person's would. Nothing is written:
+  PATCH the lead to accept one.
+- POST /ai/leads/{id}/next-step — a proposed \`{ at, note, reason }\`
+  (today to 90 days out) or null. Nothing is written: set it with the
+  lead's next-step update.
+- POST /ai/search — \`{ text, funnelId? }\` (text at most 300 characters):
+  answers \`{ query }\`, a lead-list search in the PWA's search syntax,
+  written from the funnel's names alone (no lead data is sent). Read it
+  before running it; nothing runs on its own.
 - GET and PATCH /settings/ai, POST /settings/ai/test — admin only: the
   model endpoint (any OpenAI-compatible base URL, a model name, a write-only
   \`apiKey\`, \`enabled\`, \`dailyLimit\`). AI in Philo only proposes; an agent

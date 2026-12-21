@@ -9,9 +9,12 @@ const BRIEF_MESSAGES: Record<string, string> = {
   busy: 'Your last AI request is still running.',
   limit_reached: "Today's AI limit is reached. It resets at midnight.",
   model_failed: 'The model did not answer.',
+  no_email: 'This lead has no email address to write to.',
+  not_configured: 'Email is not set up yet. An admin can set it up under Settings → Email.',
 }
 
-function briefError(error: unknown): string {
+/** What an AI request's refusal means, in words — ADR-0033. */
+export function aiRequestMessage(error: unknown): string {
   if (error instanceof ApiError) {
     const message = BRIEF_MESSAGES[error.code]
     if (message !== undefined) return error.detail === undefined ? message : `${message} ${error.detail}`
@@ -66,7 +69,7 @@ function BriefBody({ leadId }: { leadId: number }) {
       </div>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
-          {briefError(error)}
+          {aiRequestMessage(error)}
         </p>
       )}
       {brief === null ? (

@@ -131,6 +131,13 @@ export function actorLabel(actor: string, currentUserId: number, people?: Readon
   const colleague = /^user:(\d+)$/.exec(actor)?.[1]
   if (colleague !== undefined) return people?.get(Number(colleague)) ?? 'A user'
   if (actor.startsWith('user:')) return 'A user'
+  // ADR-0033: the model wrote it, at the request of the person named.
+  const asker = /^ai:(\d+)$/.exec(actor)?.[1]
+  if (asker !== undefined) {
+    if (Number(asker) === currentUserId) return 'AI, for you'
+    const name = people?.get(Number(asker))
+    return name === undefined ? 'AI' : `AI, for ${name}`
+  }
   if (actor.startsWith('form:')) return 'Intake form'
   // ADR-0014: a stage-timer rule moved the lead, with no person behind it.
   if (actor.startsWith('rule:')) return 'Automatic rule'

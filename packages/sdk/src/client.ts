@@ -21,6 +21,8 @@ import type {
   AiSettings,
   AiSettingsPatch,
   LeadBrief,
+  FieldSuggestion,
+  NextStepSuggestion,
   ScheduleSettings,
   EmailTemplate,
   EmailTemplateDraft,
@@ -688,6 +690,48 @@ export class PhiloClient {
         signal,
       )
       return body.brief
+    },
+
+    /**
+     * A reply drafted by the model into the approval queue (ADR-0019). Always a
+     * draft: a person reads, edits and approves it to send.
+     */
+    draftReply: async (leadId: number, instruction?: string): Promise<LeadMessage> => {
+      const body = await this.#http.request<{ message: LeadMessage }>(
+        'POST',
+        `${API}/ai/leads/${leadId}/reply`,
+        instruction === undefined || instruction.trim() === '' ? {} : { instruction },
+      )
+      return body.message
+    },
+
+    /**
+     * A plain-language request turned into the lead list's search syntax
+     * (ADR-0022). Check it with the same parser as typed text before running it.
+     */
+    compileSearch: async (text: string, funnelId?: number): Promise<string> => {
+      const body = await this.#http.request<{ query: string }>(
+        'POST',
+        `${API}/ai/search`,
+        funnelId === undefined ? { text } : { text, funnelId },
+      )
+      return body.query
+    },
+
+    /** A proposed next step, or null when the model sees nothing owed. Nothing is written. */
+    suggestNextStep: async (leadId: number): Promise<NextStepSuggestion | null> => {
+      const body = await this.#http.request<{ suggestion: NextStepSuggestion | null }>(
+        'POST',
+        `${API}/ai/leads/${leadId}/next-step`,
+        {},
+      )
+      return body.suggestion
+    },
+
+    /** Values for the lead's empty fields, each with the words it came from. Nothing is written. */
+    suggestFields: async (leadId: number): Promise<FieldSuggestion[]> => {
+      const body = await this.#http.request<{ suggestions: FieldSuggestion[] }>('POST', `${API}/ai/leads/${leadId}/fields`, {})
+      return body.suggestions
     },
 
     /** Ask the model for a fresh brief. */

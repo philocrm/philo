@@ -121,7 +121,7 @@ function share(part: number, whole: number): number {
 function actorKind(actor: string): keyof FunnelReport['moves'] {
   if (actor.startsWith('user:')) return 'person'
   if (actor.startsWith('rule:')) return 'rule'
-  if (actor.startsWith('api_key:') || actor.startsWith('oauth:')) return 'agent'
+  if (actor.startsWith('api_key:') || actor.startsWith('oauth:') || actor.startsWith('ai:')) return 'agent'
   return 'system'
 }
 

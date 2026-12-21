@@ -137,6 +137,14 @@ export interface FakeApi {
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
   aiBriefAnswer: { status: number; body: unknown }
+  /** Set to make `POST .../reply` refuse; unset drafts a reply. */
+  aiReplyAnswer?: { status: number; body: unknown } | undefined
+  /** What `POST .../fields` answers. */
+  aiFieldsAnswer: { status: number; body: unknown }
+  /** What `POST /ai/leads/{id}/next-step` answers. */
+  aiNextStepAnswer: { status: number; body: unknown }
+  /** What `POST /ai/search` answers. */
+  aiSearchAnswer: { status: number; body: unknown }
   /** What `POST /settings/ai/test` answers. */
   aiTestAnswer: { status: number; body: unknown }
   /** Change a report the fake builds from its own leads, per request — ADR-0031. */
@@ -555,6 +563,45 @@ function shiftReportDay(day: string, days: number): string {
 /** The AI settings — ADR-0033. Admin only, the key write-only. */
 function handleAi(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
   if (path === '/api/v1/ai' && method === 'GET') return jsonResponse(200, { enabled: api.aiSettings.enabled })
+  if (path === '/api/v1/ai/search' && method === 'POST') return jsonResponse(api.aiSearchAnswer.status, api.aiSearchAnswer.body)
+  if (/^\/api\/v1\/ai\/leads\/\d+\/next-step$/.test(path) && method === 'POST') {
+    return jsonResponse(api.aiNextStepAnswer.status, api.aiNextStepAnswer.body)
+  }
+  if (/^\/api\/v1\/ai\/leads\/\d+\/fields$/.test(path) && method === 'POST') {
+    return jsonResponse(api.aiFieldsAnswer.status, api.aiFieldsAnswer.body)
+  }
+  const reply = /^\/api\/v1\/ai\/leads\/(\d+)\/reply$/.exec(path)
+  if (reply !== null && method === 'POST') {
+    if (api.aiReplyAnswer !== undefined) return jsonResponse(api.aiReplyAnswer.status, api.aiReplyAnswer.body)
+    const owner = api.leads.find((lead) => lead.id === Number(reply[1]))
+    if (owner === undefined) return jsonResponse(404, { error: 'not_found' })
+    const at = new Date().toISOString()
+    const instruction = (body as { instruction?: string } | undefined)?.instruction
+    const message: LeadMessage = {
+      id: api.messages.length + 1,
+      leadId: owner.id,
+      direction: 'out',
+      status: 'draft',
+      kind: 'composed',
+      from: 'hiring@example.com',
+      to: owner.email ?? '',
+      subject: 'Next steps',
+      bodyText: instruction === undefined ? 'Hi, thanks for applying.' : `Hi, ${instruction}`,
+      bodyHtml: null,
+      attempts: 0,
+      lastError: null,
+      auto: false,
+      flags: [],
+      actor: `ai:${TEST_USER.id}`,
+      approvedBy: null,
+      approvedAt: null,
+      draftHash: 'h1',
+      createdAt: at,
+      sentAt: null,
+    }
+    api.messages.push(message)
+    return jsonResponse(201, { message })
+  }
   const brief = /^\/api\/v1\/ai\/leads\/(\d+)\/brief$/.exec(path)
   if (brief !== null) {
     const id = Number(brief[1])
@@ -2392,6 +2439,9 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
     aiApiKey: '',
     aiBriefs: {},
+    aiFieldsAnswer: { status: 200, body: { suggestions: [] } },
+    aiNextStepAnswer: { status: 200, body: { suggestion: null } },
+    aiSearchAnswer: { status: 200, body: { query: '' } },
     aiBriefAnswer: {
       status: 200,
       body: { brief: { text: '- Applied this week.\n- No call yet.', model: 'm', createdAt: '2026-07-02T12:00:00.000Z', stale: false } },

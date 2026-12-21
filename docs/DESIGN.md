@@ -418,6 +418,33 @@ characters) and its hash. `POST /ai/leads/{id}/brief` stores the answer in
 `ai_briefs` with that hash; `GET` reports it `stale` when the hash differs.
 The PWA shows the panel only while AI is on.
 
+Reply drafts (12.2): `POST /ai/leads/{id}/reply` gives the model the lead's
+context, the business name, the asking person's name and an optional
+instruction, asks for JSON `{subject, body}`, and saves it through
+`composeMessage` as a draft with actor `ai:<user id>`, whatever the funnel's
+approval setting. A person approves it as any draft (ADR-0019). Reports count
+`ai:` moves with agents.
+
+Field suggestions (12.3): `POST /ai/leads/{id}/fields` lists the lead's empty,
+not-excluded fields with their types and choices, and asks for JSON
+suggestions each with a `quote`. A suggestion is kept only when its quote is
+found in the context the model was given and its value passes the same
+`checkValue` (or the intake coercion) a person's value does. The PWA's "Use"
+puts it in the field's input; the person still saves.
+
+Plain-language search (12.4): `POST /ai/search` gets the search syntax, the
+funnel's stage, form, field and checklist names, and today's date, never a
+lead. It answers `{ query }` in the search box's own syntax. The PWA parses
+it with the same resolver as typed text, shows it as chips, and runs it only
+when the person picks "Use this search"; a part the list can't search keeps
+that button off.
+
+Next step (12.5): `POST /ai/leads/{id}/next-step` reads the same lead context
+and today's date in the business's zone, and answers `{ suggestion }`: an
+`at` the next-step update would take, from today to 90 days out, a note cut to
+200 characters, and a one-sentence reason, or null when nothing is owed. The
+PWA's "Suggest with AI" fills the next-step form; the person saves it.
+
 ## CSV import and export
 
 Roadmap phase 9. A file in, a file out; no sync, no mapping screen to keep.

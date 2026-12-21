@@ -21,6 +21,7 @@ import { useResource, useSessionGuard } from './useResource.ts'
 import { saveBlob } from './saveBlob.ts'
 import { funnelInView, removeToken, resolveSearch, tokenize, type SearchContext } from './leadSearch.ts'
 import { LeadSearchBox } from './LeadSearchBox.tsx'
+import { AiSearch } from './AiSearch.tsx'
 import { LeadViews, type CurrentSearch } from './LeadViews.tsx'
 import type { SavedView } from './api.ts'
 
@@ -348,6 +349,8 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
             setSearchInput(next)
           }}
         />
+
+        <AiSearch context={context} funnelId={inView.funnelId} onUse={setSearchInput} />
 
         {!isSpam && (
           <label className="field">
