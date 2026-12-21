@@ -12,6 +12,7 @@ import { EmailTemplates } from './EmailTemplates.tsx'
 import { FunnelChecklist } from './FunnelChecklist.tsx'
 import { FunnelConversions } from './FunnelConversions.tsx'
 import { FunnelFields } from './FunnelFields.tsx'
+import { FormBuilder } from './FormBuilder.tsx'
 import { FunnelImport } from './FunnelImport.tsx'
 import { FunnelRules } from './FunnelRules.tsx'
 import { funnelsChanged, listedLeadCount, selectFunnel, useFunnels, useSelectedFunnel } from './FunnelPicker.tsx'
@@ -97,8 +98,19 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
               description="Where this funnel's leads come from. Each funnel has its own address, so the address alone says which funnel a lead lands in."
             >
               {funnel.forms.map((form) => (
-                <div key={form.id} className="panel">
-                  <IntakeDetails form={form} />
+                <div key={form.id}>
+                  <h3>Form page</h3>
+                  <FormBuilder
+                    key={form.id}
+                    formId={form.id}
+                    funnelId={funnel.id}
+                    funnelName={funnel.name}
+                    onSessionExpired={onSessionExpired}
+                  />
+                  <h3>Your own website</h3>
+                  <div className="panel">
+                    <IntakeDetails form={form} />
+                  </div>
                 </div>
               ))}
             </SettingsSection>

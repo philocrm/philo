@@ -148,4 +148,5 @@ hosted).
    `GET` and `PATCH /api/v1/forms/{id}` (the definition replaced whole), SDK and MCP.
 2. **11.2** The page, the embed snippet, multipart intake with files, the
    timing token.
-3. **11.3** The PWA form builder under funnel settings, with a live preview.
+3. **11.3** The PWA form builder under funnel settings (Website form), with
+   the saved page's address and embed line to copy.

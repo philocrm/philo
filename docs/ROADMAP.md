@@ -319,7 +319,7 @@ own website to post a form.
       capture built in
 - [x] 11.1 Form definitions in the service, REST, SDK and MCP
 - [x] 11.2 Public form page and embed
-- [ ] 11.3 PWA form builder
+- [x] 11.3 PWA form builder
 
 ## Phase 12: AI layer
 

@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type Person, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type FormDefinition, type Person, type WebConfig } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -129,6 +129,8 @@ export interface FakeApi {
   suppressions: Array<ConversionSuppression & { source: string }>
   /** Saved views — ADR-0024, as the signed-in user sees them. */
   views: SavedView[]
+  /** Each form's page definition, by form id — ADR-0032. Absent means none. */
+  formDefinitions: Record<number, FormDefinition | null>
   /** Change a report the fake builds from its own leads, per request — ADR-0031. */
   reportPatch: ((report: FunnelReport, query: URLSearchParams) => FunnelReport) | undefined
   /** What a test delivery reports, for every webhook. */
@@ -541,6 +543,44 @@ function shiftReportDay(day: string, days: number): string {
  * each stage "reached" by the leads in it now. Enough for the screen; the
  * server's own tests own the arithmetic.
  */
+/** Forms and their pages — ADR-0032; the fake checks only that a lead could be filed. */
+function handleForms(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
+  const match = /^\/api\/v1\/forms\/(\d+)$/.exec(path)
+  if (match === null) return undefined
+  const id = Number(match[1])
+  const funnel = api.funnels.find((candidate) => candidate.forms.some((form) => form.id === id))
+  const form = funnel?.forms.find((candidate) => candidate.id === id)
+  if (funnel === undefined || form === undefined) return jsonResponse(404, { error: 'not_found' })
+  const record = () => {
+    const definition = api.formDefinitions[id] ?? null
+    return {
+      id,
+      name: form.name,
+      formKey: form.formKey,
+      funnelId: funnel.id,
+      intakeUrl: form.intakeUrl,
+      pageUrl: definition === null ? null : `http://localhost:3000/f/${form.formKey}`,
+      definition,
+    }
+  }
+  if (method === 'GET') return jsonResponse(200, { form: record() })
+  if (method !== 'PATCH') return undefined
+  if (api.user?.role !== 'admin') return jsonResponse(403, { error: 'forbidden' })
+  const definition = (body as { definition?: FormDefinition | null } | undefined)?.definition
+  if (definition === undefined) return jsonResponse(400, { error: 'invalid_request' })
+  if (definition !== null) {
+    const reach = definition.questions.filter(
+      (question) => question.kind === 'contact' && (question.contact === 'email' || question.contact === 'phone'),
+    )
+    if (reach.length === 0) return jsonResponse(422, { error: 'invalid_definition', key: 'questions' })
+    if (definition.title.trim() === '') return jsonResponse(422, { error: 'invalid_definition', key: 'title' })
+  }
+  api.formDefinitions[id] = definition
+  form.hasPage = definition !== null
+  form.pageUrl = record().pageUrl
+  return jsonResponse(200, { form: record() })
+}
+
 /** The server's phone key — leads/phone-key.ts. */
 function phoneDigits(phone: string | null): string | null {
   const all = (phone ?? '').replace(/\D/g, '')
@@ -1829,6 +1869,8 @@ async function handle(
     return jsonResponse(200, { user: api.user })
   }
 
+  const formAnswer = handleForms(api, method, path, body)
+  if (formAnswer !== undefined) return formAnswer
   const csvAnswer = await handleCsv(api, method, path, query, body)
   if (csvAnswer !== undefined) return csvAnswer
   if (method === 'GET' && path === '/api/v1/leads') return jsonResponse(200, listLeads(api, query))
@@ -2297,6 +2339,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     suppressions: [],
     views: [],
     reportPatch: undefined,
+    formDefinitions: {},
     webhookTestResult: { at: '2026-07-01T12:00:00.000Z', status: 200, ok: true, error: null },
     people: TEST_PEOPLE,
     builtInIdp: true,

@@ -73,12 +73,17 @@ import {
   type FunnelReport,
   type FunnelReportQuery,
   type CsvImportResult,
+  type FormDefinition,
+  type FormRecord,
 } from '@philo/sdk'
 import { philo } from './client.ts'
 
 export type {
   Account,
   CsvImportResult,
+  FormDefinition,
+  FormQuestion,
+  FormRecord,
   RelatedLead,
   FunnelReport,
   FunnelReportQuery,
@@ -679,6 +684,16 @@ export function funnelErrorMessage(error: unknown): string {
 
 export function fetchFunnels(signal?: AbortSignal): Promise<FunnelRecord[]> {
   return philo.funnels.list(signal)
+}
+
+/** An intake form and the page Philo serves for it — ADR-0032. */
+export function fetchForm(id: number, signal?: AbortSignal): Promise<FormRecord> {
+  return philo.forms.get(id, signal)
+}
+
+/** Replaces the page's questions, or with `null` stops serving it. Admin-only. */
+export function saveFormDefinition(id: number, definition: FormDefinition | null): Promise<FormRecord> {
+  return philo.forms.setDefinition(id, definition)
 }
 
 /** The leads a list query matches, as CSV text — DESIGN.md (CSV import and export). */
