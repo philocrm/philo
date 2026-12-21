@@ -40,3 +40,4 @@ export const conversionSends = tables.conversionSends
 export const conversionSuppressions = tables.conversionSuppressions
 export const savedViews = tables.savedViews
 export const aiRequests = tables.aiRequests
+export const aiBriefs = tables.aiBriefs

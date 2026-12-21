@@ -356,8 +356,9 @@ describe('delivery', () => {
   })
 
   it('does not resend a lead.message about a lead deleted while its retry waits', async () => {
+    // The retry waits long enough for the delete to land first, even on a slow CI database.
     const { received, at } = await receiver([500, 204])
-    const h = await harness([100])
+    const h = await harness([1000])
     await register(h, { url: at(), events: ['lead.message'] })
     await submit(h.testApp, 'dana@example.com')
     const [lead] = await h.testApp.db.select().from(leads)
@@ -383,7 +384,7 @@ describe('delivery', () => {
     expect(body).toMatchObject({ type: 'lead.message', data: { leadId: lead!.id } })
     expect(received[0]!.body).not.toContain('dana@example.com')
     expect((await h.api(`/leads/${lead!.id}`, { method: 'DELETE' })).status).toBe(204)
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await new Promise((resolve) => setTimeout(resolve, 1300))
 
     expect(received).toHaveLength(1)
   })

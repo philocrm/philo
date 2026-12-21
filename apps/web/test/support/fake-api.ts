@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type Person, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type Person, type WebConfig } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -134,6 +134,9 @@ export interface FakeApi {
   /** The model endpoint — ADR-0033. `aiApiKey` is what was stored; the API never returns it. */
   aiSettings: Omit<AiSettings, 'apiKeySet'>
   aiApiKey: string
+  /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
+  aiBriefs: Record<number, LeadBrief>
+  aiBriefAnswer: { status: number; body: unknown }
   /** What `POST /settings/ai/test` answers. */
   aiTestAnswer: { status: number; body: unknown }
   /** Change a report the fake builds from its own leads, per request — ADR-0031. */
@@ -551,6 +554,16 @@ function shiftReportDay(day: string, days: number): string {
 /** Forms and their pages — ADR-0032; the fake checks only that a lead could be filed. */
 /** The AI settings — ADR-0033. Admin only, the key write-only. */
 function handleAi(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
+  if (path === '/api/v1/ai' && method === 'GET') return jsonResponse(200, { enabled: api.aiSettings.enabled })
+  const brief = /^\/api\/v1\/ai\/leads\/(\d+)\/brief$/.exec(path)
+  if (brief !== null) {
+    const id = Number(brief[1])
+    if (method === 'GET') return jsonResponse(200, { brief: api.aiBriefs[id] ?? null })
+    if (method === 'POST') {
+      if (api.aiBriefAnswer.status === 200) api.aiBriefs[id] = (api.aiBriefAnswer.body as { brief: LeadBrief }).brief
+      return jsonResponse(api.aiBriefAnswer.status, api.aiBriefAnswer.body)
+    }
+  }
   if (!path.startsWith('/api/v1/settings/ai')) return undefined
   if (api.user?.role !== 'admin') return jsonResponse(403, { error: 'admin_required' })
   const view = () => ({ settings: { ...api.aiSettings, apiKeySet: api.aiApiKey !== '' } })
@@ -2378,6 +2391,11 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     formDefinitions: {},
     aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
     aiApiKey: '',
+    aiBriefs: {},
+    aiBriefAnswer: {
+      status: 200,
+      body: { brief: { text: '- Applied this week.\n- No call yet.', model: 'm', createdAt: '2026-07-02T12:00:00.000Z', stale: false } },
+    },
     aiTestAnswer: { status: 200, body: { ok: true, answer: 'Hello!' } },
     webhookTestResult: { at: '2026-07-01T12:00:00.000Z', status: 200, ok: true, error: null },
     people: TEST_PEOPLE,

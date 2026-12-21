@@ -26,6 +26,7 @@ import {
   type ConversionProvider,
   type AiSettings,
   type AiSettingsPatch,
+  type LeadBrief,
   type EmailSettings,
   type EmailSettingsPatch,
   type EmailTemplate,
@@ -83,6 +84,7 @@ import { philo } from './client.ts'
 export type {
   Account,
   AiSettings,
+  LeadBrief,
   AiSettingsPatch,
   CsvImportResult,
   FormDefinition,
@@ -546,6 +548,19 @@ export function fetchScheduleSettings(signal?: AbortSignal): Promise<ScheduleSet
 
 export function updateScheduleSettings(patch: Partial<ScheduleSettings>): Promise<ScheduleSettings> {
   return philo.scheduleSettings.update(patch)
+}
+
+/** Whether an admin has turned AI on — ADR-0033. */
+export function fetchAiEnabled(signal?: AbortSignal): Promise<boolean> {
+  return philo.ai.enabled(signal)
+}
+
+export function fetchLeadBrief(leadId: number, signal?: AbortSignal): Promise<LeadBrief | null> {
+  return philo.ai.brief(leadId, signal)
+}
+
+export function writeLeadBrief(leadId: number): Promise<LeadBrief> {
+  return philo.ai.writeBrief(leadId)
 }
 
 /** The model endpoint — ADR-0033. Admin only. */

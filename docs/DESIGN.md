@@ -410,6 +410,14 @@ and logs each call to `ai_requests` with counts and outcome only, pruned after
 Everything a model writes is a proposal a person accepts. A hosted module may
 supply its own `ModelProvider` (`@philo/contracts`).
 
+Lead brief (12.1): `src/ai/context.ts` builds one lead's context (name,
+funnel, stage, dates, whether it has an email or phone but not the
+addresses, typed fields and form answers not marked `aiExcluded`, checklist,
+then notes, stage moves and sent or received email newest first, within 24,000
+characters) and its hash. `POST /ai/leads/{id}/brief` stores the answer in
+`ai_briefs` with that hash; `GET` reports it `stale` when the hash differs.
+The PWA shows the panel only while AI is on.
+
 ## CSV import and export
 
 Roadmap phase 9. A file in, a file out; no sync, no mapping screen to keep.

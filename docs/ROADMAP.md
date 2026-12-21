@@ -330,7 +330,7 @@ approve-before-send).
 
 - [x] 12.0 New ADR: the model-provider interface, per-instance settings,
       what is sent to the model and what never is, limits and logging
-- [ ] 12.1 Lead brief at the top of the lead page
+- [x] 12.1 Lead brief at the top of the lead page
 - [ ] 12.2 Reply drafts into the approval queue
 - [ ] 12.3 Suggested field values pulled from inbound messages
 - [ ] 12.4 Plain-language search compiled to ADR-0022 syntax, shown as chips

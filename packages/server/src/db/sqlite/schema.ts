@@ -832,3 +832,17 @@ export const aiRequests = sqliteTable(
   },
   (table) => [index('ai_requests_created_idx').on(table.createdAt)],
 )
+
+/**
+ * The latest AI brief of a lead — ADR-0033. `inputHash` is the hash of what the
+ * model was given; a lead whose context hashes differently shows it as stale.
+ */
+export const aiBriefs = sqliteTable('ai_briefs', {
+  leadId: integer('lead_id')
+    .primaryKey()
+    .references(() => leads.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  inputHash: text('input_hash').notNull(),
+  model: text('model').notNull(),
+  createdAt: createdAt(),
+})

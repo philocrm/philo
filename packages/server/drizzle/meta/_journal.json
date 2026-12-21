@@ -260,6 +260,13 @@
       "when": 1797893402012,
       "tag": "0036_ai_layer",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797894185898,
+      "tag": "0037_ai_briefs",
+      "breakpoints": true
     }
   ]
 }

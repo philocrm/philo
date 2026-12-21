@@ -577,6 +577,15 @@ export interface AiSettings {
   usedToday: number
 }
 
+/** An AI brief of one lead — ADR-0033. A proposal to read, never written onto the lead. */
+export interface LeadBrief {
+  text: string
+  model: string
+  createdAt: string
+  /** The lead has changed since it was written. */
+  stale: boolean
+}
+
 /** Patch semantics. A new `baseUrl` clears the stored key unless `apiKey` is sent with it. */
 export type AiSettingsPatch = Partial<Omit<AiSettings, 'apiKeySet' | 'usedToday'> & { apiKey: string }>
 

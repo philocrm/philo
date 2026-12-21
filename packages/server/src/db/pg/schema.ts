@@ -933,3 +933,22 @@ export const aiRequests = pgTable(
   },
   (table) => [index('ai_requests_created_idx').on(table.createdAt)],
 )
+
+/**
+ * The latest AI brief of a lead — ADR-0033. `inputHash` is the hash of what the
+ * model was given; a lead whose context hashes differently shows it as stale.
+ */
+export const aiBriefs = pgTable(
+  'ai_briefs',
+  {
+    tenantId: tenantId(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    inputHash: text('input_hash').notNull(),
+    model: text('model').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ name: 'ai_briefs_tenant_lead_pk', columns: [table.tenantId, table.leadId] })],
+)

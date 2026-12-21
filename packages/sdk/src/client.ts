@@ -20,6 +20,7 @@ import type {
   EmailSettingsPatch,
   AiSettings,
   AiSettingsPatch,
+  LeadBrief,
   ScheduleSettings,
   EmailTemplate,
   EmailTemplateDraft,
@@ -667,6 +668,32 @@ export class PhiloClient {
     /** Sends with the settings as stored, so save first. */
     sendTest: async (to: string): Promise<void> => {
       await this.#http.request('POST', `${API}/settings/email/test`, { to })
+    },
+  }
+
+  /** The AI features — ADR-0033. Each proposes; none writes to a lead. */
+  readonly ai = {
+    /** Whether an admin has turned AI on. */
+    enabled: async (signal?: AbortSignal): Promise<boolean> => {
+      const body = await this.#http.request<{ enabled: boolean }>('GET', `${API}/ai`, undefined, signal)
+      return body.enabled
+    },
+
+    /** The stored brief of a lead, or null. */
+    brief: async (leadId: number, signal?: AbortSignal): Promise<LeadBrief | null> => {
+      const body = await this.#http.request<{ brief: LeadBrief | null }>(
+        'GET',
+        `${API}/ai/leads/${leadId}/brief`,
+        undefined,
+        signal,
+      )
+      return body.brief
+    },
+
+    /** Ask the model for a fresh brief. */
+    writeBrief: async (leadId: number): Promise<LeadBrief> => {
+      const body = await this.#http.request<{ brief: LeadBrief }>('POST', `${API}/ai/leads/${leadId}/brief`, {})
+      return body.brief
     },
   }
 

@@ -43,6 +43,7 @@ import {
   leadTitle,
 } from './format.ts'
 import { useFunnels } from './FunnelPicker.tsx'
+import { LeadBriefPanel } from './LeadBrief.tsx'
 import { LeadChecklistPanel } from './LeadChecklist.tsx'
 import { LeadFieldsPanel } from './LeadFields.tsx'
 import { LeadMessagesPanel } from './LeadMessages.tsx'
@@ -302,6 +303,8 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
       )}
 
       {!record.isSpam && <RelatedLeadsNotice related={record.related ?? []} />}
+
+      {!record.isSpam && <LeadBriefPanel leadId={leadId} />}
 
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
