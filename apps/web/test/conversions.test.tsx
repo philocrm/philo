@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConversionConnection } from '../src/api.ts'
 import { FunnelSettings } from '../src/FunnelSettings.tsx'
@@ -129,7 +129,8 @@ describe('Sign in with Google', () => {
     })
     render(<FunnelSettings section="tracking" onSessionExpired={vi.fn()} />)
     expect(await screen.findByText(/Google refused the sign-in/)).toBeDefined()
-    expect(window.location.search).toBe('')
+    // Cleared in an effect, which may run after the text is first painted.
+    await waitFor(() => expect(window.location.search).toBe(''))
     expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeDefined()
   })
 })
