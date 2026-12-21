@@ -1,4 +1,6 @@
+import type { Hono } from 'hono'
 import { createApp } from './app.ts'
+import { createTenantRouter } from './tenancy/router.ts'
 import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
@@ -29,7 +31,8 @@ export { VERSION } from './version.ts'
 export type { ChangeEvent, ChangeType } from './events/feed.ts'
 
 export interface BootedServer {
-  app: ReturnType<typeof createApp>
+  /** Every request, answered by its tenant's app — ADR-0030. */
+  app: Hono
   /**
    * Every committed change, as webhooks and `GET /api/v1/events` get it —
    * ADR-0010 — for an entrypoint that wants to act on it in process. Listen
@@ -67,7 +70,6 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   // Roles live on the account unless an external IdP grants them by scope — ADR-0012.
   const access = accessPolicyOf(config.externalIdp)
   const emailDepsOf = (tenant: PhiloTenantContext): EmailDeps => ({ tenant, createSender, access })
-  const emailDeps = emailDepsOf(tenancy.resolve())
 
   // Each tenant's devices are reached with its own keys — ADR-0029.
   const pushDepsOf = (tenant: PhiloTenantContext): PushDeps => ({ tenant, vapidKeys: tenant.keys.vapid.keys, access })
@@ -92,25 +94,28 @@ export async function bootServer(config: Config): Promise<BootedServer> {
     startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
   }
 
-  const pushDeps = pushDepsOf(tenancy.resolve())
-
-  const app = createApp({
-    tenant: tenancy.resolve(),
-    access,
-    externalIdp: config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp),
-    trustProxy: config.trustProxy,
-    attachmentQuota: config.attachmentQuota,
-    webHost: config.webHost,
-    createEmailSender: createSender,
-    // Email is the guaranteed notification channel and push is the fast one —
-    // ADR-0004 — with the live stream standing in for push in a browser that
-    // cannot subscribe. Independent by construction: each is isolated from the others.
-    onLeadCreated: combineLeadCreatedHooks(
-      createLeadEmailHook(emailDeps),
-      createLeadPushHook(pushDeps),
-      createLiveLeadHook({ tenant: tenancy.resolve() }),
-    ),
-  })
+  const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
+  // Each tenant's requests are answered by its own app, chosen by the host the
+  // request was sent to — ADR-0030. One tenant here, so every host is its.
+  const app = createTenantRouter(tenancy, (tenant) =>
+    createApp({
+      tenant,
+      access,
+      externalIdp,
+      trustProxy: config.trustProxy,
+      attachmentQuota: config.attachmentQuota,
+      webHost: config.webHost,
+      createEmailSender: createSender,
+      // Email is the guaranteed notification channel and push is the fast one —
+      // ADR-0004 — with the live stream standing in for push in a browser that
+      // cannot subscribe. Independent by construction: each is isolated from the others.
+      onLeadCreated: combineLeadCreatedHooks(
+        createLeadEmailHook(emailDepsOf(tenant)),
+        createLeadPushHook(pushDepsOf(tenant)),
+        createLiveLeadHook({ tenant }),
+      ),
+    }),
+  )
 
   return {
     app,
