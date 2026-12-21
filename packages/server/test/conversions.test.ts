@@ -285,12 +285,17 @@ describe('sending to Meta', () => {
     const h = await harness()
     const id = await enabled(h)
     await submit(h, { email: 'word-of-mouth@example.com' })
-    await pause()
+    // The skip is decided after the intake answers: wait for it, however slow the runner.
+    await vi.waitFor(
+      async () => {
+        const listed = (await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {
+          connections: Array<Record<string, unknown>>
+        }
+        expect(listed.connections[0]).toMatchObject({ sentSinceBoot: 0, skippedSinceBoot: 1 })
+      },
+      { timeout: 5000 },
+    )
     expect(h.calls).toHaveLength(0)
-    const listed = (await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {
-      connections: Array<Record<string, unknown>>
-    }
-    expect(listed.connections[0]).toMatchObject({ sentSinceBoot: 0, skippedSinceBoot: 1 })
 
     await patch(h, id, { requirePlatformId: false })
     await submit(h, { email: 'word-of-mouth-2@example.com' })
