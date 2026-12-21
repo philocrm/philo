@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { leads, leadEvents, stages } from '../src/db/schema.ts'
 import { ChangeFeed } from '../src/events/feed.ts'
 import { onlyTenant } from '../src/tenancy/jobs.ts'
@@ -437,10 +437,11 @@ describe('the sweep re-checks each move', () => {
     await enable(testApp, auth, r, { expectedCount: 1 })
     const { calls, tenant } = recorder(testApp)
     const stop = startRuleRunner(onlyTenant(tenant), 60_000)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    // The pass at start, however long its queries take (on Postgres, under
+    // load, longer than any fixed pause); the next is a minute away.
+    await vi.waitFor(async () => expect(await stageOf(testApp, lead)).toBe(r.toStageId), { timeout: 5000 })
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
     stop()
-    expect(await stageOf(testApp, lead)).toBe(r.toStageId)
-    expect(calls).toHaveLength(1)
   })
 })
 
