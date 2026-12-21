@@ -20,6 +20,7 @@ import type {
   FieldOption,
   FieldType,
   FunnelRecord,
+  FunnelReport,
   LeadDetail,
   LeadEventRecord,
   LiveNotification,
@@ -128,6 +129,8 @@ export interface FakeApi {
   suppressions: Array<ConversionSuppression & { source: string }>
   /** Saved views — ADR-0024, as the signed-in user sees them. */
   views: SavedView[]
+  /** Change a report the fake builds from its own leads, per request — ADR-0031. */
+  reportPatch: ((report: FunnelReport, query: URLSearchParams) => FunnelReport) | undefined
   /** What a test delivery reports, for every webhook. */
   webhookTestResult: WebhookDelivery
   /** Open `GET /api/v1/events` streams, each with the funnel it asked for. */
@@ -525,6 +528,68 @@ function checklistStatusOf(api: FakeApi, lead: { funnelId: number; checklist: Re
   const results = items.map((item) => lead.checklist[item.key]?.result)
   if (results.includes('flag')) return 'flag'
   return results.every((result) => result === 'pass') ? 'pass' : 'pending'
+}
+
+const REPORT_TODAY = '2026-12-21'
+
+function shiftReportDay(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+/**
+ * A funnel report — ADR-0031 — built from the leads on hand: every lead counts,
+ * each stage "reached" by the leads in it now. Enough for the screen; the
+ * server's own tests own the arithmetic.
+ */
+function handleReport(api: FakeApi, method: string, path: string, query: URLSearchParams): Response | undefined {
+  const match = /^\/api\/v1\/funnels\/(\d+)\/report$/.exec(path)
+  if (match === null || method !== 'GET') return undefined
+  const funnelId = Number(match[1])
+  if (!api.funnels.some((funnel) => funnel.id === funnelId)) return jsonResponse(404, { error: 'not_found' })
+  const stages = stagesWithCounts(api, funnelId)
+  const rawTarget = query.get('target')
+  const target = rawTarget === null ? undefined : stages.find((stage) => stage.id === Number(rawTarget))
+  if (rawTarget !== null && target === undefined) return jsonResponse(400, { error: 'invalid_target' })
+  const to = query.get('to') ?? REPORT_TODAY
+  const from = query.get('from') ?? shiftReportDay(to, -89)
+  const leads = api.leads.filter((lead) => !lead.isSpam && stages.some((stage) => stage.id === lead.stageId))
+  const by = (query.get('by') ?? 'form') as FunnelReport['breakdown']['by']
+  const report: FunnelReport = {
+    funnelId,
+    from,
+    to,
+    timezone: api.timezone,
+    generatedAt: `${REPORT_TODAY}T12:00:00.000Z`,
+    leads: leads.length,
+    weeks: [{ start: shiftReportDay(to, -6), leads: leads.length, partial: true }],
+    stages: stages.map((stage) => ({
+      id: stage.id,
+      name: stage.name,
+      isTerminal: stage.isTerminal,
+      reached: stage.leadCount,
+      reachedShare: leads.length === 0 ? 0 : stage.leadCount / leads.length,
+      current: stage.leadCount,
+      timeInStage: { finished: 0, medianSeconds: null, p90Seconds: null, open: 0, openMedianSeconds: null },
+    })),
+    moves: { person: 0, rule: 0, agent: 0, system: 0 },
+    breakdown: {
+      by,
+      target: target === undefined ? null : { id: target.id, name: target.name },
+      groups:
+        leads.length === 0
+          ? []
+          : [
+              {
+                value: 'no form',
+                leads: leads.length,
+                reachedTarget: target === undefined ? null : target.leadCount,
+                share: target === undefined ? null : target.leadCount / leads.length,
+              },
+            ],
+    },
+    closeReasons: [],
+  }
+  return jsonResponse(200, { report: api.reportPatch === undefined ? report : api.reportPatch(report, query) })
 }
 
 /** A funnel's screening checklist, with the server's key refusals — ADR-0014. */
@@ -1732,6 +1797,8 @@ function handle(
   if (pushAnswer !== undefined) return pushAnswer
   const keyAnswer = handleApiKeys(api, method, path, body)
   if (keyAnswer !== undefined) return keyAnswer
+  const reportAnswer = handleReport(api, method, path, query)
+  if (reportAnswer !== undefined) return reportAnswer
   const checklistAnswer = handleChecklist(api, method, path, body)
   if (checklistAnswer !== undefined) return checklistAnswer
   const conversionAnswer = handleConversions(api, method, path, body)
@@ -2157,6 +2224,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     webhooks: [],
     suppressions: [],
     views: [],
+    reportPatch: undefined,
     webhookTestResult: { at: '2026-07-01T12:00:00.000Z', status: 200, ok: true, error: null },
     people: TEST_PEOPLE,
     builtInIdp: true,

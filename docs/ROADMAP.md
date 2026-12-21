@@ -264,7 +264,7 @@ make the reports richer.
   - how the report states that deleted leads are not counted. Erasure
     removes their events, so the report says so instead of keeping tombstones.
 - [x] 7.1 Report endpoints, SDK and an MCP `funnel_report` tool
-- [ ] 7.2 PWA reports page
+- [x] 7.2 PWA reports page
 
 ## Phase 8: repeat-applicant hint (any time)
 

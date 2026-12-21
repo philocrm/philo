@@ -70,11 +70,15 @@ import {
   type ConversionSuppressionInput,
   type SavedView,
   type SavedViewInput,
+  type FunnelReport,
+  type FunnelReportQuery,
 } from '@philo/sdk'
 import { philo } from './client.ts'
 
 export type {
   Account,
+  FunnelReport,
+  FunnelReportQuery,
   AccountPatch,
   ApiKeyRecord,
   InviteResult,
@@ -672,6 +676,11 @@ export function funnelErrorMessage(error: unknown): string {
 
 export function fetchFunnels(signal?: AbortSignal): Promise<FunnelRecord[]> {
   return philo.funnels.list(signal)
+}
+
+/** A funnel's report over a range of days — ADR-0031. */
+export function fetchFunnelReport(funnelId: number, query: FunnelReportQuery, signal?: AbortSignal): Promise<FunnelReport> {
+  return philo.funnels.report(funnelId, query, signal)
 }
 
 /** Born with the default stages, both templates, and an intake form. */

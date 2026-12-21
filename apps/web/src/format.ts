@@ -293,3 +293,13 @@ export function sensitiveNotice(flags: readonly string[]): string | undefined {
     reasons.length <= 1 ? (reasons[0] ?? 'personal details') : `${reasons.slice(0, -1).join(', ')} and ${reasons.at(-1)}`
   return `This email looks like it contains ${list}. Handle it with care.`
 }
+
+/** A span in seconds as a person reads it: `45m`, `6h`, `3d`. */
+export function formatDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return '<1m'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}

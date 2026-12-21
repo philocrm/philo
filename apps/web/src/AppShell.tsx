@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fetchLeads } from './api.ts'
 import { Account } from './Account.tsx'
 import { AccountMenu } from './AccountMenu.tsx'
+import { Reports, REPORTS_PATH } from './Reports.tsx'
 import type { WebConfig } from '@philo/sdk'
 import type { User } from './auth.ts'
 import { FunnelBoard } from './FunnelBoard.tsx'
@@ -94,7 +95,15 @@ function sectionOf<T extends string>(match: RegExpExecArray | null, sections: Re
  * settings areas belong to the menus, not to a tab, and light none.
  */
 function tabFor(path: string): string | undefined {
-  if (path === '/board' || path === '/spam' || path === FOLLOW_UPS_PATH || path === UNFILED_PATH) return path
+  if (
+    path === '/board' ||
+    path === '/spam' ||
+    path === FOLLOW_UPS_PATH ||
+    path === UNFILED_PATH ||
+    path === REPORTS_PATH
+  ) {
+    return path
+  }
   if (path === '/' || path.startsWith('/leads')) return '/'
   return undefined
 }
@@ -139,6 +148,9 @@ function screenFor(path: string, props: ScreenProps) {
   }
   if (path === '/board') {
     return <FunnelBoard canConfigure={isAdmin} onSessionExpired={onSessionExpired} />
+  }
+  if (path === REPORTS_PATH) {
+    return <Reports onSessionExpired={onSessionExpired} />
   }
   const settingsSection = sectionOf<SettingsSection>(
     SETTINGS_PATH.exec(path),
@@ -277,6 +289,9 @@ export function AppShell({
           </Link>
           <Link to="/board" aria-current={tab === '/board' ? 'page' : undefined}>
             Board
+          </Link>
+          <Link to={REPORTS_PATH} aria-current={tab === REPORTS_PATH ? 'page' : undefined}>
+            Reports
           </Link>
           <Link to="/spam" aria-current={tab === '/spam' ? 'page' : undefined}>
             Spam

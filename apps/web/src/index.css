@@ -2371,3 +2371,118 @@ fieldset.field > legend {
   line-height: 1.1rem;
   text-align: center;
 }
+
+/* ---- reports (ADR-0031) ------------------------------------------------ */
+
+.report {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.report[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.report-summary p {
+  margin: 0;
+}
+
+.report-total {
+  font-size: 1.1rem;
+}
+
+.report-total strong {
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-section {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.report-section h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.report-section > .hint {
+  margin: 0;
+}
+
+.report-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  display: grid;
+  gap: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.report-bars li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) 1fr 3rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.report-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-bar-track {
+  height: 0.75rem;
+  background: var(--surface-sunken);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.report-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--radius);
+}
+
+.report-bar-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--gap);
+}
+
+.report-stats div {
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.report-stats dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.report-stats dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A report table's row heading is its first cell, read like the rest. */
+.report .grid tbody th {
+  font-size: inherit;
+  color: inherit;
+  font-weight: 550;
+  background: none;
+  white-space: normal;
+}
