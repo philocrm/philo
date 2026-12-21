@@ -71,7 +71,7 @@ export async function identityOfLead(
     })
     .from(leadChannelIdentities)
     .where(and(eq(leadChannelIdentities.leadId, leadId), eq(leadChannelIdentities.channel, channel)))
-  const row = rows.sort((a, b) => b.id - a.id)[0]
+  const row = rows.toSorted((a, b) => b.id - a.id)[0]
   return row === undefined ? undefined : { leadId: row.leadId, address: row.address, optedOut: row.optedOutAt !== null }
 }
 

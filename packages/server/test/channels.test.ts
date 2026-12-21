@@ -128,22 +128,21 @@ describe('filing a chat message', () => {
   })
 })
 
+async function queued(testApp: TestApp, leadId: number, to = '555') {
+  const message = await queueMessage(testApp.tenant, {
+    leadId,
+    kind: 'composed',
+    channel: 'chat',
+    from: 'chat',
+    to,
+    subject: '',
+    bodyText: 'See you Tuesday',
+    bodyHtml: null,
+    actor: 'user:1',
+  })
+  return message.id
+}
 describe('sending on a chat channel', () => {
-  async function queued(testApp: TestApp, leadId: number, to = '555') {
-    const message = await queueMessage(testApp.tenant, {
-      leadId,
-      kind: 'composed',
-      channel: 'chat',
-      from: 'chat',
-      to,
-      subject: '',
-      bodyText: 'See you Tuesday',
-      bodyHtml: null,
-      actor: 'user:1',
-    })
-    return message.id
-  }
-
   it('hands the message to the driver and stores its id', async () => {
     const { driver, sent } = fakeDriver()
     const testApp = await createTestApp({ channels: new Map([['chat', driver]]) })
