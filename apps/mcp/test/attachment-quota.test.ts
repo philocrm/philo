@@ -182,13 +182,18 @@ describe('attachment uploads through MCP', async () => {
     let third: Promise<Response> | undefined
     try {
       await until(() => pulls.length >= 2)
-      const body = new ReadableStream<Uint8Array>({
-        pull(controller) {
-          thirdPulls += 1
-          controller.enqueue(new Uint8Array(large).fill(0x20))
-          controller.close()
+      // highWaterMark 0: the stream pulls only when something reads it. With
+      // the default of 1 it pulls once by itself, which raced the assertion.
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            thirdPulls += 1
+            controller.enqueue(new Uint8Array(large).fill(0x20))
+            controller.close()
+          },
         },
-      })
+        { highWaterMark: 0 },
+      )
       third = Promise.resolve(testApp.app.request('/mcp', {
         method: 'POST',
         headers: {
