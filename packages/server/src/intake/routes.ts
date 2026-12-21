@@ -1,3 +1,4 @@
+import { phoneKey } from '../leads/phone-key.ts'
 import { asc, eq } from 'drizzle-orm'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -235,6 +236,7 @@ async function createLead(ctx: PhiloTenantContext, form: IntakeForm, submission:
         name: submission.name,
         email: submission.email,
         phone: submission.phone,
+        phoneKey: phoneKey(submission.phone),
         source: form.name,
         formId: form.id,
         currentStageId: stage.id,

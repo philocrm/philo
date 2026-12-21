@@ -28,6 +28,7 @@ import {
   type Attribution,
   type LeadAttachmentRecord,
   type LeadDetail as LeadDetailRecord,
+  type RelatedLead,
 } from './api.ts'
 import { ApiError, firstFailure } from './http.ts'
 import {
@@ -35,6 +36,7 @@ import {
   describeEvent,
   formatBytes,
   formatDateTime,
+  formatDay,
   formatElapsed,
   formatFieldValue,
   humanizeKey,
@@ -154,7 +156,10 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
     setBusy(true)
     setActionError(undefined)
     try {
-      lead.set(await action())
+      const next = await action()
+      // Only a read carries the repeat-applicant hint; keep it across an edit.
+      const known = lead.data?.related
+      lead.set(next.related === undefined && known !== undefined ? { ...next, related: known } : next)
       return true
     } catch (caught) {
       setActionError(caught)
@@ -295,6 +300,8 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
           </button>
         </div>
       )}
+
+      {!record.isSpam && <RelatedLeadsNotice related={record.related ?? []} />}
 
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -787,6 +794,29 @@ function AttributionPanel({ attribution }: { attribution: Attribution }) {
         })}
       </dl>
       <p className="hint">The first page of the visit that ended in the form. Recorded once, at intake.</p>
+    </div>
+  )
+}
+
+/**
+ * Earlier or later leads with the same email or phone — DESIGN.md (Repeat
+ * applicants). A hint to read them; nothing is merged.
+ */
+export function RelatedLeadsNotice({ related }: { related: RelatedLead[] }) {
+  if (related.length === 0) return null
+  return (
+    <div className="notice notice-ok related-leads" role="note">
+      <p>
+        {related.length === 1 ? 'Another lead has' : `${related.length} other leads have`} the same contact details:
+      </p>
+      <ul>
+        {related.map((other) => (
+          <li key={other.id}>
+            <Link to={`/leads/${other.id}`}>{other.name ?? `Lead #${other.id}`}</Link>
+            {` — ${other.funnelName}, ${other.stageName}, ${formatDay(other.createdAt)} (same ${other.matchedOn.join(' and ')})`}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

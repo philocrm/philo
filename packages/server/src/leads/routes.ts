@@ -30,6 +30,7 @@ import {
   deleteLead,
   findLead,
   getLead,
+  relatedLeads,
   listLeadEvents,
   listLeads,
   moveLeadStage,
@@ -506,7 +507,8 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const lead = await getLead(deps.tenant.db, id)
     if (lead === undefined) return fail(c, 'not_found')
-    return c.json({ lead })
+    // The repeat-applicant hint, on a read only — DESIGN.md (Repeat applicants).
+    return c.json({ lead: { ...lead, related: await relatedLeads(deps.tenant.db, lead) } })
   })
 
   /** The timeline alone, newest first and paged — ADR-0014. */

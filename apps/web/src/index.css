@@ -2499,3 +2499,13 @@ fieldset.field > legend {
   margin: 0;
   padding-left: 1.25rem;
 }
+
+/* The repeat-applicant hint — DESIGN.md (Repeat applicants). */
+.related-leads {
+  display: block;
+}
+
+.related-leads ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}

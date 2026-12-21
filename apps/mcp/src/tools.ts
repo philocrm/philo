@@ -432,7 +432,9 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       title: 'Get a lead',
       description:
         'One lead in full: contact details, submitted `fields`, added `details`, the list of ' +
-        'attachments (metadata only — get_lead_attachment fetches one), and the whole timeline.',
+        'attachments (metadata only — get_lead_attachment fetches one), and the whole timeline. ' +
+        '`related` names other leads with the same email or phone (a repeat applicant): a hint to ' +
+        'read them, never a reason to merge or delete either lead.',
       inputSchema: z.object({ leadId: LEAD_ID }),
       annotations: { readOnlyHint: true },
     },

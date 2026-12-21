@@ -268,11 +268,11 @@ make the reports richer.
 
 ## Phase 8: repeat-applicant hint (any time)
 
-- [ ] 8.0 A DESIGN.md change that lifts the deferral. It should say:
+- [x] 8.0 A DESIGN.md change that lifts the deferral. It should say:
   - matches are exact email or phone matches against existing leads only
   - the hint alerts and never merges
   - a reapplicant is still a new lead
-- [ ] 8.1 Related leads on `get_lead` (REST, SDK, MCP) and a banner in the PWA
+- [x] 8.1 Related leads on `get_lead` (REST, SDK, MCP) and a banner in the PWA
 
 ## Phase 9: CSV import and export (any time)
 

@@ -36,6 +36,13 @@
       "when": 1797788048192,
       "tag": "0004_oauth_clients_per_tenant",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797890865893,
+      "tag": "0005_lead_phone_key",
+      "breakpoints": true
     }
   ]
 }

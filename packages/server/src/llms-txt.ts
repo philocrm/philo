@@ -261,7 +261,9 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   10,000), as one \`text/csv\` file: the lead's own columns, \`field:<key>\`
   per typed field, then \`details\` and \`intake\` as JSON. A downloaded file
   is out of erasure's reach.
-- GET /leads/{id} — the lead, its attachments and its whole timeline, oldest first.
+- GET /leads/{id} — the lead, its attachments and its whole timeline, oldest first,
+  and \`related\`: up to 10 other leads with the same email or phone (last ten
+  digits), newest first, each with \`matchedOn\`. A hint, never merged.
 - GET /leads/{id}/events — the timeline alone, newest first and paged:
   \`?types=note_added,stage_changed&limit=&offset=\`, with a total.
 - PATCH /leads/{id} — \`name\`, \`email\`, \`phone\`, \`details\`,

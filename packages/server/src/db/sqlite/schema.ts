@@ -192,6 +192,8 @@ export const leads = sqliteTable(
     name: text('name'),
     email: text('email'),
     phone: text('phone'),
+    /** `phone` reduced by leads/phone-key.ts, for the repeat-applicant hint — DESIGN.md. */
+    phoneKey: text('phone_key'),
     source: text('source'),
     /** Null for leads created through REST or MCP rather than an intake form. */
     formId: integer('form_id').references(() => intakeForms.id, { onDelete: 'set null' }),
@@ -274,6 +276,7 @@ export const leads = sqliteTable(
     index('leads_next_step_at_idx').on(table.nextStepAt),
     index('leads_created_at_idx').on(table.createdAt),
     index('leads_email_idx').on(table.email),
+    index('leads_phone_key_idx').on(table.phoneKey),
     index('leads_is_spam_idx').on(table.isSpam),
     // The FTS trigger walks this with `json_tree`, which errors on malformed
     // input; rejecting it at write time keeps a bad write from wedging inserts.

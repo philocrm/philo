@@ -1,3 +1,4 @@
+import { phoneKey } from './phone-key.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
@@ -16,7 +17,7 @@ import {
 } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { leadAttachments, leadEvents, leads, stages } from '../db/schema.ts'
+import { leadAttachments, leadEvents, leads, pipelines, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { parseAttribution, type Attribution } from '../intake/attribution.ts'
 import { isWithinDepthLimit } from '../intake/payload.ts'
@@ -716,6 +717,70 @@ export async function getLead(db: Db, id: number): Promise<LeadDetail | undefine
   return { ...record, events: await timeline(db, id), attachments: await attachments(db, id) }
 }
 
+/** At most this many earlier or later leads are named on a lead — DESIGN.md (Repeat applicants). */
+export const MAX_RELATED_LEADS = 10
+
+/** Another lead with the same email or phone: a hint, never a merge — DESIGN.md. */
+export interface RelatedLead {
+  id: number
+  name: string | null
+  funnelId: number
+  funnelName: string
+  stageId: number
+  stageName: string
+  createdAt: string
+  /** Which contact detail is the same. */
+  matchedOn: Array<'email' | 'phone'>
+}
+
+/**
+ * Other leads with this lead's exact email, or the same phone number as
+ * leads/phone-key.ts reads it, newest first. Quarantined leads are left out,
+ * as everywhere a person works leads.
+ */
+export async function relatedLeads(
+  db: Db,
+  lead: { id: number; email: string | null; phone: string | null },
+): Promise<RelatedLead[]> {
+  const key = phoneKey(lead.phone)
+  const email = lead.email === null || lead.email === '' ? undefined : lead.email
+  const matches: SQL[] = []
+  if (email !== undefined) matches.push(eq(leads.email, email))
+  if (key !== null) matches.push(eq(leads.phoneKey, key))
+  if (matches.length === 0) return []
+  const rows = await db
+    .select({
+      id: leads.id,
+      name: leads.name,
+      email: leads.email,
+      phoneKey: leads.phoneKey,
+      funnelId: stages.pipelineId,
+      funnelName: pipelines.name,
+      stageId: leads.currentStageId,
+      stageName: stages.name,
+      createdAt: leads.createdAt,
+    })
+    .from(leads)
+    .innerJoin(stages, eq(stages.id, leads.currentStageId))
+    .innerJoin(pipelines, eq(pipelines.id, stages.pipelineId))
+    .where(and(sql`${leads.id} <> ${lead.id}`, eq(leads.isSpam, false), or(...matches)))
+    .orderBy(desc(leads.createdAt), desc(leads.id))
+    .limit(MAX_RELATED_LEADS)
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    funnelId: row.funnelId,
+    funnelName: row.funnelName,
+    stageId: row.stageId,
+    stageName: row.stageName,
+    createdAt: row.createdAt.toISOString(),
+    matchedOn: [
+      ...(email !== undefined && row.email === email ? (['email'] as const) : []),
+      ...(key !== null && row.phoneKey === key ? (['phone'] as const) : []),
+    ],
+  }))
+}
+
 async function requireLead(db: Db, id: number): Promise<Result<LeadDetail, LeadError>> {
   const detail = await getLead(db, id)
   return detail === undefined ? err('not_found') : ok(detail)
@@ -943,6 +1008,7 @@ export async function createLead(
         name: name ?? null,
         email: nextEmail,
         phone: nextPhone,
+        phoneKey: phoneKey(nextPhone),
         source: source ?? null,
         currentStageId: stage.id,
         fields,
@@ -1108,7 +1174,7 @@ export async function updateLead(
       .set({
         ...(name === undefined ? {} : { name }),
         ...(email === undefined ? {} : { email: nextEmail }),
-        ...(phone === undefined ? {} : { phone: nextPhone }),
+        ...(phone === undefined ? {} : { phone: nextPhone, phoneKey: phoneKey(nextPhone) }),
         ...(storedDetails === undefined ? {} : { details: storedDetails }),
         ...(storedValues === undefined ? {} : { fieldValues: storedValues }),
         ...(storedIssues === undefined ? {} : { fieldIssues: storedIssues }),

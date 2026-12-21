@@ -111,6 +111,23 @@ export interface LeadAttachmentRecord {
 export interface LeadDetail extends LeadRecord {
   events: LeadEventRecord[]
   attachments: LeadAttachmentRecord[]
+  /**
+   * Other leads with the same email or phone, newest first, at most 10 — the
+   * repeat-applicant hint. Sent by `leads.get` only; never a merge.
+   */
+  related?: RelatedLead[]
+}
+
+/** Another lead with the same email or phone number — DESIGN.md (Repeat applicants). */
+export interface RelatedLead {
+  id: number
+  name: string | null
+  funnelId: number
+  funnelName: string
+  stageId: number
+  stageName: string
+  createdAt: string
+  matchedOn: Array<'email' | 'phone'>
 }
 
 export interface LeadPage {

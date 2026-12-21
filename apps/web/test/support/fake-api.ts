@@ -541,6 +541,12 @@ function shiftReportDay(day: string, days: number): string {
  * each stage "reached" by the leads in it now. Enough for the screen; the
  * server's own tests own the arithmetic.
  */
+/** The server's phone key — leads/phone-key.ts. */
+function phoneDigits(phone: string | null): string | null {
+  const all = (phone ?? '').replace(/\D/g, '')
+  return all.length < 7 ? null : all.slice(-10)
+}
+
 /**
  * CSV import and export — DESIGN.md. Export writes one row per listed lead;
  * import counts each non-empty line after the header as a row, and a row with
@@ -2026,7 +2032,30 @@ async function handle(
 
   const action = match[2]
   lead.checklistStatus = checklistStatusOf(api, lead)
-  if (method === 'GET' && action === undefined) return jsonResponse(200, { lead })
+  if (method === 'GET' && action === undefined) {
+    // The repeat-applicant hint — DESIGN.md: same email, or the same last ten digits.
+    const related = api.leads
+      .filter((other) => other !== lead && !other.isSpam)
+      .map((other) => ({
+        other,
+        matchedOn: [
+          ...(lead.email !== null && other.email === lead.email ? (['email'] as const) : []),
+          ...(phoneDigits(lead.phone) !== null && phoneDigits(other.phone) === phoneDigits(lead.phone) ? (['phone'] as const) : []),
+        ],
+      }))
+      .filter((entry) => entry.matchedOn.length > 0)
+      .map(({ other, matchedOn }) => ({
+        id: other.id,
+        name: other.name,
+        funnelId: other.funnelId,
+        funnelName: api.funnels.find((funnel) => funnel.id === other.funnelId)?.name ?? 'Funnel',
+        stageId: other.stageId,
+        stageName: other.stageName,
+        createdAt: other.createdAt,
+        matchedOn: [...matchedOn],
+      }))
+    return jsonResponse(200, { lead: { ...lead, related } })
+  }
   if (method === 'DELETE' && action === undefined) {
     api.leads = api.leads.filter((row) => row !== lead)
     return new Response(null, { status: 204 })

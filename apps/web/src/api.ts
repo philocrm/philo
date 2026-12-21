@@ -79,6 +79,7 @@ import { philo } from './client.ts'
 export type {
   Account,
   CsvImportResult,
+  RelatedLead,
   FunnelReport,
   FunnelReportQuery,
   AccountPatch,

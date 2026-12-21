@@ -278,6 +278,14 @@ Full rationale for the generality decision:
 - Duplicate handling is a short intake dedupe window only — a reapplicant
   months later is a **new lead**, never auto-merged. A repeat inside the
   window whose lead has since been deleted is filed again.
+- **Repeat applicants** (roadmap phase 8): a lead names the other leads with
+  the same email (exact, as stored lowercased) or the same phone number (its
+  last ten digits, at least seven; `leads.phone_key`), newest first, at most
+  10, leaving out quarantined leads. Only `GET /leads/{id}` sends them, as
+  `related`, and the PWA shows a banner on the lead. It is a hint: nothing is
+  merged, linked or copied, and a reapplicant is still a new lead. No fuzzy
+  matching on names: a wrong hint costs a glance, a wrong merge costs a
+  record.
 
 ### Erasure
 
@@ -923,7 +931,6 @@ an agent-oriented tour of every surface (a convention carried from Ollie).
 | Stage-transition push, and automatic stage emails | Stage emails a person confirms shipped with ADR-0019; nothing sends on a move by itself. |
 | Vector/semantic search | FTS5 suffices at MVP corpus size; sqlite-vec in the same file when a corpus worth embedding exists. |
 | ntfy third notification channel | Email is the guaranteed channel; add if push+email proves insufficient. Webhooks exist as an integration surface (ADR-0010), not as this. |
-| Repeat-applicant hint (email match on old lead) | Nice-to-have UI affordance, post-MVP. |
 | Passkeys / 2FA | argon2id + rate limiting + single-tenant blast radius is the MVP line. |
 | Delivery webhooks (bounce/open tracking) | Lost by choosing SMTP-generic; revisit only if deliverability becomes a real problem. |
 | Agent automation workflows (triage, shadow review) | Ollie's are repo-proven; adopt after there's code to review. |
