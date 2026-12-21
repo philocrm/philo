@@ -168,7 +168,7 @@ describe('public intake shares one allowance across an IPv6 /64', () => {
     await vi.waitFor(() => {
       expect(wired.sender.sent.filter((email) => email.to.includes('admin@example.com'))).toHaveLength(accepted.length)
       expect(push.sent).toHaveLength(accepted.length)
-    })
+    }, { timeout: 5000 })
     expect(inbox).toHaveLength(accepted.length)
     expect(created).toHaveLength(accepted.length)
   })

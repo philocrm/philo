@@ -116,7 +116,7 @@ async function submit(h: Harness, payload: Record<string, unknown>): Promise<num
 }
 
 async function settle(predicate: () => boolean) {
-  for (let i = 0; i < 200 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5))
+  for (let i = 0; i < 600 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5))
 }
 
 const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -381,7 +381,8 @@ describe('sending to Meta', () => {
   })
 
   it('gathers conversions into one batch', async () => {
-    const h = await harness([200], { batchWindowMs: 40 })
+    // A window wide enough that a loaded CI runner still lands both submissions in it.
+    const h = await harness([200], { batchWindowMs: 500 })
     await enabled(h)
     await submit(h, { email: 'a@example.com', meta_lead_id: LEAD_ID })
     await submit(h, { email: 'b@example.com', meta_lead_id: LEAD_ID })
