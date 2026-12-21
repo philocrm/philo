@@ -170,6 +170,14 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   and \`approval\` (\`off\`, \`agents\` or \`everyone\`): email held for a
   person to approve. Only a person signed in to Philo changes \`approval\`.
   A funnel holding leads will not delete, and neither will the last one left.
+- GET /forms/{id} — an intake form: \`intakeUrl\`, and the page Philo serves
+  for it (\`pageUrl\`, \`definition\`), both null when it has none.
+- PATCH /forms/{id} (admin) — \`{ definition }\` replaces the page's
+  questions; \`{ definition: null }\` stops serving it. A definition has a
+  \`title\` and \`questions\`, each with an \`id\` slug, a \`kind\` (contact,
+  field, text, file, consent), a \`label\`, and optional \`required\` and
+  \`showIf: { question, answers }\`. It must ask for an email or a phone.
+  Refused with 422 \`invalid_definition\` and \`key\` naming the part.
 - POST /funnels/{id}/import (admin, body \`text/csv\`, at most 2 MB and 2,000
   rows; \`?dryRun=true\` only checks) — files each row as a lead, sending no
   email. Columns: \`name\`, \`email\`, \`phone\` (one of those two

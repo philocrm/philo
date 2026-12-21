@@ -313,11 +313,11 @@ stay in the core; later ad platforms are hosted modules.
 Depends on 1.2 (typed fields) and phase 10. Intake today needs the operator's
 own website to post a form.
 
-- [ ] 11.0 New ADR: a form built from a funnel's typed fields, served as a
+- [x] 11.0 New ADR: a form built from a funnel's typed fields, served as a
       public page and as an embed; conditional questions; file uploads into
       attachments; spam protection with no captcha vendor; attribution
       capture built in
-- [ ] 11.1 Form definitions in the service, REST, SDK and MCP
+- [x] 11.1 Form definitions in the service, REST, SDK and MCP
 - [ ] 11.2 Public form page and embed
 - [ ] 11.3 PWA form builder
 

@@ -65,7 +65,11 @@ function trimTrailingSlashes(url: string): string {
 function present(funnel: FunnelRecord, base: string) {
   return {
     ...funnel,
-    forms: funnel.forms.map((form) => ({ ...form, intakeUrl: `${base}/api/intake/${form.formKey}` })),
+    forms: funnel.forms.map((form) => ({
+      ...form,
+      intakeUrl: `${base}/api/intake/${form.formKey}`,
+      pageUrl: form.hasPage ? `${base}/f/${form.formKey}` : null,
+    })),
   }
 }
 

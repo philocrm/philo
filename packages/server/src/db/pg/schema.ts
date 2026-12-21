@@ -218,6 +218,8 @@ export const intakeForms = pgTable('intake_forms', {
   name: text('name').notNull(),
   /** Unguessable slug in the public POST URL. Identifies a form; never authenticates. */
   formKey: text('form_key').notNull().unique(),
+  /** The form Philo serves at /f/{form_key} — ADR-0032. JSON; null serves no page. */
+  definition: text('definition'),
   /** JSON array of origins echoed on CORS preflight. */
   allowedOrigins: text('allowed_origins').notNull().default('[]'),
   /**

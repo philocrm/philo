@@ -30,7 +30,7 @@ function twoFunnels(overrides: Partial<FakeApi> = {}): FakeApi {
         id: 2,
         name: 'Owner-operators',
         isDefault: false,
-        forms: [{ id: 2, name: 'Owner-operators', formKey: 'form-2', intakeUrl: 'http://localhost:3000/api/intake/form-2' }],
+        forms: [{ id: 2, name: 'Owner-operators', formKey: 'form-2', intakeUrl: 'http://localhost:3000/api/intake/form-2', hasPage: false, pageUrl: null }],
       },
     ],
     stages: [

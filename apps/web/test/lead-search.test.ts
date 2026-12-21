@@ -14,7 +14,7 @@ const funnel = (id: number, name: string, forms: string[] = []): FunnelRecord =>
   leadCount: 0,
   spamCount: 0,
   createdAt: '2026-01-01T00:00:00Z',
-  forms: forms.map((form, index) => ({ id: id * 10 + index, name: form, formKey: `k${id}${index}`, intakeUrl: '' })),
+  forms: forms.map((form, index) => ({ id: id * 10 + index, name: form, formKey: `k${id}${index}`, intakeUrl: '', hasPage: false, pageUrl: null })),
 })
 
 const stage = (id: number, name: string): StageRecord => ({ id, name, position: id, isTerminal: false, askFieldId: null, leadCount: 0 })

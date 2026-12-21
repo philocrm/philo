@@ -268,7 +268,7 @@ export const TEST_FUNNELS: FunnelRecord[] = [
     approval: 'off',
     leadCount: 0,
     spamCount: 0,
-    forms: [{ id: 1, name: 'Default', formKey: 'form-one', intakeUrl: 'http://localhost:3000/api/intake/form-one' }],
+    forms: [{ id: 1, name: 'Default', formKey: 'form-one', intakeUrl: 'http://localhost:3000/api/intake/form-one', hasPage: false, pageUrl: null }],
     createdAt: '2026-07-01T12:00:00.000Z',
   },
 ]
@@ -963,7 +963,7 @@ function handleFunnels(api: FakeApi, method: string, path: string, body: unknown
       ...structuredClone(TEST_FUNNELS[0]!),
       id,
       name,
-      forms: [{ id, name, formKey, intakeUrl: `http://localhost:3000/api/intake/${formKey}` }],
+      forms: [{ id, name, formKey, intakeUrl: `http://localhost:3000/api/intake/${formKey}`, hasPage: false, pageUrl: null }],
     })
     let stageId = api.stages.reduce((next, stage) => Math.max(next, stage.id + 1), 1)
     for (const [position, stage] of TEST_STAGES.entries()) {

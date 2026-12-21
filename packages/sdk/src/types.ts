@@ -442,6 +442,50 @@ export interface FunnelForm {
   name: string
   formKey: string
   intakeUrl: string
+  /** Philo serves a page for this form — ADR-0032. */
+  hasPage: boolean
+  /** The page's address, or null when the form has no definition. */
+  pageUrl: string | null
+}
+
+/** One question on a form Philo serves — ADR-0032. */
+export type FormQuestion = {
+  /** A slug, stable; the answer's intake key for `text`, `file` and `consent`. */
+  id: string
+  label: string
+  help?: string | null | undefined
+  required?: boolean | undefined
+  /** Shown only when an earlier yes/no or choice question has one of these answers. */
+  showIf?: { question: string; answers: string[] } | null | undefined
+} & (
+  | { kind: 'contact'; contact: 'name' | 'email' | 'phone' }
+  | { kind: 'field'; field: string }
+  | { kind: 'text'; multiline?: boolean | undefined }
+  | { kind: 'file'; accept?: 'documents' | 'images' | 'any' | undefined; maxFiles?: number | undefined }
+  | { kind: 'consent' }
+)
+
+/** A form Philo serves at /f/{formKey} — ADR-0032. */
+export interface FormDefinition {
+  title: string
+  intro?: string | null | undefined
+  submitLabel?: string | undefined
+  successMessage?: string | undefined
+  redirectUrl?: string | null | undefined
+  /** `#rrggbb`. */
+  accent?: string | null | undefined
+  questions: FormQuestion[]
+}
+
+/** An intake form, with its page's definition. */
+export interface FormRecord {
+  id: number
+  name: string
+  formKey: string
+  funnelId: number
+  intakeUrl: string
+  pageUrl: string | null
+  definition: FormDefinition | null
 }
 
 /**

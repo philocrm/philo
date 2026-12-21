@@ -15,6 +15,7 @@ import type { EmailSenderFactory } from './email/transport.ts'
 import { createEventRoutes } from './events/routes.ts'
 import type { ConversionTuning } from './conversions/dispatch.ts'
 import { createFunnelRoutes } from './funnels/routes.ts'
+import { createFormRoutes } from './forms/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
 import { createViewRoutes } from './views/routes.ts'
@@ -128,6 +129,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/funnels`],
   ['GET', `${API_PREFIX}/funnels/:id`],
   ['GET', `${API_PREFIX}/funnels/:id/report`],
+  ['GET', `${API_PREFIX}/forms/:id`],
   ['GET', `${API_PREFIX}/funnels/:id/fields`],
   ['GET', `${API_PREFIX}/funnels/:id/checklist`],
   ['GET', `${API_PREFIX}/funnels/:id/rules`],
@@ -349,6 +351,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       conversionTuning: options.conversionTuning,
     }),
   )
+  app.route(`${API_PREFIX}/forms`, createFormRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/views`, createViewRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))

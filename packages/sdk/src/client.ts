@@ -24,6 +24,8 @@ import type {
   EmailTemplatePatch,
   EmailTemplatePreview,
   CsvImportResult,
+  FormDefinition,
+  FormRecord,
   FunnelPatch,
   FunnelRecord,
   FunnelReport,
@@ -911,6 +913,20 @@ export class PhiloClient {
         `${API}/conversions/suppressions/${id}`,
       )
       return body.suppressions
+    },
+  }
+
+  /** Intake forms and the pages Philo serves for them — ADR-0032. */
+  readonly forms = {
+    get: async (id: number, signal?: AbortSignal): Promise<FormRecord> => {
+      const body = await this.#http.request<{ form: FormRecord }>('GET', `${API}/forms/${id}`, undefined, signal)
+      return body.form
+    },
+
+    /** Sets the page's questions, or with `null` stops serving the page. Admin-only. */
+    setDefinition: async (id: number, definition: FormDefinition | null): Promise<FormRecord> => {
+      const body = await this.#http.request<{ form: FormRecord }>('PATCH', `${API}/forms/${id}`, { definition })
+      return body.form
     },
   }
 

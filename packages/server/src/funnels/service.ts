@@ -30,6 +30,8 @@ export interface FunnelFormRecord {
   id: number
   name: string
   formKey: string
+  /** Philo serves a page for it at /f/{formKey} — ADR-0032. */
+  hasPage: boolean
 }
 
 /**
@@ -164,6 +166,7 @@ export async function listFunnels(ctx: PhiloTenantContext): Promise<FunnelRecord
   const forms = await db
     .select({
       id: intakeForms.id,
+      definition: intakeForms.definition,
       name: intakeForms.name,
       formKey: intakeForms.formKey,
       pipelineId: intakeForms.pipelineId,
@@ -185,7 +188,7 @@ export async function listFunnels(ctx: PhiloTenantContext): Promise<FunnelRecord
     spamCount: counts.get(row.id)?.spam ?? 0,
     forms: forms
       .filter((form) => (form.pipelineId ?? defaultId) === row.id)
-      .map(({ id, name, formKey }) => ({ id, name, formKey })),
+      .map(({ id, name, formKey, definition }) => ({ id, name, formKey, hasPage: definition !== null })),
     createdAt: row.createdAt.toISOString(),
   }))
 }

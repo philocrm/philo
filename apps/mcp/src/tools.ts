@@ -1077,6 +1077,61 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     (args) => call(null, () => philo.funnels.fields.fillFromIntake(args.funnelId, args.fieldId)),
   )
 
+  const FORM_ID = z.number().int().positive().describe('The intake form id, from list_funnels (a funnel\'s `forms`).')
+  const QUESTION = z
+    .record(z.string(), z.unknown())
+    .describe(
+      'A question: `id` (a slug unique in the form), `kind` (contact, field, text, file, consent), `label`, ' +
+        'optional `help` and `required`. contact takes `contact` (name, email or phone); field takes `field` ' +
+        '(a typed field key of the funnel); text takes `multiline`; file takes `accept` (documents, images, ' +
+        'any) and `maxFiles` (at most 5 over the form). Any question may take `showIf: { question, answers }` ' +
+        'naming an earlier yes/no or choice question and the answers ("yes"/"no", or option values) that show it.',
+    )
+
+  server.registerTool(
+    'get_form',
+    {
+      title: 'Get an intake form',
+      description:
+        'An intake form: its intake URL, and the page Philo serves for it (`pageUrl`, `definition`), ' +
+        'or null when the form has no page and only takes posts from the operator\'s own website.',
+      inputSchema: z.object({ formId: FORM_ID }),
+      annotations: { readOnlyHint: true },
+    },
+    (args) => call('form', () => philo.forms.get(args.formId)),
+  )
+
+  server.registerTool(
+    'set_form_page',
+    {
+      title: 'Set the page Philo serves for a form',
+      description:
+        'Replaces the questions of the page Philo serves for an intake form, or with `definition: null` ' +
+        'stops serving it. The form must ask for an email or a phone (a contact question), and if it ' +
+        'asks for only one, that one is required. Field questions name the funnel\'s typed fields ' +
+        '(list_fields). Refused with invalid_definition and `key` naming the part at fault.',
+      inputSchema: z.object({
+        formId: FORM_ID,
+        definition: z
+          .object({
+            title: z.string(),
+            intro: z.string().nullable().optional(),
+            submitLabel: z.string().optional(),
+            successMessage: z.string().optional(),
+            redirectUrl: z.string().nullable().optional(),
+            accent: z.string().nullable().optional().describe('#rrggbb'),
+            questions: z.array(QUESTION).min(1).max(50),
+          })
+          .nullable(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    (args) =>
+      call('form', () =>
+        philo.forms.setDefinition(args.formId, args.definition as Parameters<typeof philo.forms.setDefinition>[1]),
+      ),
+  )
+
   server.registerTool(
     'list_checklist_items',
     {
@@ -1428,6 +1483,7 @@ export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
   'reorder_fields',
   'delete_field',
   'fill_field_from_intake',
+  'set_form_page',
   'create_checklist_item',
   'update_checklist_item',
   'reorder_checklist_items',

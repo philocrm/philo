@@ -1,0 +1,1 @@
+ALTER TABLE `intake_forms` ADD `definition` text;
