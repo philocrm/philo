@@ -1,3 +1,4 @@
+import { startChannels } from './channels/lifecycle.ts'
 import { channelsOf } from './channels/registry.ts'
 import type { Hono } from 'hono'
 import { createApp } from './app.ts'
@@ -138,6 +139,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
     startConversionDelivery(tenant)
     // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
     startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
+    // Chat drivers from the business's own settings — ADR-0034.
+    void startChannels(tenant, { quota: config.attachmentQuota })
     tenant.feed.listen((event) => {
       for (const listener of changeListeners) listener(event)
     })

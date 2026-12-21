@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type Person, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type WebConfig } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -133,6 +133,9 @@ export interface FakeApi {
   formDefinitions: Record<number, FormDefinition | null>
   /** The model endpoint — ADR-0033. `aiApiKey` is what was stored; the API never returns it. */
   aiSettings: Omit<AiSettings, 'apiKeySet'>
+  /** The chat channels `GET /leads/{id}/channels` answers — ADR-0034. */
+  leadChannels: LeadChannel[]
+  telegram: TelegramSettings
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
@@ -2106,6 +2109,20 @@ async function handle(
     }
   }
 
+  if (/^\/api\/v1\/leads\/\d+\/channels$/.test(path) && method === 'GET') {
+    return jsonResponse(200, { channels: api.leadChannels })
+  }
+  if (/^\/api\/v1\/leads\/\d+\/channels\/telegram\/start-link$/.test(path) && method === 'POST') {
+    return jsonResponse(200, { link: 'https://t.me/example_jobs_bot?start=abcdefghjk' })
+  }
+  if (path === '/api/v1/settings/telegram' && method === 'GET') return jsonResponse(200, { telegram: api.telegram })
+  if (path === '/api/v1/settings/telegram' && method === 'PATCH') {
+    const token = (body as { botToken?: unknown } | undefined)?.botToken
+    if (token === null) api.telegram = { connected: false, botUsername: null }
+    else if (token === 'bad') return jsonResponse(422, { error: 'token_refused' })
+    else api.telegram = { connected: true, botUsername: 'example_jobs_bot' }
+    return jsonResponse(200, { telegram: api.telegram })
+  }
   const thread = /^\/api\/v1\/leads\/(\d+)\/messages$/.exec(path)
   if (thread !== null) {
     const owner = api.leads.find((row) => row.id === Number(thread[1]))
@@ -2118,6 +2135,40 @@ async function handle(
       const payload = (body ?? {}) as Record<string, unknown>
       const subject = typeof payload['subject'] === 'string' ? payload['subject'].trim() : ''
       const text = typeof payload['body'] === 'string' ? payload['body'] : ''
+      // ADR-0034: a chat goes to the lead's identity on the channel.
+      const channel = typeof payload['channel'] === 'string' ? payload['channel'] : 'email'
+      if (channel !== 'email') {
+        const on = api.leadChannels.find((entry) => entry.channel === channel)
+        if (on === undefined || on.address === null) return jsonResponse(409, { error: 'not_on_channel' })
+        if (on.optedOut) return jsonResponse(409, { error: 'opted_out' })
+        if (text.trim() === '') return jsonResponse(400, { error: 'invalid_body' })
+        const now = new Date().toISOString()
+        const chat: LeadMessage = {
+          id: api.messages.length + 1,
+          leadId: owner.id,
+          direction: 'out',
+          status: 'sent',
+          kind: 'composed',
+          channel,
+          from: channel,
+          to: on.address,
+          subject: '',
+          bodyText: text,
+          bodyHtml: null,
+          attempts: 1,
+          lastError: null,
+          auto: false,
+          flags: [],
+          actor: `user:${TEST_USER.id}`,
+          approvedBy: null,
+          approvedAt: null,
+          draftHash: null,
+          createdAt: now,
+          sentAt: now,
+        }
+        api.messages.push(chat)
+        return jsonResponse(201, { message: chat })
+      }
       if (subject === '') return jsonResponse(400, { error: 'invalid_subject' })
       if (text.trim() === '') return jsonResponse(400, { error: 'invalid_body' })
       if (owner.email === null) return jsonResponse(422, { error: 'no_email' })
@@ -2440,6 +2491,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     reportPatch: undefined,
     formDefinitions: {},
     aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
+    leadChannels: [],
+    telegram: { connected: false, botUsername: null },
     aiApiKey: '',
     aiBriefs: {},
     aiFieldsAnswer: { status: 200, body: { suggestions: [] } },

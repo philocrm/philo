@@ -312,6 +312,18 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
 - POST /leads/{id}/messages — \`{"subject", "body"}\`, plain text. 201
   \`{"message"}\`, queued and sent at once, retried if the server is down.
   422 \`no_email\` or \`spam\`, 409 \`not_configured\`.
+- POST /leads/{id}/messages with \`{"channel", "body"}\` (no subject) writes
+  on a chat channel instead, ADR-0034: 409 \`not_on_channel\` until the lead
+  started a chat there, 409 \`opted_out\` after they stopped it.
+- GET /leads/{id}/channels — the business's chat channels (email is not
+  listed), each \`{ channel, capabilities, address, optedOut }\`; address is
+  null until the lead is on it.
+- POST /leads/{id}/channels/telegram/start-link — \`{ link }\`, a t.me link
+  that starts a chat with the business's bot as this lead. Send it to them.
+- GET and PATCH /settings/telegram — admin only: \`{ botToken }\` connects
+  a bot (checked with Telegram; 400 \`invalid_token\`, 422
+  \`token_refused\`), \`{ botToken: null }\` disconnects. Answers
+  \`{ connected, botUsername }\`; the token is never read back.
 - POST /leads/{id}/messages/import — the raw body is a .eml file
   (\`Content-Type: message/rfc822\`, at most 10 MB). Filed on the lead as
   \`imported\` mail with its own date; outbound (counts as contact) when its

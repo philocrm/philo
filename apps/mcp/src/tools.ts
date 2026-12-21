@@ -652,6 +652,41 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
   )
 
   server.registerTool(
+    'send_chat_message',
+    {
+      title: 'Message a lead on a chat channel',
+      description:
+        'Sends the lead a plain-text message on a chat channel the business connected (for example ' +
+        '"telegram"), once the lead is on it. list_lead_channels says which channels there are and whether ' +
+        'the lead started a chat or opted out. It counts as contact and cannot be taken back: send only what ' +
+        'your user asked you to send. Where the funnel holds agents\' messages for approval it is saved as a ' +
+        'draft instead (status "draft"); say so to your user. Set draft to save without sending.',
+      inputSchema: z.object({
+        leadId: LEAD_ID,
+        channel: z.string().min(1).max(40),
+        body: z.string().min(1).max(4096).describe('Plain text; line breaks are kept.'),
+        draft: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    ({ leadId, ...message }) => call('message', () => philo.leads.sendMessage(leadId, message)),
+  )
+
+  server.registerTool(
+    'list_lead_channels',
+    {
+      title: 'List a lead\'s chat channels',
+      description:
+        'The chat channels the business connected (email is not listed) and, for each, the lead\'s address ' +
+        'on it (null until the lead starts a chat; a Telegram chat starts from a link a person sends them) ' +
+        'and whether they opted out.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ channels: await philo.leads.channels(leadId) })),
+  )
+
+  server.registerTool(
     'draft_message',
     {
       title: 'Draft an email to a lead',

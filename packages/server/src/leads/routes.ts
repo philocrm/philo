@@ -1,3 +1,5 @@
+import { leadChannels, telegramStartLink } from '../channels/lead-channels.ts'
+import { channelsOf } from '../channels/registry.ts'
 import { planStageEmail, previewStageEmail, queueStageEmail, type StageEmailOutcome } from '../email/stage.ts'
 import { composeMessage, listMessages, sendMessage, toRecord, type MessageDeps, type MessageError } from '../messages/service.ts'
 import { importToLead, planImport, insiderAddresses } from '../inbound/import.ts'
@@ -86,6 +88,9 @@ const MESSAGE_STATUS: Record<MessageError, ContentfulStatusCode> = {
   not_a_draft: 409,
   approval_needs_person: 403,
   draft_changed: 409,
+  // ADR-0034: the lead has not started a chat there, or opted out of it.
+  not_on_channel: 409,
+  opted_out: 409,
   invalid_request: 400,
 }
 
@@ -599,6 +604,24 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     return c.json(result.value)
   })
 
+  /** The business's chat channels and where the lead stands on each — ADR-0034. */
+  routes.get('/:id/channels', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await leadChannels(deps.tenant.db, id, deps.messages.channels ?? channelsOf(deps.tenant))
+    if (!result.ok) return c.json({ error: result.error }, 404)
+    return c.json({ channels: result.value })
+  })
+
+  /** A link that starts a Telegram chat with the business's bot as this lead — ADR-0034. */
+  routes.post('/:id/channels/telegram/start-link', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await telegramStartLink(deps.tenant.db, id)
+    if (!result.ok) return c.json({ error: result.error }, result.error === 'not_found' ? 404 : result.error === 'spam' ? 422 : 409)
+    return c.json({ link: result.value })
+  })
+
   /** Writes to the lead: stored, then sent; the answer is the queued message. */
   routes.post('/:id/messages', async (c) => {
     const id = parseId(c.req.param('id'))
@@ -607,8 +630,9 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await composeMessage(deps.tenant,
       id,
-      { subject: body['subject'], body: body['body'], draft: body['draft'] },
+      { subject: body['subject'], body: body['body'], draft: body['draft'], channel: body['channel'] },
       actorOf(c),
+      deps.messages.channels,
     )
     if (!result.ok) return c.json({ error: result.error }, MESSAGE_STATUS[result.error])
     if (result.value.status === 'queued') void sendMessage(deps.messages, result.value.id)

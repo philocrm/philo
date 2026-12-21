@@ -587,6 +587,28 @@ export interface LeadBrief {
 }
 
 /** A value the model read for an empty field, and the words it read it from — ADR-0033. */
+/** A chat channel the business has, and where one lead stands on it — ADR-0034. */
+export interface LeadChannel {
+  channel: string
+  capabilities: {
+    subject: boolean
+    html: boolean
+    attachments: boolean
+    /** `lead_first`: the lead must start the chat (Telegram), from a start link. */
+    firstContact: 'any' | 'lead_first'
+    replyWindowHours: number | null
+    templates: boolean
+  }
+  /** The lead's identity on it; null until they start a chat or a person files one. */
+  address: string | null
+  optedOut: boolean
+}
+
+export interface TelegramSettings {
+  connected: boolean
+  botUsername: string | null
+}
+
 /** A proposed next step — ADR-0033, roadmap 12.5. Set it with the lead's next-step update. */
 export interface NextStepSuggestion {
   /** `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, business time. */

@@ -411,6 +411,16 @@ message to the business's driver (`channels/registry.ts`) and fails it at once
 when there is no driver, the identity opted out or no longer points at the
 lead, or the driver calls its refusal final. Email keeps its own path.
 
+Telegram (13.2, `channels/telegram.ts`): an admin pastes a @BotFather token
+in Settings → Telegram; Philo checks it with `getMe` and keeps it write-only.
+The driver long-polls `getUpdates`, so the server needs no public address,
+and only reads private chats. `/start <reply token>` links the chat to the
+lead; `/stop` or blocking the bot opts out. Text goes both ways; a photo or
+document is noted in the message, not kept. A lead page shows "Get a start
+link" (`https://t.me/<bot>?start=<token>`) until the lead is on Telegram,
+then a box to write there. A 403 from Telegram fails the message at once; a
+429 or 5xx is retried.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

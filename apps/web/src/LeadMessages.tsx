@@ -16,7 +16,8 @@ import {
 } from './api.ts'
 import { PreviewFrame } from './EmailTemplates.tsx'
 import { aiRequestMessage } from './LeadBrief.tsx'
-import { actorLabel, formatDateTime, sensitiveNotice } from './format.ts'
+import { actorLabel, channelName, formatDateTime, sensitiveNotice } from './format.ts'
+import { LeadChats } from './LeadChats.tsx'
 import { useResource } from './useResource.ts'
 
 const STATUS_LABELS: Record<LeadMessage['status'], string> = {
@@ -55,6 +56,7 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
   const [error, setError] = useState<unknown>(undefined)
   const [open, setOpen] = useState<number | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
+  const [chatVersion, setChatVersion] = useState(0)
 
   const { refresh } = thread
   const loadAi = useCallback((signal: AbortSignal) => fetchAiEnabled(signal), [])
@@ -206,6 +208,15 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
         </form>
       )}
 
+      <LeadChats
+        leadId={leadId}
+        version={version + chatVersion}
+        onSent={() => {
+          setChatVersion((current) => current + 1)
+          refresh()
+        }}
+      />
+
       <label className="field import-email">
         <span className="field-label">Import an email (.eml)</span>
         <input type="file" accept=".eml,message/rfc822" disabled={busy} onChange={(event) => void handleImport(event)} />
@@ -241,7 +252,13 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
                 aria-expanded={open === message.id}
                 onClick={() => setOpen(open === message.id ? undefined : message.id)}
               >
-                <span className="message-subject">{message.subject === '' ? '(no subject)' : message.subject}</span>
+                <span className="message-subject">
+                  {message.channel !== 'email'
+                    ? `${channelLabel(message.channel)} message`
+                    : message.subject === ''
+                      ? '(no subject)'
+                      : message.subject}
+                </span>
                 <span className="muted">
                   {message.kind === 'imported'
                     ? `Imported · ${message.direction === 'in' ? 'from' : 'sent by'} ${message.from || 'unknown sender'}`
@@ -363,4 +380,10 @@ export function DraftControls({ message, onChanged }: DraftControlsProps) {
       </div>
     </form>
   )
+}
+
+/** `Telegram message`, not `telegram message`. */
+function channelLabel(channel: string): string {
+  const name = channelName(channel)
+  return name.charAt(0).toUpperCase() + name.slice(1)
 }

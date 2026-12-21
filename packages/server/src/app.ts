@@ -118,6 +118,8 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/leads/:id/messages`],
   ['POST', `${API_PREFIX}/leads/:id/messages`],
   ['POST', `${API_PREFIX}/leads/:id/messages/import`],
+  ['GET', `${API_PREFIX}/leads/:id/channels`],
+  ['POST', `${API_PREFIX}/leads/:id/channels/telegram/start-link`],
   ['GET', `${API_PREFIX}/messages/unmatched`],
   ['POST', `${API_PREFIX}/messages/:id/assign`],
   ['GET', `${API_PREFIX}/messages/:id/attachments/:attachmentId`],
@@ -231,6 +233,8 @@ export interface AppOptions {
   modelFetch?: typeof fetch | undefined
   /** Chat drivers in place of the business's own — ADR-0034. Tests and hosted drivers. */
   channels?: ReadonlyMap<string, ChannelDriver> | undefined
+  /** The `fetch` chat drivers built from settings use (Telegram). Unset: the global one. */
+  channelFetch?: typeof fetch | undefined
 }
 
 /**
@@ -409,6 +413,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       tenant: options.tenant,
       createEmailSender: options.createEmailSender,
       ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
+      channels: { quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA, fetch: options.channelFetch },
     }),
   )
 

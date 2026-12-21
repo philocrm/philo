@@ -10,6 +10,7 @@ import {
 } from './api.ts'
 import { AdOptOuts } from './AdOptOuts.tsx'
 import { AiSettings } from './AiSettings.tsx'
+import { TelegramSettings } from './TelegramSettings.tsx'
 import { ApiKeys } from './ApiKeys.tsx'
 import { FunnelList } from './FunnelSettings.tsx'
 import { isStandalone, isIosSafari } from './install.ts'
@@ -31,6 +32,7 @@ export const SETTINGS_SECTIONS = {
   email: 'Email & business',
   schedule: 'Time zone & digest',
   ai: 'AI',
+  telegram: 'Telegram',
   funnels: 'Funnels',
   people: 'People',
   notifications: 'Notifications',
@@ -73,6 +75,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {allowed && showing === 'email' && <EmailSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'schedule' && <ScheduleSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'ai' && <AiSettings onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'telegram' && <TelegramSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'funnels' && <FunnelList onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'people' && <People currentUserId={currentUserId} onSessionExpired={onSessionExpired} />}
       {showing === 'notifications' && <PushNotifications onSessionExpired={onSessionExpired} />}

@@ -29,6 +29,8 @@ import {
   type LeadBrief,
   type FieldSuggestion,
   type NextStepSuggestion,
+  type LeadChannel,
+  type TelegramSettings,
   type EmailSettings,
   type EmailSettingsPatch,
   type EmailTemplate,
@@ -89,6 +91,8 @@ export type {
   LeadBrief,
   FieldSuggestion,
   NextStepSuggestion,
+  LeadChannel,
+  TelegramSettings,
   AiSettingsPatch,
   CsvImportResult,
   FormDefinition,
@@ -225,6 +229,10 @@ const MESSAGES: Record<string, string> = {
   not_found: 'That lead no longer exists.',
   invalid_stage: 'That stage no longer exists. Reload and try again.',
   no_email: 'This lead has no email address to write to.',
+  not_on_channel: 'The lead has not started a chat there yet. Send them a start link first.',
+  opted_out: 'The lead opted out of that channel.',
+  invalid_token: 'That does not look like a bot token. Copy the whole token @BotFather gave you.',
+  token_refused: 'Telegram did not accept that token. Check it with @BotFather and try again.',
   not_configured: 'Email is not set up yet. An admin can set it up in Server settings.',
   invalid_subject: 'Give the email a subject.',
   invalid_body: 'The email has nothing in it.',
@@ -573,6 +581,27 @@ export function compileAiSearch(text: string, funnelId: number | undefined): Pro
 }
 
 /** Values the model read for empty fields — ADR-0033, roadmap 12.3. Nothing is written. */
+/** The business's chat channels and where the lead stands on each — ADR-0034. */
+export function fetchLeadChannels(leadId: number, signal?: AbortSignal): Promise<LeadChannel[]> {
+  return philo.leads.channels(leadId, signal)
+}
+
+export function sendLeadChat(leadId: number, channel: string, body: string): Promise<LeadMessage> {
+  return philo.leads.sendMessage(leadId, { channel, body })
+}
+
+export function telegramStartLink(leadId: number): Promise<string> {
+  return philo.leads.telegramStartLink(leadId)
+}
+
+export function fetchTelegramSettings(signal?: AbortSignal): Promise<TelegramSettings> {
+  return philo.telegramSettings.get(signal)
+}
+
+export function updateTelegramSettings(botToken: string | null): Promise<TelegramSettings> {
+  return philo.telegramSettings.update(botToken)
+}
+
 /** A proposed next step — ADR-0033, roadmap 12.5. */
 export function suggestLeadNextStep(leadId: number): Promise<NextStepSuggestion | null> {
   return philo.ai.suggestNextStep(leadId)

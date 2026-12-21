@@ -1,5 +1,6 @@
 import type { ChannelDriver } from '@philo/contracts'
-import { identityByAddress } from '../channels/identities.ts'
+import { identityByAddress, identityOfLead } from '../channels/identities.ts'
+import { channelsOf } from '../channels/registry.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, isNull, lt, lte, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
@@ -94,6 +95,8 @@ export type MessageError =
   | 'not_a_draft'
   | 'approval_needs_person'
   | 'draft_changed'
+  | 'not_on_channel'
+  | 'opted_out'
   | 'invalid_request'
 
 export interface MessageDeps {
@@ -399,11 +402,16 @@ export async function queueMessage(ctx: PhiloTenantContext, input: QueueInput): 
  * Refused before anything is stored when it could not go: no address, no
  * SMTP, or a lead quarantined as spam.
  */
-function cleanContent(input: { subject?: unknown; body?: unknown }): Result<{ subject: string; body: string }, MessageError> {
+function cleanContent(
+  input: { subject?: unknown; body?: unknown },
+  needsSubject = true,
+): Result<{ subject: string; body: string }, MessageError> {
+  // A chat has no subject — ADR-0034.
+  if (!needsSubject && (input.subject === undefined || input.subject === null)) input = { ...input, subject: '' }
   if (typeof input.subject !== 'string') return err('invalid_subject')
   // One header line: collapsed, as a rendered subject is, so nothing is smuggled in.
   const subject = input.subject.replace(/\s+/g, ' ').trim()
-  if (subject === '' || subject.length > MAX_MESSAGE_SUBJECT_LENGTH) return err('invalid_subject')
+  if ((needsSubject && subject === '') || subject.length > MAX_MESSAGE_SUBJECT_LENGTH) return err('invalid_subject')
   if (typeof input.body !== 'string') return err('invalid_body')
   const body = input.body.replace(/\r\n?/g, '\n').trimEnd()
   if (body.trim() === '' || body.length > MAX_MESSAGE_BODY_LENGTH) return err('invalid_body')
@@ -417,12 +425,14 @@ function cleanContent(input: { subject?: unknown; body?: unknown }): Result<{ su
 export async function composeMessage(
   ctx: PhiloTenantContext,
   leadId: number,
-  input: { subject?: unknown; body?: unknown; draft?: unknown },
+  input: { subject?: unknown; body?: unknown; draft?: unknown; channel?: unknown },
   actor: string,
+  channels?: ReadonlyMap<string, ChannelDriver>,
 ): Promise<Result<MessageRecord, MessageError>> {
   const { db } = ctx
   const lead = await findLead(db, leadId)
   if (lead === undefined) return err('not_found')
+  if (input.channel !== undefined && input.channel !== 'email') return composeOnChannel(ctx, lead, input, actor, channels)
   const content = cleanContent(input)
   if (!content.ok) return content
   const { subject, body } = content.value
@@ -448,6 +458,41 @@ export async function composeMessage(
   )
 }
 
+/** Writing to a lead on a chat channel — ADR-0034. Only once the lead is on it, and not after an opt-out. */
+async function composeOnChannel(
+  ctx: PhiloTenantContext,
+  lead: { id: number; funnelId: number; isSpam: boolean },
+  input: { body?: unknown; draft?: unknown; channel?: unknown },
+  actor: string,
+  channels: ReadonlyMap<string, ChannelDriver> | undefined,
+): Promise<Result<MessageRecord, MessageError>> {
+  if (typeof input.channel !== 'string') return err('invalid_request')
+  const channel = input.channel
+  const content = cleanContent({ body: input.body }, false)
+  if (!content.ok) return content
+  if (lead.isSpam) return err('spam')
+  const driver = (channels ?? channelsOf(ctx)).get(channel)
+  if (driver === undefined) return err('not_configured')
+  const identity = await identityOfLead(ctx.db, lead.id, channel)
+  if (identity === undefined) return err('not_on_channel')
+  if (identity.optedOut) return err('opted_out')
+  const approval = (await readFunnelEmailSettings(ctx.db, lead.funnelId))?.approval ?? 'off'
+  return ok(
+    await queueMessage(ctx, {
+      leadId: lead.id,
+      kind: 'composed',
+      channel,
+      from: channel,
+      to: identity.address,
+      subject: '',
+      bodyText: content.value.body,
+      bodyHtml: null,
+      actor,
+      draft: input.draft === true || needsApproval(approval, actor),
+    }),
+  )
+}
+
 async function findDraft(db: Executor, id: number): Promise<Row | undefined> {
   return (await db
     .select()
@@ -465,7 +510,7 @@ export async function updateDraft(
   const { db } = ctx
   const row = await findDraft(db, id)
   if (row === undefined) return err('message_not_found')
-  const content = cleanContent({ subject: input.subject ?? row.subject, body: input.body ?? row.bodyText })
+  const content = cleanContent({ subject: input.subject ?? row.subject, body: input.body ?? row.bodyText }, row.channel === 'email')
   if (!content.ok) return content
   const [updated] = await db
     .update(leadMessages)

@@ -1,3 +1,5 @@
+import { startTelegram, type ChannelStartOptions } from '../channels/lifecycle.ts'
+import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { currentUser, type AuthEnv } from '../auth/middleware.ts'
@@ -35,6 +37,8 @@ export interface SettingsRoutesDeps {
   createEmailSender?: EmailSenderFactory | undefined
   /** The AI layer — ADR-0033. */
   ai: AiDeps
+  /** Chat channels — ADR-0034: restarting a driver after its settings change. */
+  channels: ChannelStartOptions
 }
 
 /**
@@ -162,6 +166,34 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (!validated.ok) return c.json({ error: validated.error }, 400)
     await writeAiSettings(deps.tenant, validated.value)
     return c.json({ settings: aiResponse(validated.value, await callsToday(deps.tenant)) })
+  })
+
+  /**
+   * Telegram — ADR-0034, roadmap 13.2. The bot token is write-only; the
+   * answer says whether one is stored and which bot it is.
+   */
+  routes.get('/telegram', async (c) => {
+    const config = await readTelegramSettings(deps.tenant.db)
+    return c.json({ telegram: { connected: config.botToken !== '', botUsername: config.botUsername || null } })
+  })
+
+  /** `{ botToken }` connects a bot (checked with Telegram first); `{ botToken: null }` disconnects. */
+  routes.patch('/telegram', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || !('botToken' in body)) return c.json({ error: 'invalid_request' }, 400)
+    const raw = body['botToken']
+    if (raw === null) {
+      await writeTelegramSettings(deps.tenant, { botToken: '', botUsername: '' })
+      await startTelegram(deps.tenant, deps.channels)
+      return c.json({ telegram: { connected: false, botUsername: null } })
+    }
+    if (typeof raw !== 'string' || !isBotToken(raw.trim())) return c.json({ error: 'invalid_token' }, 400)
+    const token = raw.trim()
+    const username = await botUsername(token, deps.channels.fetch)
+    if (username === undefined) return c.json({ error: 'token_refused' }, 422)
+    await writeTelegramSettings(deps.tenant, { botToken: token, botUsername: username })
+    await startTelegram(deps.tenant, deps.channels)
+    return c.json({ telegram: { connected: true, botUsername: username } })
   })
 
   /**

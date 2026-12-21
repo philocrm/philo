@@ -137,6 +137,7 @@ export async function createTestApp(
     modelProvider?: ModelProvider | undefined
     modelFetch?: typeof fetch | undefined
     channels?: ReadonlyMap<string, ChannelDriver> | undefined
+    channelFetch?: typeof fetch | undefined
     trustProxy?: boolean
     liveFeed?: LiveFeed | undefined
     liveTuning?: LiveTuning | undefined
@@ -178,6 +179,7 @@ export async function createTestApp(
     modelProvider: options.modelProvider,
     modelFetch: options.modelFetch,
     channels: options.channels,
+    channelFetch: options.channelFetch,
     liveTuning: options.liveTuning,
     webhookTuning: options.webhookTuning,
     conversionTuning: options.conversionTuning,

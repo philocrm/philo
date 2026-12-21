@@ -350,7 +350,7 @@ then work on every channel.
       capabilities), messages gain a channel
 - [x] 13.1 Send queue and inbound filing made channel-aware (email keeps its
       own path, ADR-0034), with no visible change
-- [ ] 13.2 Telegram driver (open Bot API, no approval), started by a link
+- [x] 13.2 Telegram driver (open Bot API, no approval), started by a link
       that carries the lead's reply token
 - [ ] 13.3 Generic webhook driver, so a self-hoster can bridge any gateway
 

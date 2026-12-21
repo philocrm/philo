@@ -318,7 +318,7 @@ export function formatDuration(seconds: number): string {
 export function channelName(channel: string): string {
   if (channel === 'email') return 'email'
   if (channel === 'telegram') return 'Telegram'
-  if (channel === 'webhook') return 'the message gateway'
-  if (channel === 'sms') return 'text messages'
+  if (channel === 'webhook') return 'gateway'
+  if (channel === 'sms') return 'SMS'
   return channel
 }

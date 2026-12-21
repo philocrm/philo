@@ -23,6 +23,8 @@ import type {
   LeadBrief,
   FieldSuggestion,
   NextStepSuggestion,
+  LeadChannel,
+  TelegramSettings,
   ScheduleSettings,
   EmailTemplate,
   EmailTemplateDraft,
@@ -235,10 +237,25 @@ export class PhiloClient {
      */
     sendMessage: async (
       id: number,
-      message: { subject: string; body: string; draft?: boolean | undefined },
+      message:
+        | { subject: string; body: string; draft?: boolean | undefined }
+        /** ADR-0034: on a chat channel the lead is on; no subject. */
+        | { channel: string; body: string; draft?: boolean | undefined },
     ): Promise<LeadMessage> => {
       const answer = await this.#http.request<{ message: LeadMessage }>('POST', `${API}/leads/${id}/messages`, message)
       return answer.message
+    },
+
+    /** The business's chat channels and where the lead stands on each — ADR-0034. Email is not listed. */
+    channels: async (id: number, signal?: AbortSignal): Promise<LeadChannel[]> => {
+      const body = await this.#http.request<{ channels: LeadChannel[] }>('GET', `${API}/leads/${id}/channels`, undefined, signal)
+      return body.channels
+    },
+
+    /** A link that starts a Telegram chat with the business's bot as this lead. Send it to them. */
+    telegramStartLink: async (id: number): Promise<string> => {
+      const body = await this.#http.request<{ link: string }>('POST', `${API}/leads/${id}/channels/telegram/start-link`, {})
+      return body.link
     },
 
     /**
@@ -757,6 +774,20 @@ export class PhiloClient {
     test: async (): Promise<string> => {
       const body = await this.#http.request<{ ok: true; answer: string }>('POST', `${API}/settings/ai/test`, {})
       return body.answer
+    },
+  }
+
+  /** The Telegram bot — ADR-0034. Admin only; the token is write-only. */
+  readonly telegramSettings = {
+    get: async (signal?: AbortSignal): Promise<TelegramSettings> => {
+      const body = await this.#http.request<{ telegram: TelegramSettings }>('GET', `${API}/settings/telegram`, undefined, signal)
+      return body.telegram
+    },
+
+    /** A token from @BotFather connects the bot (checked with Telegram first); null disconnects it. */
+    update: async (botToken: string | null): Promise<TelegramSettings> => {
+      const body = await this.#http.request<{ telegram: TelegramSettings }>('PATCH', `${API}/settings/telegram`, { botToken })
+      return body.telegram
     },
   }
 
