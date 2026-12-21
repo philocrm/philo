@@ -25,6 +25,8 @@ import type {
   EmailTemplatePreview,
   FunnelPatch,
   FunnelRecord,
+  FunnelReport,
+  FunnelReportQuery,
   LeadContactPatch,
   LeadDetail,
   LeadEventPage,
@@ -328,6 +330,23 @@ export class PhiloClient {
     delete: async (id: number): Promise<FunnelRecord[]> => {
       const body = await this.#http.request<{ funnels: FunnelRecord[] }>('DELETE', `${API}/funnels/${id}`)
       return body.funnels
+    },
+
+    /** Stages reached, time in stage, who moved leads, breakdowns and close reasons — ADR-0031. */
+    report: async (id: number, query: FunnelReportQuery = {}, signal?: AbortSignal): Promise<FunnelReport> => {
+      const params = new URLSearchParams()
+      if (query.from !== undefined) params.set('from', query.from)
+      if (query.to !== undefined) params.set('to', query.to)
+      if (query.target !== undefined) params.set('target', String(query.target))
+      if (query.by !== undefined) params.set('by', query.by)
+      const qs = params.size > 0 ? `?${params.toString()}` : ''
+      const body = await this.#http.request<{ report: FunnelReport }>(
+        'GET',
+        `${API}/funnels/${id}/report${qs}`,
+        undefined,
+        signal,
+      )
+      return body.report
     },
 
     /** A funnel's typed fields — ADR-0014. Reading is open to everyone; the rest needs an admin. */

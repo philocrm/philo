@@ -186,6 +186,8 @@ const FUNNEL_ID = z
   .positive()
   .describe('The funnel id, from list_funnels.')
 
+/** A day on the business's clock, as a report range takes it. */
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD')
 const SCOPE = FUNNEL_ID.optional().describe('Which funnel, from list_funnels. Defaults to the default funnel.')
 
 const STAGE_NAME = z.string().min(1).max(MAX_STAGE_NAME_LENGTH).describe('The stage name, as the board shows it.')
@@ -1548,6 +1550,29 @@ function registerFunnelTools(server: McpServer, philo: PhiloClient): void {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     (args) => call('funnels', () => philo.funnels.delete(args.funnelId)),
+  )
+
+  server.registerTool(
+    'funnel_report',
+    {
+      title: 'Funnel report',
+      description:
+        "How a funnel performs over a range of days, for the leads created in it (spam left out; erased " +
+        'leads are gone and not counted). Gives new leads by week, how many reached each stage and are ' +
+        'in it now, time in stage (median and 90th percentile, in seconds), who moved leads (person, ' +
+        'rule, agent, system), a breakdown by form, UTM source/medium/campaign or ad platform with ' +
+        'conversion to an optional target stage, and close reasons. Days are in the business time ' +
+        'zone; default is the last 90 days.',
+      inputSchema: z.object({
+        funnelId: FUNNEL_ID,
+        from: DAY.optional().describe('First day, inclusive. Default: 89 days before `to`.'),
+        to: DAY.optional().describe('Last day, inclusive. Default: today. At most 366 days after `from`.'),
+        target: z.number().int().positive().optional().describe('A stage id of this funnel, from list_stages.'),
+        by: z.enum(['form', 'utm_source', 'utm_medium', 'utm_campaign', 'platform']).optional().describe('Default form.'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ funnelId, ...query }) => call('report', () => philo.funnels.report(funnelId, query)),
   )
 }
 

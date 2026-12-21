@@ -80,6 +80,7 @@ const TOOL_NAMES = [
   'draft_message',
   'enable_stage_rule',
   'fill_field_from_intake',
+  'funnel_report',
   'get_email_template',
   'get_lead',
   'get_lead_attachment',
@@ -456,6 +457,25 @@ describe('mcp lead tools', () => {
 
       const filled = await call('fill_field_from_intake', { funnelId, fieldId: years.id })
       expect(filled.data).toEqual({ filled: 0, issues: 0 })
+    })
+  })
+
+  it('reports on a funnel — ADR-0031', async () => {
+    const testApp = await createTestApp()
+    const { key } = await agentKey(testApp)
+    await submit(testApp, { name: 'Dana Reed', email: 'dana@example.com', utm_source: 'ads' })
+
+    await withMcpClient(testApp, key, async (call) => {
+      const funnels = await call('list_funnels')
+      const funnelId = (funnels.data['funnels'] as { id: number }[])[0]!.id
+      const answer = await call('funnel_report', { funnelId, by: 'utm_source' })
+      expect(answer.isError).toBe(false)
+      const report = answer.data['report'] as { leads: number; breakdown: { groups: { value: string }[] } }
+      expect(report.leads).toBe(1)
+      expect(report.breakdown.groups.map((group) => group.value)).toEqual(['ads'])
+      const refused = await call('funnel_report', { funnelId, from: '2026-11-10', to: '2026-11-01' })
+      expect(refused.isError).toBe(true)
+      expect(refused.data).toMatchObject({ error: 'invalid_range' })
     })
   })
 
@@ -1158,6 +1178,7 @@ describe('roles — ADR-0012', () => {
     reorder_stages: { stageIds: [1] },
     delete_stage: { stageId: 1 },
     list_email_templates: {},
+    funnel_report: { funnelId: 1 },
     get_email_template: { trigger: 'new_lead_ack' },
     update_email_template: { trigger: 'new_lead_ack', subject: 'Hi' },
     preview_email_template: { trigger: 'new_lead_ack' },

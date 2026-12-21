@@ -1045,3 +1045,63 @@ export interface ScheduleSettings {
   /** The local hour, 0 to 23, the daily follow-up digest goes out. Default 8. */
   digestHour: number
 }
+
+/** Mirrors packages/server/src/reports/service.ts — ADR-0031. */
+export type ReportBreakdown = 'form' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'platform'
+
+export interface FunnelReportQuery {
+  /** `YYYY-MM-DD` in the business time zone, inclusive. Default: 89 days before `to`. */
+  from?: string | undefined
+  /** `YYYY-MM-DD` in the business time zone, inclusive. Default: today. At most 366 days after `from`. */
+  to?: string | undefined
+  /** A stage of this funnel: the breakdown then counts the leads that reached it. */
+  target?: number | undefined
+  /** Default `form`. */
+  by?: ReportBreakdown | undefined
+}
+
+export interface FunnelReportStage {
+  id: number
+  name: string
+  isTerminal: boolean
+  /** Cohort leads that have ever been in the stage. */
+  reached: number
+  /** `reached` over the cohort, 0 to 1. */
+  reachedShare: number
+  /** Cohort leads in the stage now. */
+  current: number
+  timeInStage: {
+    finished: number
+    medianSeconds: number | null
+    p90Seconds: number | null
+    open: number
+    openMedianSeconds: number | null
+  }
+}
+
+export interface FunnelReport {
+  funnelId: number
+  from: string
+  to: string
+  timezone: string
+  generatedAt: string
+  /** Leads created in the range that entered this funnel, spam left out. */
+  leads: number
+  /** ISO weeks (Monday start); `partial` when the range clips the week. */
+  weeks: { start: string; leads: number; partial: boolean }[]
+  stages: FunnelReportStage[]
+  moves: { person: number; rule: number; agent: number; system: number }
+  breakdown: {
+    by: ReportBreakdown
+    target: { id: number; name: string } | null
+    groups: { value: string; leads: number; reachedTarget: number | null; share: number | null }[]
+  }
+  closeReasons: {
+    stageId: number
+    stageName: string
+    fieldId: number
+    fieldKey: string
+    fieldLabel: string
+    counts: { value: string; leads: number }[]
+  }[]
+}

@@ -240,7 +240,7 @@ Depends on phase 1, which provides the filters.
 Depends on 1.1. Phases 6 and 10 are optional: close reasons and attribution
 make the reports richer.
 
-- [ ] 7.0 New ADR. It should decide:
+- [x] 7.0 New ADR. It should decide:
   - the metric definitions: conversion between stages, median time in
     stage, new leads by week, and moves made by rules versus by people
   - breakdowns by intake form and, once phase 10 has landed, by UTM source,
@@ -250,7 +250,7 @@ make the reports richer.
     stored aggregates
   - how the report states that deleted leads are not counted. Erasure
     removes their events, so the report says so instead of keeping tombstones.
-- [ ] 7.1 Report endpoints, SDK and an MCP `funnel_report` tool
+- [x] 7.1 Report endpoints, SDK and an MCP `funnel_report` tool
 - [ ] 7.2 PWA reports page
 
 ## Phase 8: repeat-applicant hint (any time)

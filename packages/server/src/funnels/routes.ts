@@ -8,6 +8,7 @@ import { registerConversionRoutes } from '../conversions/routes.ts'
 import type { ConversionTuning } from '../conversions/dispatch.ts'
 import { registerFieldRoutes } from '../fields/routes.ts'
 import { readJsonBody } from '../json-body.ts'
+import { funnelReport, type ReportError } from '../reports/service.ts'
 import type { Result } from '../result.ts'
 import {
   createFunnel,
@@ -39,6 +40,13 @@ const FUNNEL_STATUS: Record<FunnelError, ContentfulStatusCode> = {
   too_many_funnels: 409,
   funnel_not_empty: 409,
   last_funnel: 409,
+}
+
+const REPORT_STATUS: Record<ReportError, ContentfulStatusCode> = {
+  not_found: 404,
+  invalid_range: 400,
+  invalid_target: 400,
+  invalid_by: 400,
 }
 
 function fail(c: Context, error: FunnelError) {
@@ -84,6 +92,20 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
     if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const funnel = await getFunnel(deps.tenant, id)
     return funnel === undefined ? fail(c, 'not_found') : one(c, { ok: true, value: funnel })
+  })
+
+  /** A report over a range of days — ADR-0031. Any user may read it. */
+  routes.get('/:id/report', async (c) => {
+    const id = parseFunnelParam(c.req.param('id'))
+    if (id === null || id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await funnelReport(deps.tenant, id, {
+      from: c.req.query('from'),
+      to: c.req.query('to'),
+      target: c.req.query('target'),
+      by: c.req.query('by'),
+    })
+    if (result.ok) return c.json({ report: result.value })
+    return c.json({ error: result.error }, REPORT_STATUS[result.error])
   })
 
   /** Patch semantics: a key left out keeps its value; `""` or `[]` clears an override. */

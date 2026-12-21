@@ -121,7 +121,8 @@ Call \`tools/list\` for the schemas. In outline (the funnel and stage changes,
 email and webhook tools are for admins):
 
 - Funnels: \`list_funnels\`, \`create_funnel\`, \`update_funnel\`,
-  \`delete_funnel\`. Stage and template tools take an optional \`funnelId\`.
+  \`delete_funnel\`, \`funnel_report\`. Stage and template tools take an
+  optional \`funnelId\`.
 - Leads: \`list_leads\` (funnel, stage, form, spam, date and typed field
   filters and a full-text \`search\`), \`get_lead\` (record, attachments and
   whole timeline), \`create_lead\`, \`update_lead\` (contact, \`details\`,
@@ -169,6 +170,17 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   and \`approval\` (\`off\`, \`agents\` or \`everyone\`): email held for a
   person to approve. Only a person signed in to Philo changes \`approval\`.
   A funnel holding leads will not delete, and neither will the last one left.
+- GET /funnels/{id}/report?from=&to=&target=&by= — how the funnel performs
+  for the leads created from \`from\` to \`to\` (days in the business time
+  zone, both inclusive, at most 366; default the last 90 days). A lead counts
+  in the funnel it entered; spam is left out, and erased leads are gone. Gives
+  new leads by ISO week, each stage's leads reached and in it now, time in
+  stage (median and p90 of finished stays, in seconds, and open stays), moves
+  by \`person\`, \`rule\`, \`agent\` or \`system\`, a breakdown \`by\` \`form\`
+  (default), \`utm_source\`, \`utm_medium\`, \`utm_campaign\` or \`platform\`
+  (the largest 25 groups, the rest as \`(other)\`) with conversion to an
+  optional \`target\` stage, and close reasons on terminal stages that ask for
+  a field. Errors: \`invalid_range\`, \`invalid_by\`, \`invalid_target\`.
 - GET /funnels/{id}/fields, POST /funnels/{id}/fields, PATCH and DELETE
   /funnels/{id}/fields/{fieldId}, POST /funnels/{id}/fields/reorder — a funnel's
   typed fields: \`{"key", "label", "type", "options", "intakeKeys"}\`. \`type\` is

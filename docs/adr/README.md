@@ -51,3 +51,4 @@ named `NNNN-short-kebab-title.md`.
 - [0028 — The async data layer: one pass per domain, and how services stay dialect-neutral](0028-async-data-layer.md) (amends 0027's phases)
 - [0029 — Per-tenant state: keys, URLs, background jobs and inbound routing on the tenant context](0029-per-tenant-state.md) (amends 0027's Phase 2)
 - [0030 — Hosting seams: a tenant per request, a pluggable provider, and the interfaces a hosted module builds on](0030-hosting-seams.md) (Accepted; builds on 0027 and 0029)
+- [0031 — Funnel reports, computed on read](0031-funnel-reports.md)
