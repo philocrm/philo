@@ -37,9 +37,35 @@ const HEADERS = {
 } as const
 
 /**
+ * A count shared by every tenant's app in a process — ADR-0030 — so many
+ * tenants' allowances cannot add up past what one process can hold.
+ */
+export class SlotCeiling {
+  #held = 0
+  readonly max: number
+
+  constructor(max = MAX_STREAMS_PER_PROCESS) {
+    this.max = max
+  }
+
+  /** Takes a slot, or returns undefined at the ceiling. The release is safe to call more than once. */
+  acquire(): (() => void) | undefined {
+    if (this.#held >= this.max) return undefined
+    this.#held += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.#held -= 1
+    }
+  }
+}
+
+/**
  * Who holds which open stream. Keyed on the user, not the credential, so every
  * session, API key and OAuth grant of an account draws on the same allowance.
- * One per app, and one app per process.
+ * One per app, so one per tenant (ADR-0030); `ceiling`, when given, is shared
+ * with the process's other tenants.
  */
 export class StreamSlots {
   readonly #perUser = new Map<number, number>()
@@ -47,12 +73,14 @@ export class StreamSlots {
 
   readonly maxPerUser: number
   readonly maxTotal: number
+  readonly #ceiling: SlotCeiling | undefined
 
   // Plain fields, not parameter properties: the CLI runs this file through
   // Node's type stripping, which refuses them.
-  constructor(maxPerUser = MAX_STREAMS_PER_USER, maxTotal = MAX_STREAMS_PER_PROCESS) {
+  constructor(maxPerUser = MAX_STREAMS_PER_USER, maxTotal = MAX_STREAMS_PER_PROCESS, ceiling?: SlotCeiling) {
     this.maxPerUser = maxPerUser
     this.maxTotal = maxTotal
+    this.#ceiling = ceiling
   }
 
   /**
@@ -63,12 +91,15 @@ export class StreamSlots {
   acquire(userId: number): (() => void) | undefined {
     const held = this.#perUser.get(userId) ?? 0
     if (held >= this.maxPerUser || this.#total >= this.maxTotal) return undefined
+    const shared = this.#ceiling === undefined ? () => {} : this.#ceiling.acquire()
+    if (shared === undefined) return undefined
     this.#perUser.set(userId, held + 1)
     this.#total += 1
     let released = false
     return () => {
       if (released) return
       released = true
+      shared()
       this.#total -= 1
       const remaining = (this.#perUser.get(userId) ?? 1) - 1
       if (remaining > 0) this.#perUser.set(userId, remaining)

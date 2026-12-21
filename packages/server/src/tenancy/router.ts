@@ -1,9 +1,9 @@
-import type { TenantContext, TenantRequest } from "@philo/contracts";
-import { Hono } from "hono";
+import type { TenantContext, TenantRequest } from '@philo/contracts'
+import { Hono } from 'hono'
 
 /** Something that answers a request: a Hono app, or any composition of them. */
 export interface RequestHandler {
-  fetch: (request: Request, env?: unknown) => Response | Promise<Response>;
+  fetch: (request: Request, env?: unknown) => Response | Promise<Response>
 }
 
 export interface TenantRouterOptions {
@@ -12,11 +12,11 @@ export interface TenantRouterOptions {
    * dropped past it, and rebuilt on its next request — ADR-0030: nothing in an
    * app is the only copy of a tenant's state.
    */
-  maxApps?: number | undefined;
+  maxApps?: number | undefined
 }
 
 /** Enough for every tenant a single process is expected to serve. */
-export const DEFAULT_MAX_TENANT_APPS = 1000;
+export const DEFAULT_MAX_TENANT_APPS = 1000
 
 /**
  * The host a request was sent to, without a port: what a provider resolves a
@@ -24,11 +24,10 @@ export const DEFAULT_MAX_TENANT_APPS = 1000;
  * (a test, an in-process `app.request`) sent none.
  */
 export function requestHost(request: Request): string {
-  const header = request.headers.get("host");
-  const host =
-    header === null || header === "" ? new URL(request.url).host : header;
+  const header = request.headers.get('host')
+  const host = header === null || header === '' ? new URL(request.url).host : header
   // A bracketed IPv6 literal keeps its colons; only a trailing :port goes.
-  return host.replace(/:\d+$/, "").toLowerCase();
+  return host.replace(/:\d+$/, '').toLowerCase()
 }
 
 /**
@@ -44,38 +43,38 @@ export function createTenantRouter<Tenant extends TenantContext<unknown>>(
   appFor: (tenant: Tenant) => RequestHandler,
   options: TenantRouterOptions = {},
 ): Hono {
-  const maxApps = options.maxApps ?? DEFAULT_MAX_TENANT_APPS;
+  const maxApps = options.maxApps ?? DEFAULT_MAX_TENANT_APPS
   // Map keeps insertion order: re-inserting on use makes the first key the
   // least recently used.
-  const apps = new Map<string, RequestHandler>();
+  const apps = new Map<string, RequestHandler>()
 
   const appOf = (tenant: Tenant): RequestHandler => {
-    const cached = apps.get(tenant.tenantId);
+    const cached = apps.get(tenant.tenantId)
     if (cached !== undefined) {
-      apps.delete(tenant.tenantId);
-      apps.set(tenant.tenantId, cached);
-      return cached;
+      apps.delete(tenant.tenantId)
+      apps.set(tenant.tenantId, cached)
+      return cached
     }
-    const built = appFor(tenant);
-    apps.set(tenant.tenantId, built);
+    const built = appFor(tenant)
+    apps.set(tenant.tenantId, built)
     while (apps.size > maxApps) {
-      const oldest = apps.keys().next().value;
-      if (oldest === undefined) break;
-      apps.delete(oldest);
+      const oldest = apps.keys().next().value
+      if (oldest === undefined) break
+      apps.delete(oldest)
     }
-    return built;
-  };
+    return built
+  }
 
-  const router = new Hono();
-  router.all("*", (c) => {
-    const request = c.req.raw;
+  const router = new Hono()
+  router.all('*', (c) => {
+    const request = c.req.raw
     const tenant = provider.resolve({
-      kind: "http",
+      kind: 'http',
       host: requestHost(request),
       url: request.url,
-    });
-    if (tenant === undefined) return c.json({ error: "not_found" }, 404);
-    return appOf(tenant).fetch(request, c.env);
-  });
-  return router;
+    })
+    if (tenant === undefined) return c.json({ error: 'not_found' }, 404)
+    return appOf(tenant).fetch(request, c.env)
+  })
+  return router
 }

@@ -63,6 +63,12 @@ export interface IntakeDeps {
 
 export interface IntakeTuning {
   rateLimit?: Partial<TokenBucketOptions>
+  /**
+   * A budget per caller shared by every tenant's app in a process — ADR-0030 —
+   * so one caller cannot multiply its allowance by the number of tenants.
+   * Spent before this app's own.
+   */
+  sharedRateLimit?: TokenBucket | undefined
   dedupeWindowMs?: number
 }
 
@@ -313,8 +319,10 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
   routes.post('/:formKey', async (c) => {
     const form = c.get('form')
     const key = clientKey(c, deps.trustProxy)
-    if (!bucket.take(key)) {
-      const retryAfterSeconds = bucket.retryAfterSeconds(key)
+    const shared = tuning.sharedRateLimit
+    const over = shared !== undefined && !shared.take(key) ? shared : bucket.take(key) ? undefined : bucket
+    if (over !== undefined) {
+      const retryAfterSeconds = over.retryAfterSeconds(key)
       c.header('Retry-After', String(retryAfterSeconds))
       return c.json({ error: 'too_many_requests', retryAfterSeconds }, 429)
     }

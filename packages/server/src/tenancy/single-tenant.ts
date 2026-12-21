@@ -39,7 +39,7 @@ export interface TenantUrls {
  * belongs to the operator's one business, so resolution is a constant and
  * never fails.
  */
-export class SingleTenantProvider implements TenancyProvider<Db> {
+export class SingleTenantProvider implements TenancyProvider<Db, PhiloTenantContext> {
   readonly context: PhiloTenantContext
 
   constructor(context: PhiloTenantContext) {

@@ -1,3 +1,4 @@
+import { TokenBucket } from '../src/intake/rate-limit.ts'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { intakeForms, leadEvents, leads, stages } from '../src/db/schema.ts'
@@ -477,6 +478,18 @@ describe('rate limit', () => {
 
     expect(refused.status).toBe(429)
     expect(refused.headers.get('Access-Control-Allow-Origin')).toBe(SITE_ORIGIN)
+  })
+
+  it("spends a budget shared with the process's other tenants first (ADR-0030)", async () => {
+    const shared = new TokenBucket({ capacity: 1, refillPerSecond: 1 })
+    const first = await createTestApp({ intakeTuning: { sharedRateLimit: shared } })
+    const second = await createTestApp({ intakeTuning: { sharedRateLimit: shared } })
+
+    expect((await submit(first, defaultFormKey(first), { email: 'a@example.com' })).status).toBe(201)
+    const refused = await submit(second, defaultFormKey(second), { email: 'b@example.com' })
+    expect(refused.status).toBe(429)
+    expect(refused.headers.get('Retry-After')).toBe('1')
+    expect(await allLeads(second)).toHaveLength(0)
   })
 
   it('does not charge preflights against the submission budget', async () => {

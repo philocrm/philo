@@ -4,7 +4,7 @@ import { createTenantRouter } from './tenancy/router.ts'
 import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
-import { forEachTenant } from './tenancy/jobs.ts'
+import { forEachTenant, onlyTenant } from './tenancy/jobs.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, tenantUrlsOf, type Config } from './config.ts'
 import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
@@ -14,7 +14,10 @@ import { createLeadEmailHook, sweepUnsentEmails, type EmailDeps } from './email/
 import { isEmailConfigured, readEmailSettings } from './email/settings.ts'
 import { createSmtpSender, smtpGreetingName } from './email/transport.ts'
 import { HONEYPOT_FIELD } from './intake/payload.ts'
-import { intakeUrls } from './intake/routes.ts'
+import { INTAKE_BURST, INTAKE_REFILL_PER_SECOND, intakeUrls } from './intake/routes.ts'
+import { TokenBucket } from './intake/rate-limit.ts'
+import { SlotCeiling } from './sse.ts'
+import type { BlobStore, TenancyProvider } from '@philo/contracts'
 import { combineLeadCreatedHooks } from './notify.ts'
 import { createLiveLeadHook } from './push/live.ts'
 import { startReplyNotifications } from './push/replies.ts'
@@ -34,8 +37,9 @@ export interface BootedServer {
   /** Every request, answered by its tenant's app — ADR-0030. */
   app: Hono
   /**
-   * Every committed change, as webhooks and `GET /api/v1/events` get it —
-   * ADR-0010 — for an entrypoint that wants to act on it in process. Listen
+   * Every committed change, of every tenant, as webhooks and
+   * `GET /api/v1/events` get it — ADR-0010 — for an entrypoint that wants to
+   * act on it in process. Listen
    * only: what the routes publish is the record of what happened.
    */
   changes: Pick<ChangeFeed, 'listen'>
@@ -51,52 +55,103 @@ export interface BootedServer {
  * data dir, the database, the generated secrets, the notification hooks — in
  * one place, so its own entrypoint and apps/standalone boot it identically.
  */
-export async function bootServer(config: Config): Promise<BootedServer> {
+/** What a hosting module's provider is built from — ADR-0030. */
+export interface TenancyBackends {
+  config: Config
+  /** The database as opened and migrated at boot. */
+  db: Db
+  /** The file store as configured. */
+  blobs: BlobStore
+}
+
+/** A tenancy provider that hands back the core's own contexts — ADR-0030. */
+export type PhiloTenancyProvider = TenancyProvider<Db, PhiloTenantContext>
+
+export interface BootOptions {
+  /**
+   * Builds the tenancy provider from the opened backends — ADR-0030. Unset:
+   * the operator's one business, as the open-source build serves. A provider
+   * passed here may serve several businesses, which each sign their people in
+   * with the built-in IdP, so it is refused alongside `PHILO_OIDC_ISSUER`.
+   */
+  tenancy?: ((backends: TenancyBackends) => Promise<PhiloTenancyProvider>) | undefined
+}
+
+/**
+ * Everything the headless server needs before it can answer a request — the
+ * data dir, the database, the generated secrets, the notification hooks — in
+ * one place, so its own entrypoint and apps/standalone boot it identically.
+ */
+export async function bootServer(config: Config, options: BootOptions = {}): Promise<BootedServer> {
+  if (options.tenancy !== undefined && config.externalIdp !== undefined) {
+    throw new Error(
+      'PHILO_OIDC_ISSUER cannot be used with a tenancy provider: each business it serves signs its people in with the built-in IdP (ADR-0030).',
+    )
+  }
   // Creates the data dir, migrates, and seeds. Done before the server listens so
   // an unusable data dir or a failed migration fails the boot, not a later write.
   const db = await openConfiguredDatabase(config)
-  // File bytes in the data dir or an S3 bucket — ADR-0027. One tenant: the operator's.
+  // File bytes in the data dir or an S3 bucket — ADR-0027.
   const blobs = openConfiguredBlobStore(config)
-  // The tenant's keys are in its settings; an older release's key files in the
-  // data dir are imported once — ADR-0029.
-  const tenancy = await SingleTenantProvider.open(db, blobs, {
-    dataDir: config.dataDir,
-    urls: tenantUrlsOf(config),
-  })
-  startBlobUpkeep(tenancy)
+  // One tenant, the operator's, unless a hosting module brings its own
+  // provider — ADR-0030. The one tenant's keys are in its settings; an older
+  // release's key files in the data dir are imported once — ADR-0029.
+  const provider: PhiloTenancyProvider =
+    options.tenancy === undefined
+      ? await SingleTenantProvider.open(db, blobs, { dataDir: config.dataDir, urls: tenantUrlsOf(config) })
+      : await options.tenancy({ config, db, blobs })
 
   // Links in emails and notifications open the PWA, wherever it is served.
   const createSender = createSmtpSender(smtpGreetingName(config.publicBaseUrl))
   // Roles live on the account unless an external IdP grants them by scope — ADR-0012.
   const access = accessPolicyOf(config.externalIdp)
   const emailDepsOf = (tenant: PhiloTenantContext): EmailDeps => ({ tenant, createSender, access })
-
   // Each tenant's devices are reached with its own keys — ADR-0029.
   const pushDepsOf = (tenant: PhiloTenantContext): PushDeps => ({ tenant, vapidKeys: tenant.keys.vapid.keys, access })
-  // Queued ahead of any request: the server is not listening yet.
-  void forEachTenant(tenancy, 'push: could not drop subscriptions for the old VAPID keys', (tenant) =>
-    resetSubscriptionsForNewKeys(tenant, tenant.keys.vapid),
-  )
 
-  // Background work runs for every tenant — ADR-0029. The timed jobs walk the
-  // tenants on each tick; the feed listeners subscribe once per tenant.
+  // Every committed change of every tenant, for an embedding entrypoint.
+  const changeListeners = new Set<Parameters<ChangeFeed['listen']>[0]>()
+  // A tenant's background work starts once, the first time the core meets it:
+  // at boot, from the provider's announcement, or on a request, a message or
+  // a job tick — ADR-0030.
+  const started = new Set<string>()
+  const startTenant = (tenant: PhiloTenantContext): void => {
+    if (started.has(tenant.tenantId)) return
+    started.add(tenant.tenantId)
+    void forEachTenant(onlyTenant(tenant), 'push: could not drop subscriptions for the old VAPID keys', (ctx) =>
+      resetSubscriptionsForNewKeys(ctx, ctx.keys.vapid),
+    )
+    startWebhookDelivery(tenant)
+    // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
+    startConversionDelivery(tenant)
+    // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
+    startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
+    tenant.feed.listen((event) => {
+      for (const listener of changeListeners) listener(event)
+    })
+  }
+  // The tenants known at boot start now, ahead of any request: the server is
+  // not listening yet.
+  for (const tenant of provider.tenants()) startTenant(tenant)
+  provider.onTenant?.(startTenant)
+  const tenancy = startingEachTenant(provider, startTenant)
+
+  // The timed jobs walk the tenants on each tick — ADR-0029.
+  startBlobUpkeep(tenancy)
   // The daily follow-up digest, by email and push, best-effort — ADR-0017.
   startDigestRunner(tenancy, (tenant) => ({ tenant, createSender, access, push: pushDepsOf(tenant) }))
   // The one unattended writer — ADR-0014. Publishes its own moves.
   startRuleRunner(tenancy)
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
   startMessageSender(tenancy, (tenant) => ({ tenant, createSender }))
-  for (const tenant of tenancy.tenants()) {
-    startWebhookDelivery(tenant)
-    // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
-    startConversionDelivery(tenant)
-    // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
-    startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
-  }
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
+  // Shared by every tenant's app, so many tenants cannot add up past what one
+  // process can hold — ADR-0030.
+  const streamCeiling = new SlotCeiling()
+  const sharedRateLimit = new TokenBucket({ capacity: INTAKE_BURST, refillPerSecond: INTAKE_REFILL_PER_SECOND })
   // Each tenant's requests are answered by its own app, chosen by the host the
-  // request was sent to — ADR-0030. One tenant here, so every host is its.
+  // request was sent to — ADR-0030. With one tenant, every host is its.
   const app = createTenantRouter(tenancy, (tenant) =>
     createApp({
       tenant,
@@ -106,6 +161,8 @@ export async function bootServer(config: Config): Promise<BootedServer> {
       attachmentQuota: config.attachmentQuota,
       webHost: config.webHost,
       createEmailSender: createSender,
+      streamCeiling,
+      intakeTuning: { sharedRateLimit },
       // Email is the guaranteed notification channel and push is the fast one —
       // ADR-0004 — with the live stream standing in for push in a browser that
       // cannot subscribe. Independent by construction: each is isolated from the others.
@@ -119,9 +176,16 @@ export async function bootServer(config: Config): Promise<BootedServer> {
 
   return {
     app,
-    changes: { listen: (listener) => tenancy.resolve().feed.listen(listener) },
+    changes: {
+      listen: (listener) => {
+        changeListeners.add(listener)
+        return () => {
+          changeListeners.delete(listener)
+        }
+      },
+    },
     onListening: () => {
-      onListening(config, db, tenancy, () =>
+      onListening(config, db, tenancy, options.tenancy === undefined, () =>
         forEachTenant(tenancy, 'email: unsent sweep', (tenant) => sweepUnsentEmails(emailDepsOf(tenant))),
       ).catch((error: unknown) => {
         console.error('startup after listening failed', error)
@@ -130,10 +194,34 @@ export async function bootServer(config: Config): Promise<BootedServer> {
   }
 }
 
+/**
+ * The provider as the core uses it: every tenant it hands back is started
+ * first, so a tenant met for the first time on a request, a message or a job
+ * tick has its background work running — ADR-0030.
+ */
+function startingEachTenant(
+  provider: PhiloTenancyProvider,
+  start: (tenant: PhiloTenantContext) => void,
+): PhiloTenancyProvider {
+  const seen = <T extends PhiloTenantContext | undefined>(tenant: T): T => {
+    if (tenant !== undefined) start(tenant)
+    return tenant
+  }
+  return {
+    resolve: (request) => seen(provider.resolve(request)),
+    *tenants() {
+      for (const tenant of provider.tenants()) yield seen(tenant)
+    },
+    resolveByReplyDomain: async (domain) => seen(await provider.resolveByReplyDomain(domain)),
+  }
+}
+
 async function onListening(
   config: Config,
   db: Db,
   tenancy: InboundTenants,
+  /** The operator's one business: its forms and email settings are printed. */
+  single: boolean,
   sweepUnsent: () => Promise<void>,
 ): Promise<void> {
   console.log(`  public base url: ${config.publicBaseUrl}`)
@@ -149,23 +237,8 @@ async function onListening(
   console.log(`  data dir:        ${config.dataDir}`)
   console.log(`  database:        ${describeDatabase(config)}`)
   console.log(`  files:           ${describeBlobStore(config)}`)
-  // The only place a form key is surfaced until there is a forms UI. Printed
-  // every boot rather than once, so it survives a lost log — and it is an
-  // identifier, not a credential: DESIGN.md (Intake endpoint) makes it public by
-  // construction, since the form that posts to it lives in a visitor's browser.
-  for (const url of await intakeUrls(db, config.publicBaseUrl)) {
-    console.log(`  intake form:     ${url}`)
-  }
-  console.log(`  honeypot field:  ${HONEYPOT_FIELD} (render it hidden; a filled one is filed as spam)`)
-  // Email is the channel a missed lead is missed through, and an unconfigured
-  // instance looks identical to a working one from the outside — every send is
-  // best-effort and nothing upstream reports it. So say so at boot.
-  const emailSettings = await readEmailSettings(db)
-  if (isEmailConfigured(emailSettings)) {
-    console.log(`  email:           ${emailSettings.smtpHost}:${emailSettings.smtpPort} as ${emailSettings.fromAddress}`)
-  } else {
-    console.warn('  note: SMTP is not configured, so no lead notifications or acknowledgments are sent. Set it up in Server settings, from the account menu.')
-  }
+  // One business's forms and mail: a hosting module reports its own tenants'.
+  const replyDomain = single ? await printSingleTenant(config, db) : undefined
   // Push is best-effort by design (ADR-0004), but a browser will not subscribe
   // at all outside a secure context — so on a plain-http base URL the toggle in
   // Settings simply never works, with nothing on screen saying why.
@@ -181,7 +254,7 @@ async function onListening(
   // in memory, so this is what carries the guarantee across a restart — but a
   // mail server that is down must not hold up serving.
   void sweepUnsent()
-  startSmtpReceiver(config, tenancy, emailSettings.replyDomain)
+  startSmtpReceiver(config, tenancy, replyDomain)
   for (const warning of configWarnings(config)) console.warn(`  note: ${warning}`)
   if (config.trustProxy) {
     // Worth stating positively: this is the setting that decides whether a header
@@ -207,7 +280,7 @@ async function onListening(
  * is reported and the rest keeps serving: replies then go to the funnel's
  * reply-to, as on an instance with no receiver.
  */
-function startSmtpReceiver(config: Config, tenants: InboundTenants, replyDomain: string): void {
+function startSmtpReceiver(config: Config, tenants: InboundTenants, replyDomain: string | undefined): void {
   const receiver = config.smtpReceiver
   if (receiver === undefined) {
     console.log('  replies:         not received (set PHILO_SMTP_LISTEN to run the receiver, ADR-0020)')
@@ -224,4 +297,26 @@ function startSmtpReceiver(config: Config, tenants: InboundTenants, replyDomain:
       console.error(`  replies:         could not listen on ${receiver.host}:${receiver.port}:`, error instanceof Error ? error.message : error)
     },
   )
+}
+
+/** What the operator of a one-business instance needs to see at boot. Returns its reply domain. */
+async function printSingleTenant(config: Config, db: Db): Promise<string> {
+  // The only place a form key is surfaced until there is a forms UI. Printed
+  // every boot rather than once, so it survives a lost log — and it is an
+  // identifier, not a credential: DESIGN.md (Intake endpoint) makes it public by
+  // construction, since the form that posts to it lives in a visitor's browser.
+  for (const url of await intakeUrls(db, config.publicBaseUrl)) {
+    console.log(`  intake form:     ${url}`)
+  }
+  console.log(`  honeypot field:  ${HONEYPOT_FIELD} (render it hidden; a filled one is filed as spam)`)
+  // Email is the channel a missed lead is missed through, and an unconfigured
+  // instance looks identical to a working one from the outside — every send is
+  // best-effort and nothing upstream reports it. So say so at boot.
+  const emailSettings = await readEmailSettings(db)
+  if (isEmailConfigured(emailSettings)) {
+    console.log(`  email:           ${emailSettings.smtpHost}:${emailSettings.smtpPort} as ${emailSettings.fromAddress}`)
+  } else {
+    console.warn('  note: SMTP is not configured, so no lead notifications or acknowledgments are sent. Set it up in Server settings, from the account menu.')
+  }
+  return emailSettings.replyDomain
 }

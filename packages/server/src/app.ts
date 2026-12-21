@@ -33,7 +33,7 @@ import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
 import type { LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
-import { StreamSlots } from './sse.ts'
+import { SlotCeiling, StreamSlots } from './sse.ts'
 import { createStageRoutes } from './stages/routes.ts'
 import { discardUnreadBody } from './request-body.ts'
 import { VERSION } from './version.ts'
@@ -178,6 +178,11 @@ export interface AppOptions {
   authTuning?: AuthTuning
   /** Intake rate limit and dedupe window. Defaults are the production ones. */
   intakeTuning?: IntakeTuning | undefined
+  /**
+   * Open streams across every tenant's app in the process — ADR-0030. Unset:
+   * only this app's own limits apply.
+   */
+  streamCeiling?: SlotCeiling | undefined
   /** Stored attachment bytes per lead and per instance. Unset: `DEFAULT_ATTACHMENT_QUOTA`. */
   attachmentQuota?: AttachmentQuota | undefined
   /**
@@ -244,7 +249,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   const requireAuth = createRequireAuth(options.externalIdp)
   const requireAdmin = createRequireAdmin(options.externalIdp)
   const app = new Hono<AuthEnv>()
-  const streams = new StreamSlots()
+  const streams = new StreamSlots(undefined, undefined, options.streamCeiling)
 
   app.get('/version', (c) => c.json({ name: 'philo', version: VERSION }))
 
