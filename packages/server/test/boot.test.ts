@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootServer, loadConfig, type BootedServer, type ChangeEvent } from '../src/boot.ts'
 import { closeDatabase, openConfiguredDatabase, type Db } from '../src/db/index.ts'
 import { intakeForms } from '../src/db/schema.ts'
-import { openConfiguredBlobStore } from '../src/blobs/open.ts'
+import { createTenantContext } from '../src/tenancy/context.ts'
 import { tenantUrlsOf, type Config } from '../src/config.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from '../src/tenancy/single-tenant.ts'
-import { cleanupTestApps, openTestDatabase, settle, testDatabaseEnv } from './support/app.ts'
+import { cleanupTestApps, settle, testDatabaseEnv } from './support/app.ts'
 
 const dataDirs: string[] = []
 const dbs: Db[] = []
+const opened: PhiloTenantContext[] = []
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -20,6 +21,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const db of dbs.splice(0)) await closeDatabase(db)
+  for (const ctx of opened.splice(0)) await closeDatabase(ctx.db)
   await cleanupTestApps()
   for (const dir of dataDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.restoreAllMocks()
@@ -78,34 +80,16 @@ describe('bootServer', () => {
      */
     async function twoTenantBoot() {
       const config = loadConfig(await testDatabaseEnv(tempDir()))
-      const otherDir = tempDir()
-      const other = await openTestDatabase(otherDir)
       let acme: PhiloTenantContext | undefined
       let globex: PhiloTenantContext | undefined
       const server = await bootServer(config, {
+        // As a hosting module would: the instance's own tenant, and one more
+        // built by the core from plain data on the same backends.
         tenancy: async ({ db, blobs }) => {
-          acme = {
-            ...(
-              await SingleTenantProvider.open(db, blobs, {
-                dataDir: undefined,
-                urls: tenantUrlsOf(config),
-              })
-            ).context,
-            tenantId: 'acme',
-          }
-          const otherBlobs = openConfiguredBlobStore({
-            dataDir: otherDir,
-            storage: { kind: 'fs' },
-          })
-          globex = {
-            ...(
-              await SingleTenantProvider.open(other.db, otherBlobs, {
-                dataDir: undefined,
-                urls: tenantUrlsOf(config),
-              })
-            ).context,
-            tenantId: 'globex',
-          }
+          acme = (await SingleTenantProvider.open(db, blobs, { dataDir: undefined, urls: tenantUrlsOf(config) }))
+            .context
+          globex = await createTenantContext({ tenantId: 'globex', urls: tenantUrlsOf(config) }, { config })
+          opened.push(globex)
           const byHost: Record<string, PhiloTenantContext> = {
             'acme.example.com': acme,
             'globex.example.com': globex,

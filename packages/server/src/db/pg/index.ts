@@ -23,8 +23,22 @@ const pools = new WeakMap<Db, Pool>()
  * (../schema.ts); everything past this module reaches it through the same
  * query builder calls.
  */
-export async function openPostgres(url: string, tenantId: string = SINGLE_TENANT_ID): Promise<Db> {
-  const pool = new Pool({ connectionString: url })
+export interface OpenPostgresOptions {
+  /**
+   * Bring the schema up to date. Off for a second tenant's handle on a
+   * database boot already migrated — ADR-0030: migrations run once, not per tenant.
+   */
+  migrate?: boolean | undefined
+  /** Most connections the handle holds at once. Unset: the driver's default. */
+  maxConnections?: number | undefined
+}
+
+export async function openPostgres(
+  url: string,
+  tenantId: string = SINGLE_TENANT_ID,
+  options: OpenPostgresOptions = {},
+): Promise<Db> {
+  const pool = new Pool({ connectionString: url, max: options.maxConnections })
   // Every connection is the tenant's: row-level security (drizzle-pg/0003)
   // and the tenant_id defaults read this setting, so the handle sees and
   // writes only this business's rows. It is the first statement each new
@@ -38,7 +52,7 @@ export async function openPostgres(url: string, tenantId: string = SINGLE_TENANT
   pool.on('error', (error) => console.error('postgres: idle connection failed', error))
   try {
     const db = drizzle({ client: pool, schema })
-    await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
+    if (options.migrate ?? true) await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
     const role = await pool.query<{ exempt: boolean }>(
       'SELECT rolsuper OR rolbypassrls AS exempt FROM pg_roles WHERE rolname = current_user',
     )

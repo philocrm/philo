@@ -22,6 +22,39 @@ export interface TenantContext<Db> {
   blobs: BlobStore
 }
 
+/** Where a tenant is reached — ADR-0029. */
+export interface TenantUrls {
+  /** Externally reachable origin of the API. The built-in IdP's issuer. */
+  publicBaseUrl: string
+  /** Where the PWA is served: the first-party redirect URI, and links in emails. */
+  appUrl: string
+  /** Where the MCP app is served — a resource a token may be issued for. */
+  mcpUrl: string
+}
+
+/**
+ * One tenant as a hosting module describes it, for the core to build its
+ * context from — ADR-0030. Plain data: no handles, so a module never depends
+ * on the server's internals.
+ */
+export interface TenantSpec {
+  /** Stable, opaque, never shown to users. Letters, digits, `-` and `_`. */
+  tenantId: string
+  /**
+   * The tenant's Postgres database. Unset: the instance's own
+   * (`PHILO_DATABASE_URL`), shared with the other tenants and kept apart by
+   * row-level security. On SQLite each tenant has its own file instead.
+   */
+  database?: { url: string } | undefined
+  files?:
+    | {
+        /** Where its files go within the instance's bucket or data dir. Unset: `tenants/<tenantId>/`. */
+        prefix?: string | undefined
+      }
+    | undefined
+  urls: TenantUrls
+}
+
 /**
  * Answers which tenant a request belongs to — ADR-0027. The open-source build
  * ships one provider, which always answers the operator's one business; a

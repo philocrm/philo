@@ -9,4 +9,4 @@
  */
 
 export type { BlobStore, StoredBlob } from './blob-store.ts'
-export type { TenancyProvider, TenantContext, TenantRequest } from './tenancy.ts'
+export type { TenancyProvider, TenantContext, TenantRequest, TenantSpec, TenantUrls } from './tenancy.ts'

@@ -30,6 +30,9 @@ import { startMessageSender } from './messages/service.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
 export { loadConfig, type Config } from './config.ts'
+export { closeDatabase } from './db/index.ts'
+export { createTenantContext, type TenantBackends } from './tenancy/context.ts'
+export type { PhiloTenantContext } from './tenancy/single-tenant.ts'
 export { VERSION } from './version.ts'
 export type { ChangeEvent, ChangeType } from './events/feed.ts'
 

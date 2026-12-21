@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { eq, isNull } from 'drizzle-orm'
 import type { Db } from './index.ts'
 import { transaction, type Executor } from './transaction.ts'
@@ -123,6 +124,16 @@ export async function seedAsync(db: Db): Promise<void> {
     await insertFunnelDefaults(tx, pipeline.id)
     // Migration 0001 inserted the form before there was a funnel to put it in.
     await tx.update(intakeForms).set({ pipelineId: pipeline.id }).where(isNull(intakeForms.pipelineId))
+    // A tenant opened after the migration ran (ADR-0030) has no form yet: it
+    // gets the one every instance starts with, in its default funnel.
+    if ((await tx.select({ id: intakeForms.id }).from(intakeForms).limit(1)).length === 0) {
+      await tx.insert(intakeForms).values({
+        name: 'Default',
+        formKey: randomBytes(24).toString('hex'),
+        allowedOrigins: '["*"]',
+        pipelineId: pipeline.id,
+      })
+    }
     await tx.insert(settings).values({ key: SEEDED_AT_KEY, value: new Date().toISOString() })
   })
 }

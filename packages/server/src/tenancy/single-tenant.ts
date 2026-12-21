@@ -1,4 +1,4 @@
-import type { BlobStore, TenancyProvider, TenantContext } from '@philo/contracts'
+import type { BlobStore, TenancyProvider, TenantContext, TenantUrls as ContractTenantUrls } from '@philo/contracts'
 import type { Db } from '../db/index.ts'
 import { ChangeFeed } from '../events/feed.ts'
 import { LiveFeed } from '../push/live.ts'
@@ -25,14 +25,7 @@ export interface TenantFeeds {
 }
 
 /** Where a tenant is reached — ADR-0029. */
-export interface TenantUrls {
-  /** Externally reachable origin of the API. The built-in IdP's issuer. */
-  publicBaseUrl: string
-  /** Where the PWA is served: the first-party redirect URI, and links in emails. */
-  appUrl: string
-  /** Where the MCP app is served — a resource a token may be issued for. */
-  mcpUrl: string
-}
+export type TenantUrls = ContractTenantUrls
 
 /**
  * The open-source build's tenancy — ADR-0027. Every request, message and job
