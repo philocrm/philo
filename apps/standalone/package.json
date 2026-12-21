@@ -2,6 +2,13 @@
   "name": "@philo/standalone",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/standalone.ts",
+      "types": "./dist/standalone.d.ts",
+      "default": "./dist/standalone.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "node --conditions=source --watch src/index.ts",

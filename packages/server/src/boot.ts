@@ -32,13 +32,20 @@ import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 export { loadConfig, type Config } from './config.ts'
 export { closeDatabase } from './db/index.ts'
 export { createTenantContext, type TenantBackends } from './tenancy/context.ts'
+export { createTenantRouter, type RequestHandler, type TenantRouterOptions } from './tenancy/router.ts'
 export type { PhiloTenantContext } from './tenancy/single-tenant.ts'
+export type { TenantRequest, TenantSpec } from '@philo/contracts'
 export { VERSION } from './version.ts'
 export type { ChangeEvent, ChangeType } from './events/feed.ts'
 
 export interface BootedServer {
   /** Every request, answered by its tenant's app — ADR-0030. */
   app: Hono
+  /**
+   * Which tenant a request belongs to, as the server resolves it — for an
+   * entrypoint that composes more around each tenant, as apps/standalone does.
+   */
+  tenancy: Pick<PhiloTenancyProvider, 'resolve'>
   /**
    * Every committed change, of every tenant, as webhooks and
    * `GET /api/v1/events` get it — ADR-0010 — for an entrypoint that wants to
@@ -179,6 +186,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
 
   return {
     app,
+    tenancy,
     changes: {
       listen: (listener) => {
         changeListeners.add(listener)

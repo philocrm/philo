@@ -1,4 +1,5 @@
-import { createMcpApp } from '@philo/mcp'
+import { createMcpApp, PROTECTED_RESOURCE_METADATA_PATH } from '@philo/mcp'
+import { createTenantRouter, type TenantRequest } from '@philo/server'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,10 +11,12 @@ import {
   defaultFormKey,
   setupAdmin,
   TEST_PUBLIC_BASE_URL,
+  type TestApp,
 } from '../../../packages/server/test/support/app.ts'
 import { leads } from '../../../packages/server/src/db/schema.ts'
 import { FIRST_PARTY_CALLBACK_PATH } from '../../../packages/server/src/oauth/first-party.ts'
 import { createStandaloneApp } from '../src/app.ts'
+import { composeStandalone } from '../src/standalone.ts'
 import { CALLBACK_PATH, pwaContentSecurityPolicies, pwaContentSecurityPolicy } from '../src/csp.ts'
 
 const webDirs: string[] = []
@@ -478,5 +481,70 @@ describe('security headers', () => {
       expect(headersOf(res)).toEqual(headersOf(direct))
       for (const header of PWA_HEADERS) expect(res.headers.get(header)).toBeNull()
     })
+  })
+})
+
+/** A tenant's URLs, all on its own host. */
+function urls(host: string) {
+  return { publicBaseUrl: `https://${host}`, appUrl: `https://${host}`, mcpUrl: `https://${host}/mcp` }
+}
+
+describe('the standalone composition per tenant (ADR-0030)', () => {
+  /** Two businesses, each with its own URLs, behind one composition, routed by host. */
+  async function twoTenants() {
+    const acme = await createTestApp(urls('acme.example.com'))
+    const globex = await createTestApp(urls('globex.example.com'))
+    // Test apps all open the one-tenant id; a hosted provider's are distinct.
+    const byHost: Record<string, [string, TestApp]> = {
+      'acme.example.com': ['acme', acme],
+      'globex.example.com': ['globex', globex],
+    }
+    const tenancy = {
+      resolve: (request: TenantRequest) => {
+        const found = request.kind === 'http' ? byHost[request.host] : undefined
+        return found === undefined ? undefined : { ...found[1].tenant, tenantId: found[0] }
+      },
+    }
+    const server = {
+      tenancy,
+      app: createTenantRouter(tenancy, (tenant) => (tenant.tenantId === 'acme' ? acme.app : globex.app)),
+    }
+    return { app: composeStandalone(server, { webDir: createWebDir() }), acme, globex }
+  }
+
+  it("serves each tenant's MCP app for its own URLs, reaching its own API", async () => {
+    const { app } = await twoTenants()
+
+    for (const host of ['acme.example.com', 'globex.example.com']) {
+      const res = await app.request(`https://${host}${PROTECTED_RESOURCE_METADATA_PATH}`)
+      expect(res.status).toBe(200)
+      const metadata = (await res.json()) as { resource: string; authorization_servers: string[] }
+      expect(metadata.resource).toBe(`https://${host}/mcp`)
+      // The issuer comes from the API the MCP app called in process: the same tenant's.
+      expect(metadata.authorization_servers).toEqual([`https://${host}`])
+    }
+  })
+
+  it("files a submission with the tenant whose host it was sent to, and serves the PWA to each", async () => {
+    const { app, acme, globex } = await twoTenants()
+
+    const res = await app.request(`https://globex.example.com/api/intake/${defaultFormKey(globex)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'dana@example.com' }),
+    })
+    expect(res.status).toBe(201)
+    expect(await globex.db.select().from(leads)).toHaveLength(1)
+    expect(await acme.db.select().from(leads)).toHaveLength(0)
+
+    const shell = await app.request('https://acme.example.com/leads')
+    expect(shell.status).toBe(200)
+    expect(await shell.text()).toContain('<title>Philo</title>')
+  })
+
+  it('answers a host no tenant owns 404, with no PWA', async () => {
+    const { app } = await twoTenants()
+    const res = await app.request('https://nobody.example.com/leads')
+    expect(res.status).toBe(404)
   })
 })
