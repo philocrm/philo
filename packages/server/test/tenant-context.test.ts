@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,6 +59,11 @@ async function open(spec: Omit<TenantSpec, 'urls'>, from: TenantBackends): Promi
   const ctx = await createTenantContext({ urls: URLS, ...spec }, from)
   contexts.push(ctx)
   return ctx
+}
+
+/** What S3 keeps of an SSE-C key. */
+function md5(key: string): string {
+  return createHash('md5').update(Buffer.from(key, 'base64')).digest('base64')
 }
 
 async function submitLead(ctx: PhiloTenantContext, email: string): Promise<number> {
@@ -132,6 +138,34 @@ describe('createTenantContext (ADR-0030)', () => {
     await ctx.blobs.put(key, new Uint8Array([1]))
 
     expect([...fake.objects.keys()]).toEqual([`philo/tenants/acme/${key}`])
+  })
+
+  it("writes a tenant's files with its own key, over the instance's", async () => {
+    const instanceKey = Buffer.alloc(32, 1).toString('base64')
+    const tenantKey = Buffer.alloc(32, 2).toString('base64')
+    const from = await backends({
+      kind: 's3',
+      bucket: fake.bucket,
+      region: 'us-east-1',
+      endpoint: fake.endpoint,
+      pathStyle: true,
+      accessKeyId: FAKE_S3_KEY_ID,
+      secretAccessKey: FAKE_S3_SECRET,
+      prefix: '',
+      encryptionKey: instanceKey,
+    })
+    const own = await open({ tenantId: 'acme', files: { encryptionKey: tenantKey } }, from)
+    const inherited = await open({ tenantId: 'globex' }, from)
+    await own.blobs.put(newBlobKey(), new Uint8Array([1]))
+    await inherited.blobs.put(newBlobKey(), new Uint8Array([1]))
+
+    const byTenant = Object.fromEntries([...fake.objects].map(([name, object]) => [name.split('/')[1], object.keyMd5]))
+    expect(byTenant).toEqual({ acme: md5(tenantKey), globex: md5(instanceKey) })
+  })
+
+  it('refuses a tenant encryption key without S3', async () => {
+    const key = Buffer.alloc(32, 1).toString('base64')
+    await expect(open({ tenantId: 'acme', files: { encryptionKey: key } }, await backends())).rejects.toThrow(/PHILO_STORAGE=s3/)
   })
 
   it('refuses a tenant id or file prefix that could leave its place', async () => {

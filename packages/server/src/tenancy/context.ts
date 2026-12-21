@@ -51,9 +51,17 @@ export async function createTenantContext(spec: TenantSpec, backends: TenantBack
   if (!/^([A-Za-z0-9_-][A-Za-z0-9._-]*\/)+$/.test(prefix) || prefix.split('/').includes('..')) {
     throw new Error(`file prefix ${JSON.stringify(prefix)} must be relative path segments ending in /`)
   }
+  const encryptionKey = spec.files?.encryptionKey
+  if (encryptionKey !== undefined && config.storage.kind !== 's3') {
+    throw new Error('a tenant encryption key needs PHILO_STORAGE=s3')
+  }
   const blobs =
     config.storage.kind === 's3'
-      ? new S3BlobStore({ ...config.storage, prefix: `${config.storage.prefix}${prefix}` })
+      ? new S3BlobStore({
+          ...config.storage,
+          prefix: `${config.storage.prefix}${prefix}`,
+          encryptionKey: encryptionKey ?? config.storage.encryptionKey,
+        })
       : new FsBlobStore(join(config.dataDir, prefix, BLOB_DIRNAME))
   const db = await openTenantDatabase(spec, config, tenantDir)
   return {

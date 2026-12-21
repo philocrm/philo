@@ -50,6 +50,12 @@ export interface TenantSpec {
     | {
         /** Where its files go within the instance's bucket or data dir. Unset: `tenants/<tenantId>/`. */
         prefix?: string | undefined
+        /**
+         * The tenant's own 256-bit key, base64, that its objects are written
+         * and read with (S3 SSE-C). Needs S3 storage. Unset: the instance's
+         * key, if it has one.
+         */
+        encryptionKey?: string | undefined
       }
     | undefined
   urls: TenantUrls

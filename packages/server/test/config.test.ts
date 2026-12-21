@@ -401,6 +401,16 @@ describe('file storage', () => {
       .toMatchObject({ pathStyle: false })
   })
 
+  it('reads a customer-provided encryption key, and refuses one that is not 32 bytes or has no bucket', () => {
+    const key = Buffer.alloc(32, 7).toString('base64')
+    expect(loadConfig({ ...s3, PHILO_S3_ENCRYPTION_KEY: key }).storage).toMatchObject({ encryptionKey: key })
+    expect(() => loadConfig({ ...s3, PHILO_S3_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(
+      /PHILO_S3_ENCRYPTION_KEY/,
+    )
+    expect(() => loadConfig({ ...s3, PHILO_S3_ENCRYPTION_KEY: 'not base64!' })).toThrow(/PHILO_S3_ENCRYPTION_KEY/)
+    expect(() => loadConfig({ PHILO_S3_ENCRYPTION_KEY: key })).toThrow(/PHILO_S3_ENCRYPTION_KEY/)
+  })
+
   it('refuses incomplete or contradictory settings', () => {
     expect(() => loadConfig({ PHILO_STORAGE: 'gcs' })).toThrow(/PHILO_STORAGE/)
     expect(() => loadConfig({ PHILO_S3_BUCKET: 'philo-files' })).toThrow(/PHILO_S3_BUCKET/)

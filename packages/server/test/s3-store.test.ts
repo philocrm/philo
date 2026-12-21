@@ -205,6 +205,53 @@ describe('the S3 store', () => {
   })
 })
 
+describe('the S3 store with a customer-provided key (SSE-C, ADR-0030)', () => {
+  const key = Buffer.alloc(32, 1).toString('base64')
+  const otherKey = Buffer.alloc(32, 2).toString('base64')
+
+  it('writes and reads every object with its key, and sends it on nothing else', async () => {
+    const store = new S3BlobStore(fakeConfig({ encryptionKey: key }))
+    const blobKey = newBlobKey()
+    await store.put(blobKey, Buffer.from('secret'))
+    expect(await read(store, blobKey)).toBe('secret')
+    expect(await keys(store)).toEqual([blobKey])
+    await store.delete(blobKey)
+
+    const sent = fake.requests.map((request) => [
+      request.method,
+      request.headers['x-amz-server-side-encryption-customer-algorithm'],
+    ])
+    expect(sent).toEqual([
+      ['PUT', 'AES256'],
+      ['GET', 'AES256'],
+      ['GET', undefined], // the listing
+      ['DELETE', undefined],
+    ])
+  })
+
+  it("cannot read an object without the key it was written with", async () => {
+    const blobKey = newBlobKey()
+    await new S3BlobStore(fakeConfig({ encryptionKey: key })).put(blobKey, Buffer.from('secret'))
+
+    await expect(new S3BlobStore(fakeConfig({ encryptionKey: otherKey })).get(blobKey)).rejects.toThrow(/400/)
+    await expect(new S3BlobStore(fakeConfig()).get(blobKey)).rejects.toThrow(/400/)
+  })
+
+  it('refuses a key that is not 32 bytes of base64', () => {
+    expect(() => new S3BlobStore(fakeConfig({ encryptionKey: Buffer.alloc(31).toString('base64') }))).toThrow(/32 bytes/)
+    expect(() => new S3BlobStore(fakeConfig({ encryptionKey: 'x'.repeat(44) }))).toThrow(/32 bytes/)
+  })
+
+  it.runIf(real !== undefined)('round-trips through a real service', async () => {
+    realPrefix = `run-${newBlobKey()}/`
+    const store = new S3BlobStore({ ...realConfig(), encryptionKey: key })
+    const blobKey = newBlobKey()
+    await store.put(blobKey, Buffer.from('secret'))
+    expect(await read(store, blobKey)).toBe('secret')
+    await store.delete(blobKey)
+  })
+})
+
 describe('an app storing files in S3', () => {
   it('uploads, downloads, deletes and sweeps through the bucket', async () => {
     const blobs = new S3BlobStore(fakeConfig({ prefix: 'files/' }))

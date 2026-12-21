@@ -1,4 +1,5 @@
 import type { BlobStore, StoredBlob } from '@philo/contracts'
+import { createHash } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
 import { BLOB_KEY, checkedBlobKey } from './key.ts'
 
@@ -17,6 +18,30 @@ export interface S3StoreConfig {
   secretAccessKey: string
   /** Put in front of every key: empty, or text ending in `/`. */
   prefix: string
+  /**
+   * A 256-bit key, base64, that every object is written and read with
+   * (SSE-C) — ADR-0030. The service encrypts with it and keeps only its
+   * hash, so the bytes cannot be read back without it. Unset: the bucket's
+   * own encryption applies.
+   */
+  encryptionKey?: string | undefined
+}
+
+/**
+ * The SSE-C headers for a base64 key — S3's customer-provided encryption.
+ * Throws unless the key is exactly 32 bytes, so a wrong one fails at boot,
+ * not on the first file.
+ */
+export function customerKeyHeaders(key: string): Record<string, string> {
+  const bytes = Buffer.from(key, 'base64')
+  if (bytes.length !== 32 || bytes.toString('base64') !== key.trim()) {
+    throw new Error('an S3 encryption key must be 32 bytes, base64-encoded (openssl rand -base64 32)')
+  }
+  return {
+    'x-amz-server-side-encryption-customer-algorithm': 'AES256',
+    'x-amz-server-side-encryption-customer-key': bytes.toString('base64'),
+    'x-amz-server-side-encryption-customer-key-md5': createHash('md5').update(bytes).digest('base64'),
+  }
 }
 
 /** The AWS origin for a region, when no endpoint is configured. */
@@ -35,15 +60,19 @@ const MAX_LIST_PAGES = 10_000
  * not support conditional writes is not supported.
  *
  * The bucket is the operator's: encryption at rest, versioning and lifecycle
- * rules are set on it, not here. With versioning on, a deleted object's old
+ * rules are set on it, not here — except a customer-provided key (SSE-C),
+ * which a store can carry so one tenant's objects need its own key to read. With versioning on, a deleted object's old
  * versions stay until a lifecycle rule expires them — DESIGN.md (Erasure).
  */
 export class S3BlobStore implements BlobStore {
   private readonly client: AwsClient
   private readonly config: S3StoreConfig
+  /** Sent with every put and get when the store has a key: SSE-C. */
+  private readonly keyHeaders: Record<string, string>
 
   constructor(config: S3StoreConfig) {
     this.config = config
+    this.keyHeaders = config.encryptionKey === undefined ? {} : customerKeyHeaders(config.encryptionKey)
     this.client = new AwsClient({
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
@@ -72,7 +101,7 @@ export class S3BlobStore implements BlobStore {
     const res = await this.client.fetch(this.objectUrl(key), {
       method: 'PUT',
       body: data,
-      headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' },
+      headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*', ...this.keyHeaders },
     })
     // 409: a conditional write raced another on the same key.
     if (res.status === 412 || res.status === 409) {
@@ -83,7 +112,7 @@ export class S3BlobStore implements BlobStore {
   }
 
   async get(key: string): Promise<ReadableStream<Uint8Array> | undefined> {
-    const res = await this.client.fetch(this.objectUrl(key), { method: 'GET' })
+    const res = await this.client.fetch(this.objectUrl(key), { method: 'GET', headers: this.keyHeaders })
     if (res.status === 404) {
       await res.body?.cancel()
       return undefined

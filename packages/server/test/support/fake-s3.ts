@@ -4,7 +4,8 @@ import { buffer } from 'node:stream/consumers'
 
 /**
  * Just enough of S3 for the S3 blob store's tests: path-style objects in one
- * bucket, conditional puts, and ListObjectsV2 pages of `pageSize`. It checks
+ * bucket, conditional puts, SSE-C keys checked by their MD5, and
+ * ListObjectsV2 pages of `pageSize`. It checks
  * that every request carries a SigV4 header for the expected key id; CI also
  * runs the same tests against a real S3-compatible server, which checks the
  * signature itself (test/s3-store.test.ts).
@@ -12,11 +13,18 @@ import { buffer } from 'node:stream/consumers'
 export interface FakeS3 {
   endpoint: string
   bucket: string
-  objects: Map<string, { data: Buffer; modified: Date }>
+  objects: Map<string, FakeObject>
   requests: { method: string; path: string; headers: IncomingMessage['headers'] }[]
   /** Answers the next requests with this status, then behaves again. */
   failNext(status: number, times?: number): void
   close(): Promise<void>
+}
+
+/** A stored object, and the MD5 of the SSE-C key it was written with, if any. */
+export interface FakeObject {
+  data: Buffer
+  modified: Date
+  keyMd5?: string | undefined
 }
 
 export const FAKE_S3_KEY_ID = 'TESTKEYID'
@@ -29,7 +37,7 @@ function escapeXml(text: string): string {
 export async function startFakeS3(options: { bucket?: string; pageSize?: number } = {}): Promise<FakeS3> {
   const bucket = options.bucket ?? 'philo-test'
   const pageSize = options.pageSize ?? 1000
-  const objects = new Map<string, { data: Buffer; modified: Date }>()
+  const objects = new Map<string, FakeObject>()
   const requests: FakeS3['requests'] = []
   let failures: { status: number; times: number } | undefined
 
@@ -76,7 +84,8 @@ export async function startFakeS3(options: { bucket?: string; pageSize?: number 
           res.writeHead(412).end('<Error><Code>PreconditionFailed</Code></Error>')
           return
         }
-        objects.set(key, { data: body, modified: new Date() })
+        const keyMd5 = req.headers['x-amz-server-side-encryption-customer-key-md5']
+        objects.set(key, { data: body, modified: new Date(), keyMd5: typeof keyMd5 === 'string' ? keyMd5 : undefined })
         res.writeHead(200).end()
         return
       }
@@ -84,6 +93,12 @@ export async function startFakeS3(options: { bucket?: string; pageSize?: number 
         const object = objects.get(key)
         if (object === undefined) {
           res.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>')
+          return
+        }
+        // As S3 does: an object written with a customer key is read only with
+        // the same key, and one written without is not read with one.
+        if (req.headers['x-amz-server-side-encryption-customer-key-md5'] !== object.keyMd5) {
+          res.writeHead(400).end('<Error><Code>InvalidRequest</Code></Error>')
           return
         }
         res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(object.data)

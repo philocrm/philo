@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { awsS3Endpoint, type S3StoreConfig } from './blobs/s3-store.ts'
+import { awsS3Endpoint, customerKeyHeaders, type S3StoreConfig } from './blobs/s3-store.ts'
 import { DEFAULT_ATTACHMENT_QUOTA, type AttachmentQuota } from './leads/attachments.ts'
 
 export interface Config {
@@ -686,12 +686,28 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value
 }
 
+/** `PHILO_S3_ENCRYPTION_KEY`: an SSE-C key, checked now so a wrong one fails the boot. */
+function parseEncryptionKey(env: NodeJS.ProcessEnv): string | undefined {
+  const key = env['PHILO_S3_ENCRYPTION_KEY']?.trim() || undefined
+  if (key === undefined) return undefined
+  try {
+    customerKeyHeaders(key)
+  } catch (error: unknown) {
+    throw new ConfigError(`PHILO_S3_ENCRYPTION_KEY: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return key
+}
+
 function parseStorage(env: NodeJS.ProcessEnv): StorageConfig {
   const kind = env['PHILO_STORAGE'] || 'fs'
   if (kind === 'fs') {
     // Set without PHILO_STORAGE, the bucket would be silently ignored and
     // files written to the data dir instead.
     if (env['PHILO_S3_BUCKET']) throw new ConfigError('PHILO_S3_BUCKET is set, so set PHILO_STORAGE=s3 too (or unset it)')
+    // Files on disk are not encrypted with it; set alone, it would promise what is not done.
+    if (env['PHILO_S3_ENCRYPTION_KEY']) {
+      throw new ConfigError('PHILO_S3_ENCRYPTION_KEY only applies with PHILO_STORAGE=s3')
+    }
     return { kind }
   }
   if (kind !== 's3') throw new ConfigError(`PHILO_STORAGE must be fs or s3, got ${JSON.stringify(kind)}`)
@@ -717,6 +733,7 @@ function parseStorage(env: NodeJS.ProcessEnv): StorageConfig {
     accessKeyId: required(env, 'PHILO_S3_ACCESS_KEY_ID'),
     secretAccessKey: required(env, 'PHILO_S3_SECRET_ACCESS_KEY'),
     prefix,
+    encryptionKey: parseEncryptionKey(env),
   }
 }
 
