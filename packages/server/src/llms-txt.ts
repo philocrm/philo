@@ -320,6 +320,16 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   null until the lead is on it.
 - POST /leads/{id}/channels/telegram/start-link — \`{ link }\`, a t.me link
   that starts a chat with the business's bot as this lead. Send it to them.
+- POST /leads/{id}/channels/{channel}/address — \`{ address }\`: a person
+  names the lead's address on a channel the business may open (the gateway);
+  409 \`lead_first\` on one the lead must start.
+- GET and PATCH /settings/gateway — admin only: \`{ url }\` connects the
+  message gateway, \`{ url: null }\` disconnects, \`rotateSecret: true\`
+  makes a new secret. Answers \`{ gateway: { connected, url, inboundUrl } }\`
+  and, only when it was made, \`secret\`. Outgoing messages are POSTed to
+  url as \`{type: "message", id, to, text}\`, signed like webhooks; the
+  gateway posts \`{type: "message", from, text, id, token?}\` or
+  \`{type: "opt_out", from}\` to inboundUrl, signed the same way.
 - GET and PATCH /settings/telegram — admin only: \`{ botToken }\` connects
   a bot (checked with Telegram; 400 \`invalid_token\`, 422
   \`token_refused\`), \`{ botToken: null }\` disconnects. Answers

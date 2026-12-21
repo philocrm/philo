@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -136,6 +136,7 @@ export interface FakeApi {
   /** The chat channels `GET /leads/{id}/channels` answers — ADR-0034. */
   leadChannels: LeadChannel[]
   telegram: TelegramSettings
+  gateway: GatewaySettings
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
@@ -2115,6 +2116,23 @@ async function handle(
   if (/^\/api\/v1\/leads\/\d+\/channels\/telegram\/start-link$/.test(path) && method === 'POST') {
     return jsonResponse(200, { link: 'https://t.me/example_jobs_bot?start=abcdefghjk' })
   }
+  if (/^\/api\/v1\/leads\/\d+\/channels\/[\w-]+\/address$/.test(path) && method === 'POST') {
+    const channel = path.split('/')[6]!
+    const address = String((body as { address?: unknown } | undefined)?.address ?? '')
+    api.leadChannels = api.leadChannels.map((entry) => (entry.channel === channel ? { ...entry, address } : entry))
+    return jsonResponse(200, { channel: api.leadChannels.find((entry) => entry.channel === channel) })
+  }
+  if (path === '/api/v1/settings/gateway' && method === 'GET') return jsonResponse(200, { gateway: api.gateway })
+  if (path === '/api/v1/settings/gateway' && method === 'PATCH') {
+    const url = (body as { url?: unknown } | undefined)?.url
+    if (url === null) {
+      api.gateway = { connected: false, url: null, inboundUrl: null }
+      return jsonResponse(200, { gateway: api.gateway })
+    }
+    const fresh = !api.gateway.connected
+    api.gateway = { connected: true, url: String(url), inboundUrl: 'https://crm.example.com/api/channels/webhook/k3y' }
+    return jsonResponse(200, { gateway: api.gateway, ...(fresh ? { secret: 'shown-once-secret' } : {}) })
+  }
   if (path === '/api/v1/settings/telegram' && method === 'GET') return jsonResponse(200, { telegram: api.telegram })
   if (path === '/api/v1/settings/telegram' && method === 'PATCH') {
     const token = (body as { botToken?: unknown } | undefined)?.botToken
@@ -2493,6 +2511,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
     leadChannels: [],
     telegram: { connected: false, botUsername: null },
+    gateway: { connected: false, url: null, inboundUrl: null },
     aiApiKey: '',
     aiBriefs: {},
     aiFieldsAnswer: { status: 200, body: { suggestions: [] } },

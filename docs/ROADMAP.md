@@ -352,7 +352,7 @@ then work on every channel.
       own path, ADR-0034), with no visible change
 - [x] 13.2 Telegram driver (open Bot API, no approval), started by a link
       that carries the lead's reply token
-- [ ] 13.3 Generic webhook driver, so a self-hoster can bridge any gateway
+- [x] 13.3 Generic webhook driver, so a self-hoster can bridge any gateway
 
 Hosted: SMS and MMS (A2P 10DLC registration handled), WhatsApp, Messenger and
 Instagram drivers.

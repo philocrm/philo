@@ -421,6 +421,19 @@ link" (`https://t.me/<bot>?start=<token>`) until the lead is on Telegram,
 then a box to write there. A 403 from Telegram fails the message at once; a
 429 or 5xx is retried.
 
+The message gateway (13.3, `channels/webhook.ts`, channel id `webhook`): an
+admin sets the gateway's URL in Settings → Message gateway and gets a signing
+secret once. Each outgoing message is POSTed as
+`{ "type": "message", "id", "to", "text" }` with `X-Philo-Timestamp` and
+`X-Philo-Signature` (HMAC-SHA256 over `<timestamp>.<body>`, as webhooks,
+ADR-0010) through the webhook sender's address guard; a 2xx is sent, a 4xx
+other than 408 or 429 fails at once, anything else is retried. The gateway
+POSTs `{ "type": "message", "from", "text", "id", "token"? }` or
+`{ "type": "opt_out", "from" }` to `/api/channels/webhook/<key>`, signed the
+same way within five minutes; anything else answers 404. The business may
+open a conversation here, so a person can set a lead's address on the
+gateway (a phone number, say) from the lead page.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

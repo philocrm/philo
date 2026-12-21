@@ -31,6 +31,7 @@ import {
   type NextStepSuggestion,
   type LeadChannel,
   type TelegramSettings,
+  type GatewaySettings,
   type EmailSettings,
   type EmailSettingsPatch,
   type EmailTemplate,
@@ -93,6 +94,7 @@ export type {
   NextStepSuggestion,
   LeadChannel,
   TelegramSettings,
+  GatewaySettings,
   AiSettingsPatch,
   CsvImportResult,
   FormDefinition,
@@ -233,6 +235,9 @@ const MESSAGES: Record<string, string> = {
   opted_out: 'The lead opted out of that channel.',
   invalid_token: 'That does not look like a bot token. Copy the whole token @BotFather gave you.',
   token_refused: 'Telegram did not accept that token. Check it with @BotFather and try again.',
+  invalid_url: 'Enter a full http or https address, with no user name or password in it.',
+  invalid_address: 'Enter the address the gateway knows this lead by, such as a phone number.',
+  lead_first: 'On this channel the lead has to start the chat.',
   not_configured: 'Email is not set up yet. An admin can set it up in Server settings.',
   invalid_subject: 'Give the email a subject.',
   invalid_body: 'The email has nothing in it.',
@@ -592,6 +597,21 @@ export function sendLeadChat(leadId: number, channel: string, body: string): Pro
 
 export function telegramStartLink(leadId: number): Promise<string> {
   return philo.leads.telegramStartLink(leadId)
+}
+
+export function setLeadChannelAddress(leadId: number, channel: string, address: string): Promise<LeadChannel> {
+  return philo.leads.setChannelAddress(leadId, channel, address)
+}
+
+export function fetchGatewaySettings(signal?: AbortSignal): Promise<GatewaySettings> {
+  return philo.gatewaySettings.get(signal)
+}
+
+export function updateGatewaySettings(
+  url: string | null,
+  options: { rotateSecret?: boolean } = {},
+): Promise<{ gateway: GatewaySettings; secret?: string }> {
+  return philo.gatewaySettings.update(url, options)
 }
 
 export function fetchTelegramSettings(signal?: AbortSignal): Promise<TelegramSettings> {

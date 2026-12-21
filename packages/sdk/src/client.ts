@@ -25,6 +25,7 @@ import type {
   NextStepSuggestion,
   LeadChannel,
   TelegramSettings,
+  GatewaySettings,
   ScheduleSettings,
   EmailTemplate,
   EmailTemplateDraft,
@@ -250,6 +251,16 @@ export class PhiloClient {
     channels: async (id: number, signal?: AbortSignal): Promise<LeadChannel[]> => {
       const body = await this.#http.request<{ channels: LeadChannel[] }>('GET', `${API}/leads/${id}/channels`, undefined, signal)
       return body.channels
+    },
+
+    /** Sets the lead's address on a channel the business may open (the gateway), as a person. */
+    setChannelAddress: async (id: number, channel: string, address: string): Promise<LeadChannel> => {
+      const body = await this.#http.request<{ channel: LeadChannel }>(
+        'POST',
+        `${API}/leads/${id}/channels/${encodeURIComponent(channel)}/address`,
+        { address },
+      )
+      return body.channel
     },
 
     /** A link that starts a Telegram chat with the business's bot as this lead. Send it to them. */
@@ -789,6 +800,24 @@ export class PhiloClient {
       const body = await this.#http.request<{ telegram: TelegramSettings }>('PATCH', `${API}/settings/telegram`, { botToken })
       return body.telegram
     },
+  }
+
+  /** The message gateway — ADR-0034, 13.3. Admin only. */
+  readonly gatewaySettings = {
+    get: async (signal?: AbortSignal): Promise<GatewaySettings> => {
+      const body = await this.#http.request<{ gateway: GatewaySettings }>('GET', `${API}/settings/gateway`, undefined, signal)
+      return body.gateway
+    },
+
+    /**
+     * Connects or moves the gateway; null disconnects. The signing secret comes
+     * back only when it is made (first connect, or `rotateSecret`): keep it then.
+     */
+    update: async (
+      url: string | null,
+      options: { rotateSecret?: boolean } = {},
+    ): Promise<{ gateway: GatewaySettings; secret?: string }> =>
+      this.#http.request('PATCH', `${API}/settings/gateway`, { url, ...options }),
   }
 
   /** One funnel's templates; `funnelId` left out means the default funnel. */

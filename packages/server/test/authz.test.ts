@@ -58,6 +58,8 @@ const PUBLIC_ROUTES = new Set([
   // A form's page and embed — ADR-0032: public as its intake endpoint is.
   'GET /f/:formKey',
   'GET /f/:formKey/embed.js',
+  // The gateway channel's inbound — ADR-0034: the URL key and a signature are the credential.
+  'POST /api/channels/webhook/:key',
   'POST /oauth/register',
   'GET /oauth/authorize',
   'POST /oauth/authorize',

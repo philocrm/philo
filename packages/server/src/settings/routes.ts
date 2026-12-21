@@ -1,4 +1,6 @@
-import { startTelegram, type ChannelStartOptions } from '../channels/lifecycle.ts'
+import { startGateway, startTelegram, type ChannelStartOptions } from '../channels/lifecycle.ts'
+import { newGatewayKey, newGatewaySecret, readGatewaySettings, writeGatewaySettings, type GatewaySettings } from '../channels/webhook.ts'
+import { webhookUrl } from '../webhooks/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -194,6 +196,37 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     await writeTelegramSettings(deps.tenant, { botToken: token, botUsername: username })
     await startTelegram(deps.tenant, deps.channels)
     return c.json({ telegram: { connected: true, botUsername: username } })
+  })
+
+  /**
+   * The message gateway — ADR-0034, roadmap 13.3. The signing secret is shown
+   * once, when it is made; the inbound URL carries its own secret key.
+   */
+  const gatewayView = (config: GatewaySettings) => ({
+    connected: config.url !== '',
+    url: config.url === '' ? null : config.url,
+    inboundUrl: config.key === '' ? null : `${deps.tenant.urls.publicBaseUrl.replace(/\/$/, '')}/api/channels/webhook/${config.key}`,
+  })
+
+  routes.get('/gateway', async (c) => c.json({ gateway: gatewayView(await readGatewaySettings(deps.tenant.db)) }))
+
+  /** `{ url }` connects or moves the gateway; `{ url: null }` disconnects; `rotateSecret: true` makes a new secret. */
+  routes.patch('/gateway', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || !('url' in body)) return c.json({ error: 'invalid_request' }, 400)
+    const current = await readGatewaySettings(deps.tenant.db)
+    if (body['url'] === null) {
+      await writeGatewaySettings(deps.tenant, { url: '', secret: '', key: '' })
+      await startGateway(deps.tenant, deps.channels)
+      return c.json({ gateway: gatewayView({ url: '', secret: '', key: '' }) })
+    }
+    const url = webhookUrl(body['url'])
+    if (url === undefined) return c.json({ error: 'invalid_url' }, 400)
+    const fresh = current.secret === '' || body['rotateSecret'] === true
+    const next = { url, secret: fresh ? newGatewaySecret() : current.secret, key: current.key === '' ? newGatewayKey() : current.key }
+    await writeGatewaySettings(deps.tenant, next)
+    await startGateway(deps.tenant, deps.channels)
+    return c.json({ gateway: gatewayView(next), ...(fresh ? { secret: next.secret } : {}) })
   })
 
   /**

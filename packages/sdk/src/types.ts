@@ -604,6 +604,14 @@ export interface LeadChannel {
   optedOut: boolean
 }
 
+export interface GatewaySettings {
+  connected: boolean
+  /** Where Philo posts outgoing messages. */
+  url: string | null
+  /** Where the gateway posts inbound ones, signed with the secret. */
+  inboundUrl: string | null
+}
+
 export interface TelegramSettings {
   connected: boolean
   botUsername: string | null

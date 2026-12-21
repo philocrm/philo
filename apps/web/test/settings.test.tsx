@@ -225,6 +225,7 @@ describe('Settings', () => {
       'Time zone & digest',
       'AI',
       'Telegram',
+      'Message gateway',
       'Funnels',
       'People',
       'Notifications',

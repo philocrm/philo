@@ -128,7 +128,7 @@ function toRecord(row: Row): WebhookRecord {
 }
 
 /** http or https, absolute, and no credentials in it — those belong in the receiver's own config. */
-function webhookUrl(raw: unknown): string | undefined {
+export function webhookUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.length > MAX_WEBHOOK_URL_LENGTH) return undefined

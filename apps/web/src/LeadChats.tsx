@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { apiErrorMessage, fetchLeadChannels, sendLeadChat, telegramStartLink, type LeadChannel } from './api.ts'
+import {
+  apiErrorMessage,
+  fetchLeadChannels,
+  sendLeadChat,
+  setLeadChannelAddress,
+  telegramStartLink,
+  type LeadChannel,
+} from './api.ts'
 import { channelName } from './format.ts'
 import { useResource } from './useResource.ts'
 
@@ -36,11 +43,26 @@ export function LeadChats({ leadId, version, onSent }: LeadChatsProps) {
 
 function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: LeadChannel; onSent: () => void }) {
   const name = channelName(channel.channel)
+  const title = name.charAt(0).toUpperCase() + name.slice(1)
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [link, setLink] = useState<string | undefined>(undefined)
+  const [address, setAddress] = useState('')
+
+  async function handleAddress() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await setLeadChannelAddress(leadId, channel.channel, address.trim())
+      onSent()
+    } catch (caught) {
+      setError(caught)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -81,7 +103,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
   if (channel.optedOut) {
     return (
       <section className="lead-chat" aria-label={name}>
-        <h3>{name}</h3>
+        <h3>{title}</h3>
         <p className="hint">This lead opted out of {name}. Philo won&apos;t send there.</p>
       </section>
     )
@@ -90,7 +112,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
   if (channel.address === null) {
     return (
       <section className="lead-chat" aria-label={name}>
-        <h3>{name}</h3>
+        <h3>{title}</h3>
         {channel.capabilities.firstContact === 'lead_first' ? (
           <>
             <p className="hint">
@@ -113,7 +135,27 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
             )}
           </>
         ) : (
-          <p className="hint">This lead is not on {name} yet.</p>
+          <form
+            className="chat-address"
+            aria-label={`Address on ${name}`}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleAddress()
+            }}
+          >
+            <label className="field">
+              <span className="field-label">Their address on {name}</span>
+              <input
+                value={address}
+                maxLength={320}
+                placeholder="+15550100"
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            </label>
+            <button type="submit" className="secondary" disabled={busy || address.trim() === ''}>
+              Save
+            </button>
+          </form>
         )}
         {errorNotice}
       </section>
@@ -122,7 +164,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
 
   return (
     <section className="lead-chat" aria-label={name}>
-      <h3>{name}</h3>
+      <h3>{title}</h3>
       <form className="message-form" aria-label={`Write on ${name}`} onSubmit={handleSend}>
         <label className="field">
           <span className="field-label">Message</span>

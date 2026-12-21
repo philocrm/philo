@@ -1,4 +1,4 @@
-import { leadChannels, telegramStartLink } from '../channels/lead-channels.ts'
+import { leadChannels, setLeadAddress, telegramStartLink } from '../channels/lead-channels.ts'
 import { channelsOf } from '../channels/registry.ts'
 import { planStageEmail, previewStageEmail, queueStageEmail, type StageEmailOutcome } from '../email/stage.ts'
 import { composeMessage, listMessages, sendMessage, toRecord, type MessageDeps, type MessageError } from '../messages/service.ts'
@@ -611,6 +611,22 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     const result = await leadChannels(deps.tenant.db, id, deps.messages.channels ?? channelsOf(deps.tenant))
     if (!result.ok) return c.json({ error: result.error }, 404)
     return c.json({ channels: result.value })
+  })
+
+  /** A person sets the lead's address on a channel the business may open — ADR-0034. */
+  routes.post('/:id/channels/:channel/address', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const channel = c.req.param('channel')
+    const channels = deps.messages.channels ?? channelsOf(deps.tenant)
+    const result = await setLeadAddress(deps.tenant.db, id, channel, channels.get(channel), body['address'])
+    if (!result.ok) {
+      const status = result.error === 'not_found' ? 404 : result.error === 'invalid_address' ? 400 : 409
+      return c.json({ error: result.error }, status)
+    }
+    return c.json({ channel: result.value })
   })
 
   /** A link that starts a Telegram chat with the business's bot as this lead — ADR-0034. */

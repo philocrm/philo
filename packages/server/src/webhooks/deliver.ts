@@ -70,7 +70,7 @@ function guardedLookup(resolve: (host: string) => Promise<string[]>): LookupFunc
 }
 
 /** One POST; answers the status. A redirect is a status like any other — it is never followed. */
-function post(url: URL, headers: Record<string, string>, body: string, tuning: DeliveryTuning): Promise<number> {
+export function post(url: URL, headers: Record<string, string>, body: string, tuning: DeliveryTuning): Promise<number> {
   // An address in the URL is never looked up, so it is checked here instead.
   const literal = url.hostname.replace(/^\[|\]$/g, '')
   if (isIP(literal) !== 0 && isForbidden(literal)) return Promise.reject(new Error(REFUSED))

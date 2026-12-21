@@ -1,5 +1,6 @@
 import type { ChannelDriver, ModelProvider } from '@philo/contracts'
 import { channelsOf } from './channels/registry.ts'
+import { createChannelInboundRoutes } from './channels/routes.ts'
 import { createMessageQueueRoutes } from './inbound/routes.ts'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -120,6 +121,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['POST', `${API_PREFIX}/leads/:id/messages/import`],
   ['GET', `${API_PREFIX}/leads/:id/channels`],
   ['POST', `${API_PREFIX}/leads/:id/channels/telegram/start-link`],
+  ['POST', `${API_PREFIX}/leads/:id/channels/:channel/address`],
   ['GET', `${API_PREFIX}/messages/unmatched`],
   ['POST', `${API_PREFIX}/messages/:id/assign`],
   ['GET', `${API_PREFIX}/messages/:id/attachments/:attachmentId`],
@@ -235,6 +237,8 @@ export interface AppOptions {
   channels?: ReadonlyMap<string, ChannelDriver> | undefined
   /** The `fetch` chat drivers built from settings use (Telegram). Unset: the global one. */
   channelFetch?: typeof fetch | undefined
+  /** How the gateway channel reaches its URL (a resolver in tests). */
+  channelDelivery?: DeliveryTuning | undefined
 }
 
 /**
@@ -413,7 +417,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       tenant: options.tenant,
       createEmailSender: options.createEmailSender,
       ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
-      channels: { quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA, fetch: options.channelFetch },
+      channels: {
+        quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+        fetch: options.channelFetch,
+        gateway: options.channelDelivery,
+      },
     }),
   )
 
@@ -453,6 +461,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // caller is a visitor's browser on the business's own website.
   // The pages Philo serves for forms — ADR-0032. Public, like intake.
   app.route('/f', createFormPageRoutes({ tenant: options.tenant }))
+  // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
+  app.route(
+    '/api/channels',
+    createChannelInboundRoutes({ tenant: options.tenant, quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA }),
+  )
   app.route(
     INTAKE_PREFIX,
     createIntakeRoutes(

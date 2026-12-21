@@ -3,7 +3,7 @@ import type { Db } from '../db/index.ts'
 import { ensureReplyToken } from '../inbound/tokens.ts'
 import { findLead } from '../leads/service.ts'
 import { err, ok, type Result } from '../result.ts'
-import { identityOfLead } from './identities.ts'
+import { cleanAddress, identityOfLead, linkIdentity } from './identities.ts'
 import { readTelegramSettings } from './telegram.ts'
 
 /** A chat channel as the lead page sees it — ADR-0034. */
@@ -53,4 +53,27 @@ export async function telegramStartLink(
   const token = await ensureReplyToken(db, leadId)
   if (token === undefined) return err('not_found')
   return ok(`https://t.me/${botUsername}?start=${token}`)
+}
+
+/**
+ * A person names the lead's address on a channel the business may open — a
+ * phone number on an SMS gateway, say (ADR-0034). Not on a channel the lead
+ * must start: there only the lead's own token links them.
+ */
+export async function setLeadAddress(
+  db: Db,
+  leadId: number,
+  channel: string,
+  driver: ChannelDriver | undefined,
+  raw: unknown,
+): Promise<Result<LeadChannel, 'not_found' | 'not_configured' | 'lead_first' | 'invalid_address'>> {
+  const lead = await findLead(db, leadId)
+  if (lead === undefined) return err('not_found')
+  if (driver === undefined) return err('not_configured')
+  if (driver.capabilities.firstContact !== 'any') return err('lead_first')
+  const address = typeof raw === 'string' ? cleanAddress(raw) : undefined
+  if (address === undefined) return err('invalid_address')
+  await linkIdentity(db, leadId, channel, address)
+  const identity = await identityOfLead(db, leadId, channel)
+  return ok({ channel, capabilities: driver.capabilities, address, optedOut: identity?.optedOut ?? false })
 }
