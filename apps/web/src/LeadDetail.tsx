@@ -50,6 +50,7 @@ import { LeadBriefPanel } from './LeadBrief.tsx'
 import { LeadChecklistPanel } from './LeadChecklist.tsx'
 import { LeadFieldsPanel } from './LeadFields.tsx'
 import { LeadMessagesPanel } from './LeadMessages.tsx'
+import { LeadSequencePanel } from './LeadSequence.tsx'
 import {
   EMPTY_NOTE_NEXT_STEP,
   NextStepPanel,
@@ -374,6 +375,8 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
           suggest={aiEnabled.data === true ? () => suggestLeadNextStep(leadId) : undefined}
         />
       )}
+
+      <LeadSequencePanel leadId={leadId} version={`${record.stageId}:${record.updatedAt}`} />
 
       <AttributionPanel attribution={record.attribution} />
 

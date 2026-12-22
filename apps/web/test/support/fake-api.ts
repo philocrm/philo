@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -137,6 +137,9 @@ export interface FakeApi {
   leadChannels: LeadChannel[]
   telegram: TelegramSettings
   gateway: GatewaySettings
+  /** Stage sequences by stage id, and each lead's run — ADR-0035. */
+  sequences: Record<number, StageSequence>
+  leadRuns: Record<number, LeadSequenceRun>
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
@@ -2110,6 +2113,49 @@ async function handle(
     }
   }
 
+  const sequencePath = /^\/api\/v1\/stages\/(\d+)\/sequence(\/preview)?$/.exec(path)
+  if (sequencePath !== null) {
+    const stageId = Number(sequencePath[1])
+    const current = api.sequences[stageId] ?? { stageId, enabled: false, businessHours: true, steps: [] }
+    const input = (body ?? {}) as { enabled?: boolean; businessHours?: boolean; steps?: SequenceStepInput[] }
+    const steps = (input.steps ?? current.steps).map((step) => ({
+      delayMinutes: step.delayMinutes,
+      channel: step.channel ?? 'email',
+      subject: step.subject ?? '',
+      body: step.body,
+      sendMode: step.sendMode ?? 'draft',
+    }))
+    if (sequencePath[2] !== undefined && method === 'POST') {
+      return jsonResponse(200, {
+        steps: steps.map((step) => ({
+          subject: step.subject.replaceAll('{{lead.name}}', 'Sample Applicant'),
+          body: step.body.replaceAll('{{lead.name}}', 'Sample Applicant'),
+          error: null,
+        })),
+      })
+    }
+    if (method === 'GET') return jsonResponse(200, { sequence: current })
+    if (method === 'PATCH') {
+      const bad = steps.findIndex((step) => step.channel === 'email' && step.subject.trim() === '')
+      if (bad !== -1) return jsonResponse(400, { error: 'invalid_step', step: bad })
+      api.sequences[stageId] = {
+        stageId,
+        enabled: input.enabled ?? current.enabled,
+        businessHours: input.businessHours ?? current.businessHours,
+        steps,
+      }
+      return jsonResponse(200, { sequence: api.sequences[stageId] })
+    }
+  }
+  const leadSequencePath = /^\/api\/v1\/leads\/(\d+)\/sequence(\/stop)?$/.exec(path)
+  if (leadSequencePath !== null) {
+    const leadId = Number(leadSequencePath[1])
+    const run = api.leadRuns[leadId]
+    if (leadSequencePath[2] !== undefined && method === 'POST' && run !== undefined && run.status === 'active') {
+      api.leadRuns[leadId] = { ...run, status: 'stopped', stopReason: 'stopped_by_person', nextAt: null }
+    }
+    return jsonResponse(200, { run: api.leadRuns[leadId] ?? null })
+  }
   if (/^\/api\/v1\/leads\/\d+\/channels$/.test(path) && method === 'GET') {
     return jsonResponse(200, { channels: api.leadChannels })
   }
@@ -2512,6 +2558,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     leadChannels: [],
     telegram: { connected: false, botUsername: null },
     gateway: { connected: false, url: null, inboundUrl: null },
+    sequences: {},
+    leadRuns: {},
     aiApiKey: '',
     aiBriefs: {},
     aiFieldsAnswer: { status: 200, body: { suggestions: [] } },

@@ -454,6 +454,11 @@ ordinary queue, approval and channel rules apply. The timeline records
 renders every step for the sample lead first, and turning one off stops its
 runs at once.
 
+In the PWA (14.2), Funnel settings → Follow-ups edits one stage's sequence at a
+time (wait, channel, subject for email, message, "Send on its own") with a
+preview per step; a lead page shows its latest run with a "Stop follow-ups"
+button, and the timeline labels each step.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

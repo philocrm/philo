@@ -365,7 +365,7 @@ out below: one cadence per stage, previewed like rules.
 - [x] 14.0 New ADR: steps and delays, stop on reply, stage change or
       opt-out, business hours, optional approval per step (ADR-0035)
 - [x] 14.1 Service, REST, SDK and MCP
-- [ ] 14.2 PWA sequence editor and per-lead status
+- [x] 14.2 PWA sequence editor and per-lead status
 
 ## Phase 15: booking links
 

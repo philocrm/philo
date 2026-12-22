@@ -30,6 +30,11 @@ import {
   type FieldSuggestion,
   type NextStepSuggestion,
   type LeadChannel,
+  type LeadSequenceRun,
+  type SequenceStepInput,
+  type SequenceStepPreview,
+  type StageSequence,
+  type StageSequencePatch,
   type TelegramSettings,
   type GatewaySettings,
   type EmailSettings,
@@ -88,6 +93,12 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  LeadSequenceRun,
+  SequenceStep,
+  SequenceStepInput,
+  SequenceStepPreview,
+  StageSequence,
+  StageSequencePatch,
   AiSettings,
   LeadBrief,
   FieldSuggestion,
@@ -1189,4 +1200,40 @@ export function updateView(id: number, input: Partial<SavedViewInput>): Promise<
 
 export function deleteView(id: number): Promise<void> {
   return philo.views.delete(id)
+}
+
+/** A stage's follow-up sequence — ADR-0035. */
+export function fetchStageSequence(stageId: number, signal?: AbortSignal): Promise<StageSequence> {
+  return philo.stages.sequence(stageId, signal)
+}
+
+/** Admin only. `steps` replaces them all. */
+export function saveStageSequence(stageId: number, patch: StageSequencePatch): Promise<StageSequence> {
+  return philo.stages.setSequence(stageId, patch)
+}
+
+export function previewStageSequence(stageId: number, steps: SequenceStepInput[], leadId?: number): Promise<SequenceStepPreview[]> {
+  return philo.stages.previewSequence(stageId, { steps, leadId })
+}
+
+export function fetchLeadSequence(leadId: number, signal?: AbortSignal): Promise<LeadSequenceRun | null> {
+  return philo.leads.sequence(leadId, signal)
+}
+
+export function stopLeadSequence(leadId: number): Promise<LeadSequenceRun | null> {
+  return philo.leads.stopSequence(leadId)
+}
+
+/** Why a sequence did not save, naming the step when the server did. */
+export function sequenceErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const step = typeof error.extra['step'] === 'number' ? (error.extra['step'] as number) + 1 : undefined
+    if (error.code === 'invalid_step') {
+      return `Step ${step ?? ''} is not complete: an email step needs a subject and every step needs a message and a wait of 0 to 90 days.`.replace('Step  ', 'A step ')
+    }
+    if (error.code === 'invalid_template') {
+      return `Step ${step ?? ''} has a placeholder that does not work. Check the {{ }} parts.`.replace('Step  ', 'A step ')
+    }
+  }
+  return apiErrorMessage(error)
 }

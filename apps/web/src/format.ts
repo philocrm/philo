@@ -225,6 +225,18 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
   if (event.type === 'message_drafted') {
     return { label: payload['kind'] === 'stage_email' ? 'Stage email drafted' : 'Email drafted', detail: 'Waiting for approval', body: undefined }
   }
+  if (event.type === 'sequence_started') {
+    return { label: 'Follow-ups started', detail: undefined, body: undefined }
+  }
+  if (event.type === 'sequence_step') {
+    const step = typeof payload['step'] === 'number' ? payload['step'] : undefined
+    const of = typeof payload['of'] === 'number' ? payload['of'] : undefined
+    const place = step === undefined ? 'Follow-up step' : of === undefined ? `Follow-up step ${step}` : `Follow-up step ${step} of ${of}`
+    return { label: place, detail: payload['draft'] === true ? 'Drafted for approval' : 'Queued to send', body: undefined }
+  }
+  if (event.type === 'sequence_stopped') {
+    return { label: 'Follow-ups stopped', detail: SEQUENCE_STOPS[text(payload['reason']) ?? ''], body: undefined }
+  }
   if (event.type === 'channel_opt_out') {
     return { label: 'Opted out', detail: `of ${channelName(text(payload['channel']) ?? '')}`, body: undefined }
   }
@@ -315,6 +327,17 @@ export function formatDuration(seconds: number): string {
 }
 
 /** A channel's name for people — ADR-0034. */
+/** Why follow-ups stopped, for the timeline — ADR-0035. */
+const SEQUENCE_STOPS: Record<string, string> = {
+  stage_changed: 'Moved to another stage',
+  replied: 'The lead replied',
+  unreachable: 'Not reachable on the step’s channel',
+  spam: 'Marked as spam',
+  render_failed: 'A step could not be filled in',
+  stopped_by_person: 'Stopped by hand',
+  sequence_off: 'The sequence was turned off',
+}
+
 export function channelName(channel: string): string {
   if (channel === 'email') return 'email'
   if (channel === 'telegram') return 'Telegram'

@@ -15,6 +15,7 @@ import { FunnelFields } from './FunnelFields.tsx'
 import { FormBuilder } from './FormBuilder.tsx'
 import { FunnelImport } from './FunnelImport.tsx'
 import { FunnelRules } from './FunnelRules.tsx'
+import { FunnelSequences } from './FunnelSequences.tsx'
 import { funnelsChanged, listedLeadCount, selectFunnel, useFunnels, useSelectedFunnel } from './FunnelPicker.tsx'
 import { IntakeDetails } from './IntakeDetails.tsx'
 import { Link, navigate } from './router.tsx'
@@ -32,6 +33,7 @@ export const FUNNEL_SECTIONS = {
   fields: 'Fields',
   checklist: 'Checklist',
   rules: 'Rules',
+  sequences: 'Follow-ups',
   tracking: 'Ad tracking',
   emails: 'Email templates',
   import: 'Import leads',
@@ -122,6 +124,9 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
             <FunnelChecklist key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
           )}
           {section === 'rules' && <FunnelRules key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />}
+          {section === 'sequences' && (
+            <FunnelSequences key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
+          )}
           {section === 'tracking' && (
             <FunnelConversions key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
           )}
