@@ -188,12 +188,6 @@ async function newestWords(ctx: PhiloTenantContext, chat: ChatRow): Promise<stri
   return last === undefined ? '' : JSON.stringify([last.direction, last.at, last.body])
 }
 
-/** The chat's newest message, told apart by what stays the same when the chat joins a lead. */
-async function newestWords(ctx: PhiloTenantContext, chat: ChatRow): Promise<string> {
-  const [last] = await chatMessages(ctx.db, chat, 1)
-  return last === undefined ? '' : JSON.stringify([last.direction, last.at, last.body])
-}
-
 export interface ResponderDeps {
   ai: AiDeps
   messages: MessageDeps
