@@ -139,6 +139,7 @@ export async function createTestApp(
     channels?: ReadonlyMap<string, ChannelDriver> | undefined
     channelFetch?: typeof fetch | undefined
     channelDelivery?: import('../../src/webhooks/deliver.ts').DeliveryTuning | undefined
+    calendarTuning?: import('../../src/bookings/caldav.ts').CalendarTuning | undefined
     trustProxy?: boolean
     liveFeed?: LiveFeed | undefined
     liveTuning?: LiveTuning | undefined
@@ -182,6 +183,7 @@ export async function createTestApp(
     channels: options.channels,
     channelFetch: options.channelFetch,
     channelDelivery: options.channelDelivery,
+    calendarTuning: options.calendarTuning,
     liveTuning: options.liveTuning,
     webhookTuning: options.webhookTuning,
     conversionTuning: options.conversionTuning,

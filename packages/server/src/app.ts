@@ -21,6 +21,7 @@ import { createFunnelRoutes } from './funnels/routes.ts'
 import { createFormRoutes } from './forms/routes.ts'
 import { createFormPageRoutes } from './forms/public.ts'
 import { createBookingPageRoutes } from './bookings/public.ts'
+import { calendarBusy, type CalendarTuning } from './bookings/caldav.ts'
 import { createBookingRoutes, createBookingTypeRoutes } from './bookings/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
@@ -248,6 +249,8 @@ export interface AppOptions {
   channelFetch?: typeof fetch | undefined
   /** How the gateway channel reaches its URL (a resolver in tests). */
   channelDelivery?: DeliveryTuning | undefined
+  /** How booking pages read a meeting type's calendar — ADR-0036 (a resolver in tests). */
+  calendarTuning?: CalendarTuning | undefined
 }
 
 /**
@@ -482,6 +485,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       tenant: options.tenant,
       createSender: options.createEmailSender,
       trustProxy: options.trustProxy,
+      external: calendarBusy(options.calendarTuning),
     }),
   )
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.

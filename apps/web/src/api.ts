@@ -1289,6 +1289,7 @@ const BOOKING_ERRORS: Record<string, string> = {
     'The weekly hours are not valid. Write each day as times like 09:00-12:00, 13:00-17:00, with no overlaps.',
   invalid_stage: 'That stage is not in this funnel.',
   invalid_host: 'That person cannot host meetings.',
+  invalid_caldav_url: 'The calendar address must be a full http:// or https:// address.',
   too_many_types: 'There are already 50 meeting types.',
   already_cancelled: 'That meeting was already cancelled.',
 }

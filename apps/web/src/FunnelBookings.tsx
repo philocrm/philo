@@ -38,6 +38,11 @@ interface Draft {
   stageId: string
   enabled: boolean
   hours: Record<string, string>
+  /** A new calendar URL; empty keeps whatever is stored. */
+  calendar: string
+  /** Whether a calendar URL is stored, and whether to remove it. */
+  calendarSet: boolean
+  removeCalendar: boolean
 }
 
 const WEEKDAYS: WeeklyAvailability = {
@@ -66,6 +71,9 @@ function toDraft(type: BookingType | undefined): Draft {
       stageId: '',
       enabled: true,
       hours: hoursOf(WEEKDAYS),
+      calendar: '',
+      calendarSet: false,
+      removeCalendar: false,
     }
   }
   return {
@@ -80,6 +88,9 @@ function toDraft(type: BookingType | undefined): Draft {
     stageId: type.stageId === null ? '' : String(type.stageId),
     enabled: type.enabled,
     hours: hoursOf(type.availability),
+    calendar: '',
+    calendarSet: type.caldavSet,
+    removeCalendar: false,
   }
 }
 
@@ -104,6 +115,11 @@ function toInput(draft: Draft): BookingTypeInput & { slug: string; name: string;
     stageId: draft.stageId === '' ? null : Number(draft.stageId),
     enabled: draft.enabled,
     availability,
+    ...(draft.calendar.trim() !== ''
+      ? { caldavUrl: draft.calendar.trim() }
+      : draft.removeCalendar
+        ? { caldavUrl: null }
+        : {}),
   }
 }
 
@@ -377,6 +393,30 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
           ))}
         </select>
       </label>
+      <label className="field">
+        <span className="field-label">Calendar to check for busy times (optional)</span>
+        <input
+          type="url"
+          maxLength={2000}
+          value={draft.calendar}
+          placeholder={draft.calendarSet ? 'A calendar is set. Paste a new address to replace it.' : 'https://'}
+          onChange={(event) => change({ calendar: event.target.value })}
+        />
+        <span className="hint">
+          A CalDAV calendar address, or a calendar app's private iCal address. Put a username and password in the
+          address if it needs them (https://name:password@…). Philo only reads it, and never shows it again.
+        </span>
+      </label>
+      {draft.calendarSet && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.removeCalendar}
+            onChange={(event) => change({ removeCalendar: event.target.checked })}
+          />
+          <span>Stop checking the calendar</span>
+        </label>
+      )}
       <label className="check">
         <input
           type="checkbox"

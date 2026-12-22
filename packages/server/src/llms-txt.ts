@@ -395,7 +395,8 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   caldavSet, enabled, url }\`. \`availability\` maps weekday \`"0"\` (Sunday)
   to \`"6"\` to windows like \`"09:00-17:00"\` on the business's clock. POST,
   PATCH /booking-types/{id} and DELETE are admin only; \`caldavUrl\` is
-  write-only. Errors: \`invalid_slug\`, \`slug_taken\`,
+  write-only: a CalDAV calendar or an iCal feed whose busy times are left out
+  of the page; put credentials in the URL. Errors: \`invalid_slug\`, \`slug_taken\`,
   \`invalid_availability\`, \`invalid_stage\` (another funnel's),
   \`invalid_host\`.
 - GET /leads/{id}/bookings — \`{ bookings }\`, newest first, each

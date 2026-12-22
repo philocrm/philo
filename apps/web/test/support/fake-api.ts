@@ -2154,7 +2154,7 @@ async function handle(
   if (path === '/api/v1/booking-types' && method === 'GET') return jsonResponse(200, { types: api.bookingTypes })
   const typePath = /^\/api\/v1\/booking-types(?:\/(\d+))?$/.exec(path)
   if (typePath !== null) {
-    const input = (body ?? {}) as Partial<BookingType> & { slug?: string }
+    const { caldavUrl, ...input } = (body ?? {}) as Partial<BookingType> & { slug?: string; caldavUrl?: string | null }
     if (input.slug !== undefined && api.bookingTypes.some((type) => type.slug === input.slug && type.id !== Number(typePath[1]))) {
       return jsonResponse(409, { error: 'slug_taken' })
     }
@@ -2173,7 +2173,7 @@ async function handle(
         location: input.location ?? '',
         hostUserId: input.hostUserId ?? null,
         stageId: input.stageId ?? null,
-        caldavSet: false,
+        caldavSet: typeof caldavUrl === 'string' && caldavUrl !== '',
         enabled: input.enabled ?? true,
         url: `http://localhost:3000/b/${input.slug ?? ''}`,
       }
@@ -2184,6 +2184,7 @@ async function handle(
     if (index === -1) return jsonResponse(404, { error: 'not_found' })
     if (method === 'PATCH') {
       const updated = { ...api.bookingTypes[index]!, ...input } as BookingType
+      if (caldavUrl !== undefined) updated.caldavSet = caldavUrl !== null && caldavUrl !== ''
       updated.url = `http://localhost:3000/b/${updated.slug}`
       api.bookingTypes[index] = updated
       return jsonResponse(200, { type: updated })

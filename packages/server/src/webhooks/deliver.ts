@@ -91,6 +91,59 @@ export function post(url: URL, headers: Record<string, string>, body: string, tu
   })
 }
 
+export interface GuardedAnswer {
+  status: number
+  contentType: string
+  body: string
+}
+
+/**
+ * One request that reads the answer, with the same address guard as a
+ * delivery — used to read a calendar (ADR-0036). Redirects are not followed;
+ * an answer longer than `maxBytes` is refused rather than cut.
+ */
+export function fetchGuarded(
+  url: URL,
+  init: { method: string; headers: Record<string, string>; body?: string | undefined; maxBytes: number },
+  tuning: DeliveryTuning,
+): Promise<GuardedAnswer> {
+  const literal = url.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(literal) !== 0 && isForbidden(literal)) return Promise.reject(new Error(REFUSED))
+  const headers = { ...init.headers }
+  if (init.body !== undefined) headers['Content-Length'] = String(Buffer.byteLength(init.body))
+  const options: RequestOptions = {
+    method: init.method,
+    headers,
+    lookup: guardedLookup(tuning.resolve ?? resolveAll),
+    signal: AbortSignal.timeout(tuning.timeoutMs ?? TIMEOUT_MS),
+  }
+  return new Promise((resolve, reject) => {
+    const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, options, (res) => {
+      const chunks: Buffer[] = []
+      let size = 0
+      res.on('data', (chunk: Buffer) => {
+        size += chunk.length
+        if (size > init.maxBytes) {
+          res.destroy()
+          reject(new Error('answer too large'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      res.on('end', () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          contentType: String(res.headers['content-type'] ?? ''),
+          body: Buffer.concat(chunks).toString('utf8'),
+        }),
+      )
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end(init.body)
+  })
+}
+
 /** What a receiver verifies: HMAC-SHA256 over `<timestamp>.<body>` — ADR-0010. */
 export function signPayload(secret: string, timestamp: string, body: string): string {
   return `sha256=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`

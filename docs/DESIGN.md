@@ -487,6 +487,16 @@ sequence steps. In the PWA, funnel settings have a "Booking links" section
 and their own links to copy. The panel is hidden when there are no types and
 no meetings.
 
+A meeting type may name a calendar to check (`bookings/caldav.ts`, 15.3).
+Philo sends a CalDAV `free-busy-query` REPORT, where the server expands
+recurrences. If the answer has no free/busy, it reads the URL as an iCalendar
+feed (a calendar app's private address) and expands DAILY and WEEKLY rules
+itself, with EXDATE and moved occurrences. Credentials ride in the URL and go
+out as Basic auth; the URL is write-only. Requests use the webhook address
+guard (link-local and metadata addresses refused, no redirects), a 5-second
+timeout and a 2 MB cap. Answers are kept a minute. A calendar that cannot be
+read is logged by host only and leaves bookings open rather than closing them.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

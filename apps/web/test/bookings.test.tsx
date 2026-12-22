@@ -119,3 +119,25 @@ describe('Meetings on a lead', () => {
     expect(actorLabel('sequence:3', TEST_USER.id)).toBe('Follow-ups')
   })
 })
+
+describe('Booking calendar setting', () => {
+  it('stores a calendar address without showing it again, and can remove it', async () => {
+    const api = installFakeApi()
+    render(<FunnelSettings section="bookings" onSessionExpired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a meeting type' }))
+    fireEvent.change(screen.getByLabelText('Name', { exact: true }), { target: { value: 'Intro' } })
+    fireEvent.change(screen.getByLabelText(/^Calendar to check for busy times/), {
+      target: { value: 'https://me:pw@cal.example.com/dav/' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Intro' }))
+    expect(api.bookingTypes[0]!.caldavSet).toBe(true)
+    const field = screen.getByLabelText(/^Calendar to check for busy times/) as HTMLInputElement
+    expect(field.value).toBe('')
+    expect(field.placeholder).toMatch(/A calendar is set/)
+    fireEvent.click(screen.getByLabelText('Stop checking the calendar'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('button', { name: 'Edit Intro' })
+    expect(api.bookingTypes[0]!.caldavSet).toBe(false)
+  })
+})
