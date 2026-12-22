@@ -86,6 +86,15 @@ push will work at all.
 **Full-text search** over names, contact details, every answer a form
 submitted, and every detail added since.
 
+**And the rest of the job**, each one optional: forms Philo serves for you,
+typed fields and rules, timed follow-ups, booking links with calendar
+invites, Telegram and other message channels, first-party website activity, a
+chat button with a shared desk, AI that proposes and never acts alone, a
+private portal where each lead sees their status and sends what's missing,
+reports, CSV import and export, scheduled backups, two-step sign-in with
+passkeys, an audit log, and Spanish as well as English.
+[docs/GUIDE.md](docs/GUIDE.md) walks through each one.
+
 ![A lead and its timeline](docs/images/lead-detail.png)
 
 ## Agent-usable from day one
@@ -117,11 +126,13 @@ Underneath both the app and MCP is a conventional REST API at `/api/v1`, and
 A headless API server that also hosts the identity provider; a TypeScript SDK
 that tracks it; and two clients of that SDK — the Vite/React PWA for people and
 the MCP server for agents. The container runs all of them in one Node process on
-one origin, over one SQLite file. TypeScript and Hono throughout, Drizzle for the
-schema, SQLite FTS5 for search. All state — the database, attached files, and the secrets Philo
-generates for itself — lives in one directory, so **backup is copying that directory**.
-That includes attached files and anything sensitive you record about a lead, so
-protect the directory and its backups the way you would the records themselves.
+one origin, over one SQLite file by default, or Postgres if you prefer.
+TypeScript and Hono throughout, Drizzle for the schema, full-text search in
+the database. By default all state (the database, attached files, and the keys
+Philo generates for itself) lives in one directory. Scheduled backups write the
+whole instance, rows and files, to a folder or an S3 bucket. That includes
+anything sensitive you record about a lead, so protect the data and its
+backups the way you would the records themselves.
 
 The reasoning is written down: [docs/DESIGN.md](docs/DESIGN.md) for the
 architecture, [docs/adr/](docs/adr/) for the contested calls.
@@ -130,6 +141,7 @@ architecture, [docs/adr/](docs/adr/) for the contested calls.
 
 | | |
 |---|---|
+| [docs/GUIDE.md](docs/GUIDE.md) | Using it: funnels, forms, messages, meetings, chat, the lead portal |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Running it, HTTPS, environment variables, backup, upgrades |
 | [docs/EMAIL.md](docs/EMAIL.md) | SMTP setup, Resend walkthrough, deliverability, templates |
 | [docs/DESIGN.md](docs/DESIGN.md) | Product and architecture |
@@ -144,8 +156,11 @@ architecture, [docs/adr/](docs/adr/) for the contested calls.
 Every MVP feature shipped in `v0.1.0`: intake, leads and funnel, the PWA,
 push, email, API keys, MCP, and the OAuth server. `v0.2.0` makes the server
 headless, with `@philo/sdk` as the client the PWA and MCP use, and `v0.3.0`
-lets MCP clients create, update, reorder and delete pipeline stages. Run the latest
-release unless you want `main`, which `:edge` tracks.
+lets MCP clients create, update, reorder and delete pipeline stages. `v0.12.0`
+adds Postgres, S3 file storage and moving an install between them. Everything
+in [docs/ROADMAP.md](docs/ROADMAP.md) since then is on `main` and will ship in
+the next release. Run the latest release unless you want `main`, which `:edge`
+tracks.
 
 ## Naming
 
