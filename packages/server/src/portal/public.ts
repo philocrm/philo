@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto'
 import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { clientKey } from '../client-key.ts'
 import { readEmailSettings } from '../email/settings.ts'
+import type { AttachmentQuota } from '../leads/attachments.ts'
 import { pageHeaders } from '../forms/page.ts'
 import { TokenBucket } from '../intake/rate-limit.ts'
+import { MAX_PAGE_BODY_BYTES } from '../intake/routes.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { renderPortalBusy, renderPortalGone, renderPortalPage } from './page.ts'
+import { portalForm, submitPortalAnswers } from './answers.ts'
 import { openPortal, portalStatus } from './service.ts'
 
 /*
@@ -20,13 +24,16 @@ export interface PortalPageDeps {
   tenant: PhiloTenantContext
   trustProxy?: boolean | undefined
   now?: (() => Date) | undefined
+  /** The per-lead file limits staff uploads use — answers count against the same. */
+  quota: AttachmentQuota
 }
+
 
 function nonce(): string {
   return randomBytes(16).toString('base64')
 }
 
-function html(c: Context, body: string, nonceValue: string, status: 200 | 404 | 429 = 200) {
+function html(c: Context, body: string, nonceValue: string, status: 200 | 400 | 404 | 413 | 429 = 200) {
   const headers = pageHeaders({ nonce: nonceValue, origins: [], redirectUrl: null })
   // The token is in the address: no other site may frame the page.
   headers['Content-Security-Policy'] = (headers['Content-Security-Policy'] ?? '').replace(
@@ -48,7 +55,40 @@ export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
     const visit = await openPortal(deps.tenant.db, c.req.param('token'), now())
     const status = visit === undefined ? undefined : await portalStatus(deps.tenant.db, visit.leadId)
     if (status === undefined) return html(c, renderPortalGone(n, language), n, 404)
-    return html(c, renderPortalPage({ nonce: n, language, businessName, status }), n)
+    const form = await portalForm(deps.tenant.db, visit!.leadId)
+    const needed = { action: c.req.path, questions: form.questions, fields: form.fields, sent: c.req.query('sent') === '1' }
+    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed }), n)
+  })
+
+  const limit = bodyLimit({
+    maxSize: MAX_PAGE_BODY_BYTES,
+    onError: (c) => c.text('Too large', 413),
+  })
+  routes.post('/:token', limit, async (c) => {
+    const n = nonce()
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
+    if (!bucket.take(clientKey(c, deps.trustProxy))) return html(c, renderPortalBusy(n, language), n, 429)
+    const visit = await openPortal(deps.tenant.db, c.req.param('token'), now())
+    const status = visit === undefined ? undefined : await portalStatus(deps.tenant.db, visit.leadId)
+    if (status === undefined) return html(c, renderPortalGone(n, language), n, 404)
+    let raw: Record<string, string | File | (string | File)[]>
+    try {
+      raw = await c.req.parseBody({ all: true })
+    } catch {
+      raw = {}
+    }
+    const result = await submitPortalAnswers(deps.tenant, visit!.leadId, raw, { quota: deps.quota, language })
+    // Saved: back to the page by GET, so a reload never posts twice.
+    if (result.ok) return c.redirect(`${c.req.path}?sent=1`, 303)
+    const form = await portalForm(deps.tenant.db, visit!.leadId)
+    const needed = {
+      action: c.req.path,
+      questions: form.questions,
+      fields: form.fields,
+      values: result.values,
+      errors: result.errors,
+    }
+    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed }), n, 400)
   })
 
   return routes

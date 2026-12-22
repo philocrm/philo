@@ -433,7 +433,7 @@ missing questions, uploads requested files, or reschedules. No
 compliance-mandated forms.
 
 - [x] 19.0 ADR-0041
-- [ ] 19.1 Portal (ADR-0041; 19.1a links, status page and settings done)
+- [ ] 19.1 Portal (ADR-0041; 19.1a links, status page and settings done; 19.1b requests and answers done)
 
 ## Hosted modules with no core phase
 

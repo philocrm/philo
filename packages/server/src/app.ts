@@ -547,7 +547,14 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     }),
   )
   // The lead portal — ADR-0041. Public: the link is the credential.
-  app.route('/p', createPortalPageRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))
+  app.route(
+    '/p',
+    createPortalPageRoutes({
+      tenant: options.tenant,
+      trustProxy: options.trustProxy,
+      quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+    }),
+  )
   // Website activity — ADR-0037. The script is public; page views only from listed sites.
   app.route('/t.js', createTrackingScriptRoutes())
   app.route('/api/t', createTrackingRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))

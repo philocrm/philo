@@ -80,6 +80,7 @@ const PUBLIC_ROUTES = new Set([
   'POST /b/cancel/:token',
   // The lead portal — ADR-0041: the token in the path is the credential.
   'GET /p/:token',
+  'POST /p/:token',
   'POST /oauth/register',
   'GET /oauth/authorize',
   'POST /oauth/authorize',

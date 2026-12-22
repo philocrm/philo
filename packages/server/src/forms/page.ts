@@ -317,3 +317,25 @@ export function pageHeaders(options: {
     ].join('; '),
   }
 }
+
+/** The form's look, for other public pages that ask questions — the portal (ADR-0041). */
+export function formStyles(accent: string = DEFAULT_ACCENT): string {
+  return styles(accent, false)
+}
+
+/** Questions rendered as the form page renders them, for pages that post elsewhere. */
+export function questionsHtml(
+  questions: FormQuestion[],
+  input: Pick<PageInput, 'fields' | 'values' | 'errors' | 'language'>,
+): string {
+  const page = {
+    ...input,
+    definition: { questions } as FormDefinition,
+    businessName: '',
+    action: '',
+    token: '',
+    nonce: '',
+    carried: {},
+  } satisfies PageInput
+  return questions.map((question) => questionHtml(question, page)).join('')
+}

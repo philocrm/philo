@@ -431,6 +431,10 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   Templates may use \`{{portal_link}}\`, which reuses the live link and keeps
   it alive. Stages take \`portalLabel\` and \`portalMessage\` (PATCH
   /stages/{id}): what a lead sees as their status; empty shows a neutral line.
+  \`portalRequests\` \`{ fields: [fieldKey], files: [{ id, label, help,
+  accept: documents|images|any }] }\` asks the lead for what is still missing;
+  answers land in the lead's fields and attachments, with a
+  \`portal_answered\` timeline event (keys only; actor \`lead\`).
   Admins configure it at GET/PATCH /settings/portal: \`{ enabled, linkDays }\`.
 - GET /chats?status=open|closed|all — website chats, ADR-0038: \`{ chats }\`,
   each \`{ id, status, leadId, leadName, origin, createdAt, lastAt }\`; a

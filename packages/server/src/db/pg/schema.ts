@@ -116,6 +116,8 @@ export const stages = pgTable(
     /** What a lead sees on the portal while here; null shows a neutral line — ADR-0041. */
     portalLabel: text('portal_label'),
     portalMessage: text('portal_message'),
+    /** JSON `{ fields, files }`: what the portal asks a lead here for, while still missing — ADR-0041. */
+    portalRequests: text('portal_requests'),
   },
   (table) => [index('stages_pipeline_position_idx').on(table.pipelineId, table.position)],
 )
@@ -379,6 +381,7 @@ export const leadEvents = pgTable(
         'booking_cancelled',
         'site_visited',
         'chat_started',
+        'portal_answered',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),

@@ -7,11 +7,13 @@ import {
   type BoardColumn,
   type FieldDefinition,
   type LeadRecord,
+  type PortalRequests,
   type StageRecord,
 } from './api.ts'
 import { formatDateTime, leadContact, leadTitle } from './format.ts'
 import { GripIcon, MoreIcon, PlusIcon } from './icons.tsx'
 import { Menu } from './Menu.tsx'
+import { PortalRequestsEditor } from './PortalRequestsEditor.tsx'
 import { Link } from './router.tsx'
 import { STAGE_ATTRIBUTE, useTouchDrag } from './touchDrag.ts'
 
@@ -46,7 +48,14 @@ export interface StageColumnProps {
   onCreateLead: (stageId: number, lead: QuickLead) => Promise<boolean>
   onEditStage: (
     id: number,
-    patch: { name: string; isTerminal: boolean; askFieldId: number | null; portalLabel: string; portalMessage: string },
+    patch: {
+      name: string
+      isTerminal: boolean
+      askFieldId: number | null
+      portalLabel: string
+      portalMessage: string
+      portalRequests: PortalRequests
+    },
   ) => Promise<boolean>
   /**
    * The funnel's typed fields, which a stage may ask for when a lead moves in
@@ -88,6 +97,7 @@ export function StageColumn({
   const [askFieldId, setAskFieldId] = useState<number | null>(stage.askFieldId)
   const [portalLabel, setPortalLabel] = useState(stage.portalLabel ?? '')
   const [portalMessage, setPortalMessage] = useState(stage.portalMessage ?? '')
+  const [portalRequests, setPortalRequests] = useState<PortalRequests>(stage.portalRequests)
   const [over, setOver] = useState(false)
 
   // The whole column follows the finger, though only the grip starts the drag.
@@ -112,6 +122,7 @@ export function StageColumn({
     setAskFieldId(stage.askFieldId)
     setPortalLabel(stage.portalLabel ?? '')
     setPortalMessage(stage.portalMessage ?? '')
+    setPortalRequests(stage.portalRequests)
     setEditing(true)
   }
 
@@ -121,7 +132,7 @@ export function StageColumn({
     // Enter in the name box submits too, and the Save button being disabled does
     // not stop it — so the in-flight check belongs here, not only on the button.
     if (busy || trimmed === '') return
-    if (await onEditStage(stage.id, { name: trimmed, isTerminal, askFieldId, portalLabel, portalMessage })) {
+    if (await onEditStage(stage.id, { name: trimmed, isTerminal, askFieldId, portalLabel, portalMessage, portalRequests })) {
       setEditing(false)
     }
   }
@@ -248,7 +259,12 @@ export function StageColumn({
                 </span>
               </div>
             )}
-            <details className="stage-portal" open={portalLabel !== '' || portalMessage !== ''}>
+            <details className="stage-portal" open={
+                portalLabel !== '' ||
+                portalMessage !== '' ||
+                portalRequests.fields.length > 0 ||
+                portalRequests.files.length > 0
+              }>
               <summary>{translate('portal', 'stageSection')}</summary>
               <label className="field">
                 <span className="field-label">{translate('portal', 'stageLabel')}</span>
@@ -271,6 +287,12 @@ export function StageColumn({
                   onChange={(event) => setPortalMessage(event.target.value)}
                 />
               </label>
+              <PortalRequestsEditor
+                stageId={stage.id}
+                fields={fields}
+                value={portalRequests}
+                onChange={setPortalRequests}
+              />
             </details>
             <div className="stage-form-actions">
               <button type="submit" disabled={busy || name.trim() === ''}>

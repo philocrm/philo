@@ -1,4 +1,6 @@
-import { escapeHtml } from '../forms/page.ts'
+import type { FieldDefinition } from '../fields/service.ts'
+import type { FormQuestion } from '../forms/definition.ts'
+import { escapeHtml, formStyles, questionsHtml } from '../forms/page.ts'
 import { translator } from '../i18n/catalog.ts'
 import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 import type { PortalStatus } from './service.ts'
@@ -8,11 +10,10 @@ import type { PortalStatus } from './service.ts'
  * JavaScript off, styled like the form and booking pages.
  */
 
-const STYLE = `*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1f24;background:#f4f5f7}
-main{max-width:40rem;margin:2rem auto;padding:2rem;background:#fff;border-radius:12px}h1{font-size:1.5rem;margin:0 0 .25rem}
+const STYLE = `${formStyles()}
 h2{font-size:1.1rem;margin:1.5rem 0 .5rem}.business{margin:0 0 1rem;color:#5b6170;font-size:.9rem}
 .status{border-left:4px solid #2457d6;padding:.25rem 0 .25rem 1rem;margin:0 0 1rem}.status strong{display:block;font-size:1.1rem}
-.status p{margin:.25rem 0 0;white-space:pre-line}a{color:#2457d6}`
+.status p{margin:.25rem 0 0;white-space:pre-line}a{color:#2457d6}.sent{color:#1d6b35;font-weight:600}`
 
 function shell(title: string, nonce: string, body: string, language: Language): string {
   return `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main></body></html>`
@@ -23,6 +24,34 @@ export interface PortalPageInput {
   language: Language
   businessName: string
   status: PortalStatus
+  /** The stage's open requests, if any — 19.1b. */
+  needed?: PortalNeeded | undefined
+}
+
+export interface PortalNeeded {
+  /** Where the answers post: the page's own address. */
+  action: string
+  questions: FormQuestion[]
+  fields: FieldDefinition[]
+  values?: Record<string, string[]> | undefined
+  errors?: Record<string, string> | undefined
+  /** Just saved: thank the lead above whatever is still open. */
+  sent?: boolean | undefined
+}
+
+function neededHtml(needed: PortalNeeded, language: Language): string {
+  const t = translator(language)
+  const thanks = needed.sent === true ? `<p class="sent" role="status">${escapeHtml(t('portal', 'sent'))}</p>` : ''
+  if (needed.questions.length === 0) return thanks
+  const formError = needed.errors?.['_form']
+  const summary = formError === undefined ? '' : `<p class="summary" role="alert">${escapeHtml(formError)}</p>`
+  const questions = questionsHtml(needed.questions, {
+    fields: needed.fields,
+    values: needed.values,
+    errors: needed.errors,
+    language,
+  })
+  return `${thanks}<h2>${escapeHtml(t('portal', 'neededHeading'))}</h2><p class="intro">${escapeHtml(t('portal', 'neededIntro'))}</p>${summary}<form method="post" enctype="multipart/form-data" action="${escapeHtml(needed.action)}" aria-label="${escapeHtml(t('portal', 'neededHeading'))}">${questions}<button type="submit">${escapeHtml(t('portal', 'send'))}</button></form>`
 }
 
 export function renderPortalPage(input: PortalPageInput): string {
@@ -41,7 +70,9 @@ export function renderPortalPage(input: PortalPageInput): string {
   return shell(
     t('portal', 'title'),
     input.nonce,
-    `${business}<h1>${escapeHtml(t('portal', 'title'))}</h1>${hello}<h2>${escapeHtml(t('portal', 'statusHeading'))}</h2>${status}`,
+    `${business}<h1>${escapeHtml(t('portal', 'title'))}</h1>${hello}<h2>${escapeHtml(t('portal', 'statusHeading'))}</h2>${status}${
+      input.needed === undefined ? '' : neededHtml(input.needed, input.language)
+    }`,
     input.language,
   )
 }

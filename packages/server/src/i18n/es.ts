@@ -157,6 +157,13 @@ export const es: PartialCatalog = {
     andMore: '{names} y {count} más',
   },
   portal: {
+    neededHeading: 'Lo que aún necesitamos',
+    neededIntro: 'Lo que puedas enviar ahora nos ahorra ir y venir. Deja en blanco lo que aún no tengas.',
+    send: 'Enviar',
+    sent: 'Gracias, ya lo recibimos.',
+    doesNotFit: 'Esa respuesta no encaja con la pregunta. Revísala e inténtalo de nuevo.',
+    nothingSent: 'Responde al menos una pregunta o añade un archivo.',
+    notSaved: 'No se pudo guardar. Inténtalo de nuevo en un momento.',
     title: 'Tu estado',
     hello: 'Hola, {name}:',
     statusHeading: 'Cómo va todo',

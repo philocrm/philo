@@ -157,6 +157,13 @@ export const en = {
     andMore: '{names} and {count} more',
   },
   portal: {
+    neededHeading: 'What we still need',
+    neededIntro: 'Anything you can send now saves a back-and-forth. Leave out what you do not have yet.',
+    send: 'Send',
+    sent: 'Thanks, we got it.',
+    doesNotFit: 'That does not fit this question. Check it and try again.',
+    nothingSent: 'Fill in at least one answer or add a file.',
+    notSaved: 'That did not save. Try again in a moment.',
     title: 'Your status',
     hello: 'Hi {name},',
     statusHeading: 'Where things stand',

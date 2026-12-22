@@ -450,7 +450,24 @@ export interface StageRecord {
   /** What a lead sees on the portal while in this stage, or null for a neutral line — ADR-0041. */
   portalLabel: string | null
   portalMessage: string | null
+  /** What the portal asks a lead here for while still missing — ADR-0041. */
+  portalRequests: PortalRequests
   leadCount: number
+}
+
+/** A named file a stage asks a lead to send on the portal. */
+export interface PortalFileRequest {
+  /** Lowercase letters, digits and underscores; names the request in timeline events. */
+  id: string
+  label: string
+  help: string | null
+  accept: 'documents' | 'images' | 'any'
+}
+
+/** Field keys of the stage's own funnel, and named files. */
+export interface PortalRequests {
+  fields: string[]
+  files: PortalFileRequest[]
 }
 
 /** A lead's portal link — ADR-0041. */

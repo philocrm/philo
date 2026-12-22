@@ -1,0 +1,1 @@
+ALTER TABLE `stages` ADD `portal_requests` text;

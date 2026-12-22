@@ -281,6 +281,15 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
       body: undefined,
     }
   }
+  if (event.type === 'portal_answered') {
+    const fields = Array.isArray(payload['fields']) ? payload['fields'].length : 0
+    const files = typeof payload['fileCount'] === 'number' ? payload['fileCount'] : 0
+    const parts = [
+      ...(fields > 0 ? [t('portalAnswers', { count: fields })] : []),
+      ...(files > 0 ? [t('portalFiles', { count: files })] : []),
+    ]
+    return { label: t('portalAnswered'), detail: parts.join(', ') || undefined, body: undefined }
+  }
   if (event.type === 'site_visited') {
     const path = text(payload['landingPath'])
     const from = text(payload['referrerHost'])

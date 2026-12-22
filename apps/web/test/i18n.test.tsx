@@ -30,6 +30,7 @@ const TRANSLATED_SCREENS = [
   'LeadSequence.tsx',
   'LeadVisits.tsx',
   'StageColumn.tsx',
+  'PortalRequestsEditor.tsx',
   'FunnelBoard.tsx',
   'Desk.tsx',
   'ChatSettings.tsx',

@@ -1,5 +1,6 @@
 import { ApiError, Transport, type TransportOptions } from './http.ts'
 import type {
+  PortalRequests,
   Account,
   AccountPatch,
   ChecklistItem,
@@ -727,6 +728,7 @@ export class PhiloClient {
         askFieldId?: number | null | undefined
         portalLabel?: string | null | undefined
         portalMessage?: string | null | undefined
+        portalRequests?: PortalRequests | null | undefined
       },
     ): Promise<StageRecord> => {
       const body = await this.#http.request<{ stage: StageRecord }>('PATCH', `${API}/stages/${id}`, patch)

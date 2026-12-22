@@ -43,6 +43,7 @@ import {
   type TrackingSettings,
   type TrackingSettingsPatch,
   type PortalLinkState,
+  type PortalRequests,
   type PortalSettings,
   type PortalSettingsPatch,
   type BackupSettings,
@@ -122,6 +123,7 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  PortalRequests,
   Language,
   TrackingSettings,
   PortalLinkState,
@@ -383,6 +385,7 @@ export function updateStage(
     askFieldId?: number | null
     portalLabel?: string | null
     portalMessage?: string | null
+    portalRequests?: PortalRequests | null
   },
 ): Promise<StageRecord> {
   return philo.stages.update(id, patch)

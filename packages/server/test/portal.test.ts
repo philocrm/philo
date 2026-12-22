@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { leads, portalLinks, settings } from '../src/db/schema.ts'
+import { leadAttachments, leadEvents, leads, portalLinks, settings, stages } from '../src/db/schema.ts'
 import { perTenant } from '../src/db/dialect.ts'
 import { openPortal, portalLinkContext, portalLinkForMessage } from '../src/portal/service.ts'
 import { cleanupTestApps, createTestApp, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
@@ -13,6 +13,12 @@ afterEach(async () => {
 
 function send(method: string, body: unknown, authorization: string): RequestInit {
   return { method, headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+function multipart(entries: [string, string | File][]): RequestInit {
+  const body = new FormData()
+  for (const [name, value] of entries) body.append(name, value)
+  return { method: 'POST', body }
 }
 
 async function setup(enabled = true) {
@@ -153,5 +159,118 @@ describe('the lead portal', () => {
     const page = await (await testApp.app.request(await issue(testApp, authorization, leadId))).text()
     expect(page).toContain('<html lang="es">')
     expect(page).toContain('Tenemos tus datos')
+  })
+
+  describe('requests', () => {
+    async function withRequests(testApp: TestApp, authorization: string, leadId: number) {
+      const stageId = await stageOf(testApp, leadId)
+      const [stage] = await testApp.db.select({ funnelId: stages.pipelineId }).from(stages).where(eq(stages.id, stageId))
+      for (const field of [
+        { key: 'years', label: 'Years driving', type: 'number' },
+        { key: 'licence', label: 'Licence class', type: 'select', options: ['A', 'B'] },
+      ]) {
+        const res = await testApp.app.request(
+          `/api/v1/funnels/${stage!.funnelId}/fields`,
+          send('POST', field, authorization),
+        )
+        expect(res.status).toBe(201)
+      }
+      const requests = {
+        fields: ['years', 'licence'],
+        files: [{ id: 'licence_scan', label: 'A photo of your licence', help: null, accept: 'images' }],
+      }
+      const patch = await testApp.app.request(
+        `/api/v1/stages/${stageId}`,
+        send('PATCH', { portalRequests: requests }, authorization),
+      )
+      expect(patch.status).toBe(200)
+      const { stage: saved } = (await patch.json()) as { stage: { portalRequests: unknown } }
+      expect(saved.portalRequests).toEqual(requests)
+      return stageId
+    }
+
+    it('refuses fields the funnel does not have', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      const stageId = await stageOf(testApp, leadId)
+      const res = await testApp.app.request(
+        `/api/v1/stages/${stageId}`,
+        send('PATCH', { portalRequests: { fields: ['nope'], files: [] } }, authorization),
+      )
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'invalid_portal_requests' })
+    })
+
+    it('asks for what is missing and stores the answers on the lead', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      await withRequests(testApp, authorization, leadId)
+      const path = await issue(testApp, authorization, leadId)
+      const page = await (await testApp.app.request(path)).text()
+      expect(page).toContain('What we still need')
+      expect(page).toContain('Years driving')
+      expect(page).toContain('A photo of your licence')
+      expect(page).toContain('enctype="multipart/form-data"')
+
+      const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])], 'licence.png', {
+        type: 'image/png',
+      })
+      const res = await testApp.app.request(
+        path,
+        multipart([
+          ['field__years', '7'],
+          ['file__licence_scan', png],
+        ]),
+      )
+      expect(res.status).toBe(303)
+      expect(res.headers.get('location')).toBe(`${path}?sent=1`)
+
+      const [lead] = await testApp.db.select({ fieldValues: leads.fieldValues }).from(leads).where(eq(leads.id, leadId))
+      expect(JSON.parse(lead!.fieldValues)).toMatchObject({ years: 7 })
+      const files = await testApp.db.select().from(leadAttachments).where(eq(leadAttachments.leadId, leadId))
+      expect(files).toHaveLength(1)
+      const events = await testApp.db
+        .select({ payload: leadEvents.payload, actor: leadEvents.actor })
+        .from(leadEvents)
+        .where(eq(leadEvents.type, 'portal_answered'))
+      expect(events).toEqual([
+        { payload: JSON.stringify({ fields: ['years'], files: ['licence_scan'], fileCount: 1 }), actor: 'lead' },
+      ])
+
+      // Only the licence class is still open now.
+      const after = await (await testApp.app.request(`${path}?sent=1`)).text()
+      expect(after).toContain('Thanks, we got it.')
+      expect(after).toContain('Licence class')
+      expect(after).not.toContain('Years driving')
+      expect(after).not.toContain('A photo of your licence')
+      expect(after).not.toContain('>7<')
+    })
+
+    it('keeps the answers and says what is wrong when one does not fit', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      await withRequests(testApp, authorization, leadId)
+      const path = await issue(testApp, authorization, leadId)
+      const res = await testApp.app.request(
+        path,
+        multipart([
+          ['field__years', 'lots'],
+          ['field__licence', 'B'],
+        ]),
+      )
+      expect(res.status).toBe(400)
+      const page = await res.text()
+      expect(page).toContain('class="error"')
+      const [lead] = await testApp.db.select({ fieldValues: leads.fieldValues }).from(leads).where(eq(leads.id, leadId))
+      expect(JSON.parse(lead!.fieldValues)).not.toHaveProperty('licence')
+    })
+
+    it('refuses an empty post and a dead link', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      await withRequests(testApp, authorization, leadId)
+      const path = await issue(testApp, authorization, leadId)
+      const empty = await testApp.app.request(path, multipart([['field__years', '']]))
+      expect(empty.status).toBe(400)
+      expect(await empty.text()).toContain('Fill in at least one answer or add a file.')
+      const gone = await testApp.app.request(`/p/${'x'.repeat(43)}`, multipart([['field__years', '3']]))
+      expect(gone.status).toBe(404)
+    })
   })
 })

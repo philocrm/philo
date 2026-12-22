@@ -1,0 +1,1 @@
+ALTER TABLE "stages" ADD COLUMN "portal_requests" text;

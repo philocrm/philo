@@ -7,6 +7,8 @@ import { emailTemplates, funnelFields, leads, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { rulesNamingStage } from '../rules/service.ts'
+import { parsePortalRequests, readPortalRequests, type PortalRequests } from '../portal/requests.ts'
+import { fieldsOf } from '../fields/service.ts'
 
 export const MAX_STAGE_NAME_LENGTH = 80
 /** Enough for any funnel a person will read; a ceiling so reorder stays cheap. */
@@ -19,6 +21,7 @@ export type StageError =
   | 'invalid_ask_field'
   | 'invalid_portal_label'
   | 'invalid_portal_message'
+  | 'invalid_portal_requests'
   | 'invalid_order'
   | 'stage_not_empty'
   | 'stage_in_use'
@@ -40,6 +43,8 @@ export interface StageRecord {
   /** What a lead sees on the portal while here, or null — ADR-0041. */
   portalLabel: string | null
   portalMessage: string | null
+  /** What the portal asks a lead here for, while still missing. */
+  portalRequests: PortalRequests
   /**
    * Every lead sitting in this stage, spam included. Counting all of them is
    * what makes `leadCount === 0` mean the same thing as "deletable" — a count
@@ -69,7 +74,7 @@ export async function funnelOfStage(ctx: Pick<PhiloTenantContext, 'db'>, id: num
 }
 
 async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]> {
-  return await db
+  const rows = await db
     .select({
       id: stages.id,
       name: stages.name,
@@ -78,6 +83,7 @@ async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]
       askFieldId: stages.askFieldId,
       portalLabel: stages.portalLabel,
       portalMessage: stages.portalMessage,
+      portalRequests: stages.portalRequests,
       leadCount: asNumber(sql<number>`count(${leads.id})`),
     })
     .from(stages)
@@ -85,6 +91,7 @@ async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]
     .where(eq(stages.pipelineId, pipelineId))
     .groupBy(stages.id)
     .orderBy(asc(stages.position), asc(stages.id))
+  return rows.map((row) => ({ ...row, portalRequests: readPortalRequests(row.portalRequests) }))
 }
 
 export async function listStages(
@@ -181,7 +188,14 @@ export async function createStage(
 export async function updateStage(
   ctx: PhiloTenantContext,
   id: number,
-  patch: { name?: unknown; isTerminal?: unknown; askFieldId?: unknown; portalLabel?: unknown; portalMessage?: unknown },
+  patch: {
+    name?: unknown
+    isTerminal?: unknown
+    askFieldId?: unknown
+    portalLabel?: unknown
+    portalMessage?: unknown
+    portalRequests?: unknown
+  },
 ): Promise<Result<StageRecord, StageError>> {
   if (patch.name !== undefined && stageName(patch.name) === undefined) return err('invalid_name')
   const portalLabel = portalText(patch.portalLabel, MAX_PORTAL_LABEL_LENGTH)
@@ -200,6 +214,15 @@ export async function updateStage(
   const updated = await transaction(ctx, async (tx) => {
     const askFieldId = await askField(tx, patch.askFieldId, pipelineId)
     if (askFieldId === 'invalid') return 'invalid_ask_field' as const
+    let portalRequests: string | null | undefined
+    if (patch.portalRequests === null) portalRequests = null
+    else if (patch.portalRequests !== undefined) {
+      const keys = new Set((await fieldsOf(tx, pipelineId)).map((field) => field.key))
+      const parsed = parsePortalRequests(patch.portalRequests, keys)
+      if (!parsed.ok) return 'invalid_portal_requests' as const
+      const empty = parsed.value.fields.length === 0 && parsed.value.files.length === 0
+      portalRequests = empty ? null : JSON.stringify(parsed.value)
+    }
     const [stage] = await tx
       .select({ id: stages.id })
       .from(stages)
@@ -211,7 +234,8 @@ export async function updateStage(
       isTerminal === undefined &&
       askFieldId === undefined &&
       portalLabel === undefined &&
-      portalMessage === undefined
+      portalMessage === undefined &&
+      portalRequests === undefined
     ) {
       return true
     }
@@ -223,11 +247,12 @@ export async function updateStage(
         ...(askFieldId === undefined ? {} : { askFieldId }),
         ...(portalLabel === undefined ? {} : { portalLabel }),
         ...(portalMessage === undefined ? {} : { portalMessage }),
+        ...(portalRequests === undefined ? {} : { portalRequests }),
       })
       .where(eq(stages.id, id))
     return true
   })
-  if (updated === 'invalid_ask_field') return err(updated)
+  if (updated === 'invalid_ask_field' || updated === 'invalid_portal_requests') return err(updated)
   if (!updated) return err('not_found')
 
   const record = (await stagesOf(ctx.db, pipelineId)).find((stage) => stage.id === id)

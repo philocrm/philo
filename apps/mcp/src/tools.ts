@@ -991,6 +991,27 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
           .nullable()
           .optional()
           .describe('A longer note under the portal status, written for the lead. Null or empty shows none.'),
+        portalRequests: z
+          .object({
+            fields: z.array(z.string()).max(20).describe('Field keys of this stage\'s funnel to ask the lead for.'),
+            files: z
+              .array(
+                z.object({
+                  id: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+                  label: z.string().max(200),
+                  help: z.string().max(500).nullable(),
+                  accept: z.enum(['documents', 'images', 'any']),
+                }),
+              )
+              .max(10)
+              .describe('Named files to ask the lead to upload.'),
+          })
+          .nullable()
+          .optional()
+          .describe(
+            'What the lead portal asks a lead in this stage for, shown only while still missing. Replaces the whole ' +
+              'list; null asks for nothing. A field the funnel lacks is refused with invalid_portal_requests.',
+          ),
       }),
       // The old name is overwritten and nothing records what it was. Not additive.
       annotations: { readOnlyHint: false, idempotentHint: true },
