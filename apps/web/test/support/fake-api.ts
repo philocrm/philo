@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type BackupSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type PortalSettings, type PortalLink, type ChatSettings, type BackupSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -147,6 +147,9 @@ export interface FakeApi {
   leadBookingLinks: Record<number, BookingLink[]>
   /** Website activity — ADR-0037. */
   tracking: TrackingSettings
+  /** The lead portal and each lead's live link — ADR-0041. */
+  portal: PortalSettings
+  portalLinks: Record<number, PortalLink>
   chat: ChatSettings
   /** Scheduled backups — ADR-0039. `POST .../run` adds one to `held`. */
   backups: BackupSettings
@@ -325,9 +328,9 @@ export const TEST_FUNNELS: FunnelRecord[] = [
 ]
 
 export const TEST_STAGES: FakeStage[] = [
-  { id: 1, name: 'New', position: 0, isTerminal: false, askFieldId: null, leadCount: 2 },
-  { id: 2, name: 'Contacted', position: 1, isTerminal: false, askFieldId: null, leadCount: 0 },
-  { id: 3, name: 'Closed', position: 2, isTerminal: true, askFieldId: null, leadCount: 0 },
+  { id: 1, name: 'New', position: 0, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 2 },
+  { id: 2, name: 'Contacted', position: 1, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 0 },
+  { id: 3, name: 'Closed', position: 2, isTerminal: true, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 0 },
 ]
 
 let nextEventId = 1000
@@ -510,7 +513,7 @@ function handleStages(
     if (name === undefined || name === '') return jsonResponse(400, { error: 'invalid_name' })
     const id = api.stages.reduce((next, stage) => Math.max(next, stage.id + 1), 1)
     const position = api.stages.reduce((next, stage) => Math.max(next, stage.position + 1), 0)
-    api.stages.push({ id, name, position, isTerminal: payload['isTerminal'] === true, askFieldId: null, leadCount: 0, funnelId: funnelId! })
+    api.stages.push({ id, name, position, isTerminal: payload['isTerminal'] === true, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 0, funnelId: funnelId! })
     return jsonResponse(201, { stage: stagesWithCounts(api, funnelId!).find((stage) => stage.id === id) })
   }
   if (method === 'POST' && path === '/api/v1/stages/reorder') {
@@ -2385,6 +2388,30 @@ async function handle(
     api.gateway = { connected: true, url: String(url), inboundUrl: 'https://crm.example.com/api/channels/webhook/k3y' }
     return jsonResponse(200, { gateway: api.gateway, ...(fresh ? { secret: 'shown-once-secret' } : {}) })
   }
+  if (path === '/api/v1/settings/portal' && method === 'GET') return jsonResponse(200, { portal: api.portal })
+  if (path === '/api/v1/settings/portal' && method === 'PATCH') {
+    const input = (body ?? {}) as Partial<PortalSettings>
+    if (input.linkDays !== undefined && (input.linkDays < 1 || input.linkDays > 365)) {
+      return jsonResponse(400, { error: 'invalid_link_days' })
+    }
+    api.portal = { ...api.portal, ...input }
+    return jsonResponse(200, { portal: api.portal })
+  }
+  const portalPath = /^\/api\/v1\/leads\/(\d+)\/portal-link$/.exec(path)
+  if (portalPath !== null) {
+    const leadId = Number(portalPath[1])
+    if (method === 'GET') return jsonResponse(200, { portal: { enabled: api.portal.enabled, link: api.portalLinks[leadId] ?? null } })
+    if (method === 'POST') {
+      if (!api.portal.enabled) return jsonResponse(409, { error: 'portal_off' })
+      const link = { url: `http://localhost:3000/p/link-${leadId}-${Object.keys(api.portalLinks).length + 1}`, expiresAt: '2027-01-31T12:00:00.000Z', lastUsedAt: null }
+      api.portalLinks[leadId] = link
+      return jsonResponse(201, { portal: { enabled: true, link } })
+    }
+    if (method === 'DELETE') {
+      delete api.portalLinks[leadId]
+      return new Response(null, { status: 204 })
+    }
+  }
   if (path === '/api/v1/settings/tracking' && method === 'GET') return jsonResponse(200, { tracking: api.tracking })
   if (path === '/api/v1/settings/tracking' && method === 'PATCH') {
     const input = (body ?? {}) as Partial<TrackingSettings>
@@ -2926,6 +2953,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     leadBookings: {},
     leadBookingLinks: {},
     tracking: { enabled: false, origins: [], retentionDays: 30, scriptTag: '<script src="http://localhost:3000/t.js" async></script>' },
+    portal: { enabled: false, linkDays: 30 },
+    portalLinks: {},
     backups: {
       enabled: false,
       hour: 3,

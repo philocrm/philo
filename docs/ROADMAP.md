@@ -432,8 +432,8 @@ Depends on phase 17. A magic link where a lead sees their status, answers
 missing questions, uploads requested files, or reschedules. No
 compliance-mandated forms.
 
-- [ ] 19.0 New ADR
-- [ ] 19.1 Portal
+- [x] 19.0 ADR-0041
+- [ ] 19.1 Portal (ADR-0041; 19.1a links, status page and settings done)
 
 ## Hosted modules with no core phase
 

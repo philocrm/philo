@@ -61,6 +61,7 @@ import { createAccountLinkRoutes } from './oauth/account-links.ts'
 import { LINK_PATH } from './users/links.ts'
 import { createAccountRoutes, createUserRoutes } from './users/routes.ts'
 import { MAX_IMPORT_BYTES } from './csv/import.ts'
+import { createPortalPageRoutes } from './portal/public.ts'
 
 /** Mount point for the REST surface. */
 export const API_PREFIX = '/api/v1'
@@ -134,6 +135,9 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/leads/:id/channels`],
   ['GET', `${API_PREFIX}/leads/:id/sequence`],
   ['GET', `${API_PREFIX}/leads/:id/bookings`],
+  ['GET', `${API_PREFIX}/leads/:id/portal-link`],
+  ['POST', `${API_PREFIX}/leads/:id/portal-link`],
+  ['DELETE', `${API_PREFIX}/leads/:id/portal-link`],
   ['GET', `${API_PREFIX}/leads/:id/visits`],
   ['GET', `${API_PREFIX}/chats`],
   ['GET', `${API_PREFIX}/chats/:id`],
@@ -542,6 +546,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       external: calendarBusy(options.calendarTuning),
     }),
   )
+  // The lead portal — ADR-0041. Public: the link is the credential.
+  app.route('/p', createPortalPageRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))
   // Website activity — ADR-0037. The script is public; page views only from listed sites.
   app.route('/t.js', createTrackingScriptRoutes())
   app.route('/api/t', createTrackingRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))

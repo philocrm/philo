@@ -102,7 +102,7 @@ describe('dragging with a finger', () => {
 })
 
 function stageRecord(id: number, name: string) {
-  return { id, name, position: id, isTerminal: false, askFieldId: null, leadCount: 0 }
+  return { id, name, position: id, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 0 }
 }
 
 describe('withCardMoved', () => {
@@ -496,7 +496,7 @@ describe('FunnelBoard', () => {
 
   it('says why the last stage of a funnel cannot be deleted', async () => {
     installFakeApi({
-      stages: [{ id: 1, name: 'New', position: 0, isTerminal: false, askFieldId: null, leadCount: 0 }],
+      stages: [{ id: 1, name: 'New', position: 0, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, leadCount: 0 }],
       leads: [],
     })
     render(<FunnelBoard canConfigure onSessionExpired={vi.fn()} />)

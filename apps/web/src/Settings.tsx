@@ -15,6 +15,7 @@ import { TelegramSettings } from './TelegramSettings.tsx'
 import { GatewaySettings } from './GatewaySettings.tsx'
 import { TrackingSettings } from './TrackingSettings.tsx'
 import { ChatSettings } from './ChatSettings.tsx'
+import { PortalSettings } from './PortalSettings.tsx'
 import { BackupSettings } from './BackupSettings.tsx'
 import { ServerStatus } from './ServerStatus.tsx'
 import { AuditLog } from './AuditLog.tsx'
@@ -45,6 +46,7 @@ export const SETTINGS_SECTIONS = {
   gateway: 'Message gateway',
   tracking: 'Website tracking',
   chat: 'Website chat',
+  portal: 'Lead portal',
   'saved-replies': 'Saved replies',
   funnels: 'Funnels',
   people: 'People',
@@ -97,6 +99,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {allowed && showing === 'gateway' && <GatewaySettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'tracking' && <TrackingSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'chat' && <ChatSettings onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'portal' && <PortalSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'saved-replies' && <SavedReplies onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'funnels' && <FunnelList onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'people' && <People currentUserId={currentUserId} onSessionExpired={onSessionExpired} />}

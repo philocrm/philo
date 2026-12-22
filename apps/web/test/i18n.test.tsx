@@ -52,6 +52,8 @@ const TRANSLATED_SCREENS = [
   'InstallHelper.tsx',
   'AdOptOuts.tsx',
   'TrackingSettings.tsx',
+  'PortalSettings.tsx',
+  'LeadPortal.tsx',
   'GatewaySettings.tsx',
   'ScheduleSettings.tsx',
   'TelegramSettings.tsx',

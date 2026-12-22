@@ -17,6 +17,8 @@ export type StageError =
   | 'invalid_name'
   | 'invalid_terminal'
   | 'invalid_ask_field'
+  | 'invalid_portal_label'
+  | 'invalid_portal_message'
   | 'invalid_order'
   | 'stage_not_empty'
   | 'stage_in_use'
@@ -35,6 +37,9 @@ export interface StageRecord {
    * lead in, or null — ADR-0024. On a terminal stage it is the close reason.
    */
   askFieldId: number | null
+  /** What a lead sees on the portal while here, or null — ADR-0041. */
+  portalLabel: string | null
+  portalMessage: string | null
   /**
    * Every lead sitting in this stage, spam included. Counting all of them is
    * what makes `leadCount === 0` mean the same thing as "deletable" — a count
@@ -71,6 +76,8 @@ async function stagesOf(db: Executor, pipelineId: number): Promise<StageRecord[]
       position: stages.position,
       isTerminal: stages.isTerminal,
       askFieldId: stages.askFieldId,
+      portalLabel: stages.portalLabel,
+      portalMessage: stages.portalMessage,
       leadCount: asNumber(sql<number>`count(${leads.id})`),
     })
     .from(stages)
@@ -94,6 +101,18 @@ function stageName(raw: unknown): string | undefined {
   const name = raw.trim()
   if (name.length === 0 || name.length > MAX_STAGE_NAME_LENGTH) return undefined
   return name
+}
+
+export const MAX_PORTAL_LABEL_LENGTH = 120
+export const MAX_PORTAL_MESSAGE_LENGTH = 2000
+
+/** Undefined when absent, null to clear (an empty string clears too), the trimmed text, or 'invalid'. */
+function portalText(raw: unknown, max: number): string | null | undefined | 'invalid' {
+  if (raw === undefined || raw === null) return raw
+  if (typeof raw !== 'string') return 'invalid'
+  const text = raw.trim()
+  if (text.length > max) return 'invalid'
+  return text === '' ? null : text
 }
 
 /**
@@ -162,9 +181,13 @@ export async function createStage(
 export async function updateStage(
   ctx: PhiloTenantContext,
   id: number,
-  patch: { name?: unknown; isTerminal?: unknown; askFieldId?: unknown },
+  patch: { name?: unknown; isTerminal?: unknown; askFieldId?: unknown; portalLabel?: unknown; portalMessage?: unknown },
 ): Promise<Result<StageRecord, StageError>> {
   if (patch.name !== undefined && stageName(patch.name) === undefined) return err('invalid_name')
+  const portalLabel = portalText(patch.portalLabel, MAX_PORTAL_LABEL_LENGTH)
+  if (portalLabel === 'invalid') return err('invalid_portal_label')
+  const portalMessage = portalText(patch.portalMessage, MAX_PORTAL_MESSAGE_LENGTH)
+  if (portalMessage === 'invalid') return err('invalid_portal_message')
   if (patch.isTerminal !== undefined && typeof patch.isTerminal !== 'boolean') {
     return err('invalid_terminal')
   }
@@ -183,13 +206,23 @@ export async function updateStage(
       .where(and(eq(stages.id, id), eq(stages.pipelineId, pipelineId)))
       .limit(1)
     if (stage === undefined) return false
-    if (name === undefined && isTerminal === undefined && askFieldId === undefined) return true
+    if (
+      name === undefined &&
+      isTerminal === undefined &&
+      askFieldId === undefined &&
+      portalLabel === undefined &&
+      portalMessage === undefined
+    ) {
+      return true
+    }
     await tx
       .update(stages)
       .set({
         ...(name === undefined ? {} : { name }),
         ...(isTerminal === undefined ? {} : { isTerminal }),
         ...(askFieldId === undefined ? {} : { askFieldId }),
+        ...(portalLabel === undefined ? {} : { portalLabel }),
+        ...(portalMessage === undefined ? {} : { portalMessage }),
       })
       .where(eq(stages.id, id))
     return true

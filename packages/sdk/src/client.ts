@@ -109,6 +109,9 @@ import type {
   StageSequencePatch,
   Booking,
   BookingLink,
+  PortalLinkState,
+  PortalSettings,
+  PortalSettingsPatch,
   BookingType,
   BookingTypeInput,
 } from './types.ts'
@@ -306,6 +309,23 @@ export class PhiloClient {
     bookingLinks: async (id: number, signal?: AbortSignal): Promise<BookingLink[]> => {
       const body = await this.#http.request<{ links: BookingLink[] }>('GET', `${API}/leads/${id}/booking-links`, undefined, signal)
       return body.links
+    },
+
+    /** The lead's live portal link, if any, and whether the portal is on — ADR-0041. */
+    portalLink: async (id: number, signal?: AbortSignal): Promise<PortalLinkState> => {
+      const body = await this.#http.request<{ portal: PortalLinkState }>('GET', `${API}/leads/${id}/portal-link`, undefined, signal)
+      return body.portal
+    },
+
+    /** A new portal link for the lead, voiding the old one. Refused with the portal off. */
+    issuePortalLink: async (id: number): Promise<PortalLinkState> => {
+      const body = await this.#http.request<{ portal: PortalLinkState }>('POST', `${API}/leads/${id}/portal-link`, {})
+      return body.portal
+    },
+
+    /** Voids the lead's portal link. */
+    revokePortalLink: async (id: number): Promise<void> => {
+      await this.#http.request('DELETE', `${API}/leads/${id}/portal-link`)
     },
 
     /** The lead's website visits, newest first, with their pages — ADR-0037. */
@@ -701,7 +721,13 @@ export class PhiloClient {
 
     update: async (
       id: number,
-      patch: { name?: string | undefined; isTerminal?: boolean | undefined; askFieldId?: number | null | undefined },
+      patch: {
+        name?: string | undefined
+        isTerminal?: boolean | undefined
+        askFieldId?: number | null | undefined
+        portalLabel?: string | null | undefined
+        portalMessage?: string | null | undefined
+      },
     ): Promise<StageRecord> => {
       const body = await this.#http.request<{ stage: StageRecord }>('PATCH', `${API}/stages/${id}`, patch)
       return body.stage
@@ -925,6 +951,19 @@ export class PhiloClient {
     update: async (patch: TrackingSettingsPatch): Promise<TrackingSettings> => {
       const body = await this.#http.request<{ tracking: TrackingSettings }>('PATCH', `${API}/settings/tracking`, patch)
       return body.tracking
+    },
+  }
+
+  /** The lead portal — ADR-0041. Admins. */
+  readonly portalSettings = {
+    get: async (signal?: AbortSignal): Promise<PortalSettings> => {
+      const body = await this.#http.request<{ portal: PortalSettings }>('GET', `${API}/settings/portal`, undefined, signal)
+      return body.portal
+    },
+
+    update: async (patch: PortalSettingsPatch): Promise<PortalSettings> => {
+      const body = await this.#http.request<{ portal: PortalSettings }>('PATCH', `${API}/settings/portal`, patch)
+      return body.portal
     },
   }
 

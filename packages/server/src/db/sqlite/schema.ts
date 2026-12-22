@@ -73,6 +73,9 @@ export const stages = sqliteTable(
      * clears it.
      */
     askFieldId: integer('ask_field_id').references((): AnySQLiteColumn => funnelFields.id, { onDelete: 'set null' }),
+    /** What a lead sees on the portal while here; null shows a neutral line — ADR-0041. */
+    portalLabel: text('portal_label'),
+    portalMessage: text('portal_message'),
   },
   (table) => [index('stages_pipeline_position_idx').on(table.pipelineId, table.position)],
 )
@@ -1222,4 +1225,22 @@ export const passkeys = sqliteTable(
     uniqueIndex('passkeys_credential_idx').on(table.credentialId),
     index('passkeys_user_idx').on(table.userId),
   ],
+)
+
+/** A lead's own link to the portal — ADR-0041. One live link per lead. */
+export const portalLinks = sqliteTable(
+  'portal_links',
+  {
+    id: id(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    /** Kept as issued: later messages carry the same link. */
+    token: text('token').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    lastUsedAt: timestamp('last_used_at'),
+    revokedAt: timestamp('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('portal_links_token_idx').on(table.token), index('portal_links_lead_idx').on(table.leadId)],
 )

@@ -26,6 +26,7 @@ import {
   type EmailSettings,
 } from './settings.ts'
 import { smtpSender, type EmailSenderFactory, type SendEmail } from './transport.ts'
+import { portalLinkContext } from '../portal/service.ts'
 
 /** A stage's email, sent only when the person moving a lead confirms it — ADR-0019. */
 export type StageEmailTrigger = `stage_changed:${number}`
@@ -320,6 +321,7 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
       funnelName: funnel?.name ?? '',
       appUrl: deps.tenant.urls.appUrl,
     })
+    context.portal_link = await portalLinkContext(deps.tenant, leadId, [JSON.stringify(templates)])
     const send = (deps.createSender ?? smtpSender)(config)
 
     for (const plan of await plansFor(deps, lead, config, funnel)) {

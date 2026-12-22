@@ -54,6 +54,7 @@ import { hasSecondFactor, secondFactorRequired, setSecondFactorRequired } from '
 import { callModel, callsToday, type AiDeps } from '../ai/service.ts'
 import { readAiSettings, validateAiSettings, writeAiSettings, type AiSettings } from '../ai/settings.ts'
 import { isDigestHour, isTimezone, readSchedule, writeDigestHour, writeTimezone } from './zone.ts'
+import { readPortalSettings, updatePortalSettings } from '../portal/service.ts'
 
 export interface SettingsRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
@@ -297,6 +298,18 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     ...config,
     scriptTag: `<script src="${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/chat.js" async></script>`,
   })
+  /** The lead portal — ADR-0041. */
+  routes.get('/portal', async (c) => c.json({ portal: await readPortalSettings(deps.tenant.db) }))
+  routes.patch('/portal', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return c.json({ error: 'invalid_request' }, 400)
+    }
+    const result = await updatePortalSettings(deps.tenant.db, body as Record<string, unknown>)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json({ portal: result.value })
+  })
+
   routes.get('/chat', async (c) => c.json({ chat: chatView(await readChatSettings(deps.tenant.db)) }))
   routes.patch('/chat', async (c) => {
     const body = await readJsonBody(c)

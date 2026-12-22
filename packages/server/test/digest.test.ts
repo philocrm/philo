@@ -125,7 +125,7 @@ describe('the email', () => {
       'es',
     )
     expect(subject).toBe('1 seguimiento pendiente (1 atrasado)')
-    expect(html).toContain('Contacto 4')
+    expect(html).toContain('Prospecto 4')
     expect(html).toContain('Abrir la lista de seguimientos')
     expect(formatNextStepAt('2026-12-08', 'es')).toBe('mar, 8 dic')
   })

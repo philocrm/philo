@@ -156,6 +156,15 @@ export const en = {
     footer: 'You get this once a day when something is due. Turn it off under your account in Philo.',
     andMore: '{names} and {count} more',
   },
+  portal: {
+    title: 'Your status',
+    hello: 'Hi {name},',
+    statusHeading: 'Where things stand',
+    neutral: 'We have your details and will be in touch.',
+    gone: 'This link no longer works',
+    goneBody: 'It has expired or was replaced. Ask us for a new one.',
+    busy: 'Too many tries. Wait a minute and try again.',
+  },
 } as const satisfies Record<string, Record<string, Message>>
 
 export type Catalog = typeof en

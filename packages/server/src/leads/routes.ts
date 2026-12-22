@@ -66,6 +66,7 @@ import { resolveFunnelId } from '../funnels/service.ts'
 import { NEXT_STEP_FILTERS, type NextStepFilter } from './next-step.ts'
 import { localClock, localDayBounds, readTimezone } from '../settings/zone.ts'
 import { exportLeadsCsv, MAX_EXPORT_ROWS } from '../csv/export.ts'
+import { issuePortalLink, portalLinkState, readPortalSettings, revokePortalLinks } from '../portal/service.ts'
 
 export interface LeadRoutesDeps {
   /** The tenant this instance serves — ADR-0027, ADR-0028. */
@@ -647,6 +648,34 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
     const result = await leadBookings(deps.tenant, id)
     return result.ok ? c.json({ bookings: result.value }) : c.json({ error: result.error }, 404)
+  })
+
+  /** The lead's portal link, if a live one exists — ADR-0041. */
+  routes.get('/:id/portal-link', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    if ((await findLead(deps.tenant.db, id)) === undefined) return c.json({ error: 'not_found' }, 404)
+    const { enabled } = await readPortalSettings(deps.tenant.db)
+    return c.json({ portal: { enabled, link: (await portalLinkState(deps.tenant, id)) ?? null } })
+  })
+
+  /** A new portal link, voiding the old one. */
+  routes.post('/:id/portal-link', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const { enabled } = await readPortalSettings(deps.tenant.db)
+    if (!enabled) return c.json({ error: 'portal_off' }, 409)
+    const link = await issuePortalLink(deps.tenant, id)
+    if (link === undefined) return c.json({ error: 'not_found' }, 404)
+    return c.json({ portal: { enabled, link } }, 201)
+  })
+
+  routes.delete('/:id/portal-link', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    if ((await findLead(deps.tenant.db, id)) === undefined) return c.json({ error: 'not_found' }, 404)
+    await revokePortalLinks(deps.tenant.db, id)
+    return c.body(null, 204)
   })
 
   /** The lead's own link to each meeting type: it books as them — ADR-0036. */

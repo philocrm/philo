@@ -44,7 +44,10 @@ export interface StageColumnProps {
   onTouchOver: (stageId: number | undefined) => void
   onMoveLead: (leadId: number, stageId: number) => void
   onCreateLead: (stageId: number, lead: QuickLead) => Promise<boolean>
-  onEditStage: (id: number, patch: { name: string; isTerminal: boolean; askFieldId: number | null }) => Promise<boolean>
+  onEditStage: (
+    id: number,
+    patch: { name: string; isTerminal: boolean; askFieldId: number | null; portalLabel: string; portalMessage: string },
+  ) => Promise<boolean>
   /**
    * The funnel's typed fields, which a stage may ask for when a lead moves in
    * — ADR-0024. Undefined until loaded, or for someone who cannot edit stages.
@@ -83,6 +86,8 @@ export function StageColumn({
   const [name, setName] = useState(stage.name)
   const [isTerminal, setIsTerminal] = useState(stage.isTerminal)
   const [askFieldId, setAskFieldId] = useState<number | null>(stage.askFieldId)
+  const [portalLabel, setPortalLabel] = useState(stage.portalLabel ?? '')
+  const [portalMessage, setPortalMessage] = useState(stage.portalMessage ?? '')
   const [over, setOver] = useState(false)
 
   // The whole column follows the finger, though only the grip starts the drag.
@@ -105,6 +110,8 @@ export function StageColumn({
     setName(stage.name)
     setIsTerminal(stage.isTerminal)
     setAskFieldId(stage.askFieldId)
+    setPortalLabel(stage.portalLabel ?? '')
+    setPortalMessage(stage.portalMessage ?? '')
     setEditing(true)
   }
 
@@ -114,7 +121,9 @@ export function StageColumn({
     // Enter in the name box submits too, and the Save button being disabled does
     // not stop it — so the in-flight check belongs here, not only on the button.
     if (busy || trimmed === '') return
-    if (await onEditStage(stage.id, { name: trimmed, isTerminal, askFieldId })) setEditing(false)
+    if (await onEditStage(stage.id, { name: trimmed, isTerminal, askFieldId, portalLabel, portalMessage })) {
+      setEditing(false)
+    }
   }
 
   /**
@@ -239,6 +248,30 @@ export function StageColumn({
                 </span>
               </div>
             )}
+            <details className="stage-portal" open={portalLabel !== '' || portalMessage !== ''}>
+              <summary>{translate('portal', 'stageSection')}</summary>
+              <label className="field">
+                <span className="field-label">{translate('portal', 'stageLabel')}</span>
+                <input
+                  value={portalLabel}
+                  maxLength={120}
+                  aria-describedby={`stage-portal-hint-${stage.id}`}
+                  onChange={(event) => setPortalLabel(event.target.value)}
+                />
+                <span className="hint" id={`stage-portal-hint-${stage.id}`}>
+                  {translate('portal', 'stageLabelHint')}
+                </span>
+              </label>
+              <label className="field">
+                <span className="field-label">{translate('portal', 'stageMessage')}</span>
+                <textarea
+                  rows={3}
+                  value={portalMessage}
+                  maxLength={2000}
+                  onChange={(event) => setPortalMessage(event.target.value)}
+                />
+              </label>
+            </details>
             <div className="stage-form-actions">
               <button type="submit" disabled={busy || name.trim() === ''}>
                 {translate('board', 'save')}

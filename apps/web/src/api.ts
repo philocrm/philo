@@ -42,6 +42,9 @@ import {
   type TelegramSettings,
   type TrackingSettings,
   type TrackingSettingsPatch,
+  type PortalLinkState,
+  type PortalSettings,
+  type PortalSettingsPatch,
   type BackupSettings,
   type BackupSettingsPatch,
   type ServerStatus,
@@ -121,6 +124,8 @@ export type {
   Account,
   Language,
   TrackingSettings,
+  PortalLinkState,
+  PortalSettings,
   BackupSettings,
   ServerStatus,
   AuditEntry,
@@ -372,7 +377,13 @@ export function createStage(name: string, isTerminal: boolean, funnelId?: number
 
 export function updateStage(
   id: number,
-  patch: { name?: string; isTerminal?: boolean; askFieldId?: number | null },
+  patch: {
+    name?: string
+    isTerminal?: boolean
+    askFieldId?: number | null
+    portalLabel?: string | null
+    portalMessage?: string | null
+  },
 ): Promise<StageRecord> {
   return philo.stages.update(id, patch)
 }
@@ -1408,6 +1419,29 @@ export function fetchTrackingSettings(signal?: AbortSignal): Promise<TrackingSet
 /** Admin only. */
 export function updateTrackingSettings(patch: TrackingSettingsPatch): Promise<TrackingSettings> {
   return philo.trackingSettings.update(patch)
+}
+
+/** Admin only — ADR-0041. */
+export function fetchPortalSettings(signal?: AbortSignal): Promise<PortalSettings> {
+  return philo.portalSettings.get(signal)
+}
+
+/** Admin only. */
+export function updatePortalSettings(patch: PortalSettingsPatch): Promise<PortalSettings> {
+  return philo.portalSettings.update(patch)
+}
+
+/** The lead's portal link and whether the portal is on — ADR-0041. */
+export function fetchPortalLink(leadId: number, signal?: AbortSignal): Promise<PortalLinkState> {
+  return philo.leads.portalLink(leadId, signal)
+}
+
+export function issuePortalLink(leadId: number): Promise<PortalLinkState> {
+  return philo.leads.issuePortalLink(leadId)
+}
+
+export function revokePortalLink(leadId: number): Promise<void> {
+  return philo.leads.revokePortalLink(leadId)
 }
 
 /** Admin only — ADR-0038. */

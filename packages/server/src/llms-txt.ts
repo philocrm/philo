@@ -425,6 +425,13 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   at GET/PATCH /settings/tracking: \`{ enabled, origins, retentionDays }\`,
   and the answer adds \`scriptTag\` to paste on the site. Templates may use
   \`{{track_link "https://…"}}\` for a link that joins the visit to the lead.
+- GET /leads/{id}/portal-link — the lead portal, ADR-0041: \`{ portal:
+  { enabled, link: { url, expiresAt, lastUsedAt } | null } }\`. POST issues a
+  new link and voids the old (201; 409 \`portal_off\`); DELETE voids it.
+  Templates may use \`{{portal_link}}\`, which reuses the live link and keeps
+  it alive. Stages take \`portalLabel\` and \`portalMessage\` (PATCH
+  /stages/{id}): what a lead sees as their status; empty shows a neutral line.
+  Admins configure it at GET/PATCH /settings/portal: \`{ enabled, linkDays }\`.
 - GET /chats?status=open|closed|all — website chats, ADR-0038: \`{ chats }\`,
   each \`{ id, status, leadId, leadName, origin, createdAt, lastAt }\`; a
   null \`leadId\` is an anonymous visitor. GET /chats/{id} — \`{ chat,

@@ -1,0 +1,55 @@
+import { randomBytes } from 'node:crypto'
+import { Hono, type Context } from 'hono'
+import { clientKey } from '../client-key.ts'
+import { readEmailSettings } from '../email/settings.ts'
+import { pageHeaders } from '../forms/page.ts'
+import { TokenBucket } from '../intake/rate-limit.ts'
+import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { renderPortalBusy, renderPortalGone, renderPortalPage } from './page.ts'
+import { openPortal, portalStatus } from './service.ts'
+
+/*
+ * `GET /p/{token}` — ADR-0041. Public: the token is the only credential, so a
+ * caller gets a few tries a minute, and every miss looks the same.
+ */
+
+const BURST = 20
+const REFILL_PER_SECOND = 1 / 6
+
+export interface PortalPageDeps {
+  tenant: PhiloTenantContext
+  trustProxy?: boolean | undefined
+  now?: (() => Date) | undefined
+}
+
+function nonce(): string {
+  return randomBytes(16).toString('base64')
+}
+
+function html(c: Context, body: string, nonceValue: string, status: 200 | 404 | 429 = 200) {
+  const headers = pageHeaders({ nonce: nonceValue, origins: [], redirectUrl: null })
+  // The token is in the address: no other site may frame the page.
+  headers['Content-Security-Policy'] = (headers['Content-Security-Policy'] ?? '').replace(
+    /frame-ancestors [^;]*/,
+    "frame-ancestors 'none'",
+  )
+  return c.body(body, status, headers)
+}
+
+export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
+  const routes = new Hono()
+  const bucket = new TokenBucket({ capacity: BURST, refillPerSecond: REFILL_PER_SECOND })
+  const now = () => deps.now?.() ?? new Date()
+
+  routes.get('/:token', async (c) => {
+    const n = nonce()
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
+    if (!bucket.take(clientKey(c, deps.trustProxy))) return html(c, renderPortalBusy(n, language), n, 429)
+    const visit = await openPortal(deps.tenant.db, c.req.param('token'), now())
+    const status = visit === undefined ? undefined : await portalStatus(deps.tenant.db, visit.leadId)
+    if (status === undefined) return html(c, renderPortalGone(n, language), n, 404)
+    return html(c, renderPortalPage({ nonce: n, language, businessName, status }), n)
+  })
+
+  return routes
+}

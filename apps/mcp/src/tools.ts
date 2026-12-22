@@ -957,7 +957,8 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     {
       title: 'Update a funnel stage',
       description:
-        'Renames a stage, changes whether it is terminal, or sets the field it asks for. A field you leave out is ' +
+        'Renames a stage, changes whether it is terminal, sets the field it asks for, or sets what leads see on ' +
+        'the lead portal while here. A field you leave out is ' +
         'unchanged. Leads in the stage stay where they are.',
       inputSchema: z.object({
         stageId: STAGE_ID,
@@ -975,6 +976,21 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
               'and moves made by rules, the API or agents are never asked. Another funnel\'s field is refused with ' +
               'invalid_ask_field.',
           ),
+        portalLabel: z
+          .string()
+          .max(120)
+          .nullable()
+          .optional()
+          .describe(
+            'What a lead sees as their status on the lead portal while in this stage, e.g. "Interview booked". ' +
+              'Null or empty shows a neutral line, so the stage name is never shown to leads.',
+          ),
+        portalMessage: z
+          .string()
+          .max(2000)
+          .nullable()
+          .optional()
+          .describe('A longer note under the portal status, written for the lead. Null or empty shows none.'),
       }),
       // The old name is overwritten and nothing records what it was. Not additive.
       annotations: { readOnlyHint: false, idempotentHint: true },
@@ -1080,6 +1096,32 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ leadId }) => call(null, async () => ({ links: await philo.leads.bookingLinks(leadId) })),
+  )
+
+  server.registerTool(
+    'get_lead_portal_link',
+    {
+      title: 'Get a lead\'s portal link',
+      description:
+        'The lead\'s live link to the lead portal, where they see their status, or null if none is live; and whether ' +
+        'the portal is on. Templates can carry it with {{portal_link}}, which issues one when needed.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ portal: await philo.leads.portalLink(leadId) })),
+  )
+
+  server.registerTool(
+    'issue_lead_portal_link',
+    {
+      title: 'Issue a new portal link for a lead',
+      description:
+        'A fresh link to the lead portal for this lead. The old link stops working, so use it when the old one ' +
+        'was lost or forwarded. Refused with portal_off while the portal is turned off in Settings.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    },
+    ({ leadId }) => call(null, async () => ({ portal: await philo.leads.issuePortalLink(leadId) })),
   )
 
   server.registerTool(

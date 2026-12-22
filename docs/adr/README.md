@@ -61,3 +61,4 @@ named `NNNN-short-kebab-title.md`.
 - [0038 — Live chat and the desk: web chat as a channel, claims, answer policy](0038-live-chat-and-desk.md)
 - [0039 — Operator tooling: backups, upgrades, sign-in factors, audit log](0039-operator-tooling.md)
 - [0040 — Translations](0040-translations.md)
+- [0041 — Lead portal: one link per lead, status, requests, bookings and messages](0041-lead-portal.md)

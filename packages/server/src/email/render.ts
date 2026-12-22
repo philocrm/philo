@@ -23,6 +23,8 @@ export interface TemplateContext {
   booking_link?: Record<string, string> | undefined
   /** The lead's reply token for `{{track_link}}` — ADR-0037. Only when a template asks. */
   site_token?: string | undefined
+  /** The lead's portal link — ADR-0041. Only when a template asks; empty with the portal off. */
+  portal_link?: string | undefined
 }
 
 /**

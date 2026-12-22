@@ -447,7 +447,23 @@ export interface StageRecord {
    * and agents are never asked.
    */
   askFieldId: number | null
+  /** What a lead sees on the portal while in this stage, or null for a neutral line — ADR-0041. */
+  portalLabel: string | null
+  portalMessage: string | null
   leadCount: number
+}
+
+/** A lead's portal link — ADR-0041. */
+export interface PortalLink {
+  url: string
+  expiresAt: string
+  lastUsedAt: string | null
+}
+
+export interface PortalLinkState {
+  /** Whether the portal is on; with it off, no link opens. */
+  enabled: boolean
+  link: PortalLink | null
 }
 
 /** An intake form of a funnel, with the URL a website posts to. */
@@ -1419,6 +1435,18 @@ export interface TrackingSettings {
   retentionDays: number
   /** The tag to paste on the site. */
   scriptTag: string
+}
+
+/** The lead portal — ADR-0041. Admins. */
+export interface PortalSettings {
+  enabled: boolean
+  /** Days a link lives after the last message that carried it. */
+  linkDays: number
+}
+
+export interface PortalSettingsPatch {
+  enabled?: boolean | undefined
+  linkDays?: number | undefined
 }
 
 export interface TrackingSettingsPatch {
