@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { and, eq, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { renderSVG } from 'uqr'
 import type { Db } from '../db/index.ts'
@@ -42,8 +42,8 @@ function normalizeRecoveryCode(code: string): string {
 /** Ten characters from an alphabet with no look-alikes, shown as `xxxxx-xxxxx`. */
 function newRecoveryCode(): string {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
-  const bytes = randomBytes(10)
-  const chars = [...bytes].map((byte) => alphabet[byte % alphabet.length]).join('')
+  // randomInt draws evenly; a byte modulo the alphabet's length would favour some letters.
+  const chars = Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join('')
   return `${chars.slice(0, 5)}-${chars.slice(5)}`
 }
 
