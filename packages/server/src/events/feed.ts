@@ -19,6 +19,7 @@ export const CHANGE_TYPES = [
   'lead.deleted',
   'funnel.changed',
   'lead.message',
+  'lead.visited',
 ] as const
 export type ChangeType = (typeof CHANGE_TYPES)[number]
 
@@ -57,6 +58,19 @@ export interface MessageRef {
   at: string
 }
 
+/**
+ * `lead.visited`'s view of a visit a known lead started on the operator's
+ * site — ADR-0037. Path and referrer host only, as stored.
+ */
+export interface VisitRef {
+  id: number
+  landingPath: string
+  referrerHost: string | null
+  startedAt: string
+  /** True for the first visit in 24 hours, the one people are told about. */
+  alert: boolean
+}
+
 export interface ChangeEvent {
   /** Unique per event, so a receiver can drop a retried delivery it already handled. */
   id: string
@@ -77,6 +91,8 @@ export interface ChangeEvent {
     from?: StageRef
     /** `lead.message` only, beside `leadId`. */
     message?: MessageRef
+    /** `lead.visited` only, beside `leadId` — ADR-0037. */
+    visit?: VisitRef
   }
 }
 
@@ -115,7 +131,7 @@ export class ChangeFeed {
    */
   async publishLead(
     db: Db,
-    type: Exclude<ChangeType, 'lead.deleted' | 'funnel.changed' | 'lead.message'>,
+    type: Exclude<ChangeType, 'lead.deleted' | 'funnel.changed' | 'lead.message' | 'lead.visited'>,
     leadId: number,
     actor: ChangeActor,
     from?: StageRef,

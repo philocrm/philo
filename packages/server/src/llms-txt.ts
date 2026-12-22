@@ -503,7 +503,11 @@ promoted out of spam), \`lead.updated\` (contact, details, a note or a file),
 name) and \`lead.message\` (an email received or sent on a lead:
 \`data.leadId\` and \`data.message\` with \`id\`, \`direction\`, \`kind\`,
 \`status\`, \`auto\` and \`at\`, never the subject, body or addresses; read
-GET /leads/{id}/messages for those, and a \`lead.updated\` follows it).
+GET /leads/{id}/messages for those, and a \`lead.updated\` follows it)
+and \`lead.visited\` (a known lead started a new visit on your website,
+when website tracking is on: \`data.leadId\` and \`data.visit\` with \`id\`,
+\`landingPath\`, \`referrerHost\`, \`startedAt\` and \`alert\`, true for
+the first visit in 24 hours, the one people get a "back on site" alert for).
 Quarantined leads produce none. \`actor\` says who made the change, as
 the lead timeline does: \`user:<id>\`, \`api_key:<id>\`, \`oauth:<client_id>\`,
 \`form:<form_key>\`, \`rule:<id>\` (a stage rule) or \`system\` (a reply the

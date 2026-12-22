@@ -247,6 +247,12 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
     const detail = [name, when].filter((part) => part !== undefined).join(', ') || undefined
     return { label: event.type === 'booking_created' ? 'Meeting booked' : 'Meeting cancelled', detail, body: undefined }
   }
+  if (event.type === 'site_visited') {
+    const path = text(payload['landingPath'])
+    const from = text(payload['referrerHost'])
+    const detail = path === undefined ? undefined : from === undefined ? `Landed on ${path}` : `Landed on ${path} from ${from}`
+    return { label: 'Visited your website', detail, body: undefined }
+  }
   if (event.type === 'channel_opt_out') {
     return { label: 'Opted out', detail: `of ${channelName(text(payload['channel']) ?? '')}`, body: undefined }
   }

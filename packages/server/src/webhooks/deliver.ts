@@ -198,8 +198,8 @@ async function refreshed(ctx: PhiloTenantContext, event: ChangeEvent, targetId: 
   if (!(await webhooksFor(db, event)).some((target) => target.id === targetId)) return undefined
   const { lead } = event.data
   if (lead === undefined) {
-    // `lead.message` names its lead by id only; the same rule holds for it.
-    if (event.type !== 'lead.message' || event.data.leadId === undefined) return event
+    // `lead.message` and `lead.visited` name their lead by id only; the same rule holds for them.
+    if ((event.type !== 'lead.message' && event.type !== 'lead.visited') || event.data.leadId === undefined) return event
     const current = await findLead(db, event.data.leadId)
     return current === undefined || current.isSpam ? undefined : event
   }

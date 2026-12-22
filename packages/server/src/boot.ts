@@ -32,6 +32,7 @@ import { startDigestRunner } from './digest/service.ts'
 import { startMessageSender } from './messages/service.ts'
 import { startSequenceRunner } from './sequences/runner.ts'
 import { startVisitUpkeep } from './tracking/service.ts'
+import { startVisitAlerts } from './tracking/alerts.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
 export { loadConfig, type Config } from './config.ts'
@@ -141,6 +142,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
     startConversionDelivery(tenant)
     // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
     startReplyNotifications({ tenant, push: pushDepsOf(tenant) })
+    // "Back on site", by push and in-app, at most once a day per lead — ADR-0037.
+    startVisitAlerts({ tenant, push: pushDepsOf(tenant) })
     // Chat drivers from the business's own settings — ADR-0034.
     void startChannels(tenant, { quota: config.attachmentQuota })
     tenant.feed.listen((event) => {

@@ -1,7 +1,9 @@
-import { and, asc, count, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { perTenant } from '../db/dialect.ts'
-import { settings, sitePageViews, siteVisitors, siteVisits } from '../db/schema.ts'
+import { leadEvents, settings, sitePageViews, siteVisitors, siteVisits } from '../db/schema.ts'
+import type { VisitRef } from '../events/feed.ts'
+import { findLead } from '../leads/service.ts'
 import { transaction } from '../db/transaction.ts'
 import { ensureReplyToken, leadIdForToken } from '../inbound/tokens.ts'
 import { extractAttribution, parseAttribution, type Attribution } from '../intake/attribution.ts'
@@ -188,7 +190,8 @@ export async function recordPageView(ctx: PhiloTenantContext, view: PageView, no
     const leadId = await leadIdForToken(ctx.db, view.token)
     if (leadId !== undefined) await joinVisitor(ctx, view.visitorId, leadId)
   }
-  return transaction(ctx, async (tx) => {
+  let started: { leadId: number; funnelId: number; visit: VisitRef } | undefined
+  const result = await transaction(ctx, async (tx): Promise<RecordResult> => {
     const [open] = await tx
       .select({ id: siteVisits.id, lastAt: siteVisits.lastAt, pageCount: siteVisits.pageCount })
       .from(siteVisits)
@@ -220,8 +223,67 @@ export async function recordPageView(ctx: PhiloTenantContext, view: PageView, no
       })
       .returning({ id: siteVisits.id })
     await tx.insert(sitePageViews).values({ visitId: visit!.id, path: view.path, at: now })
+    if (leadId !== undefined) started = await noteVisit(tx, leadId, visit!.id, view, now)
     return 'recorded'
   })
+  // A known lead is back: the timeline has it already; tell the live stream,
+  // webhooks and the "back on site" alert — ADR-0037, 16.2.
+  if (started !== undefined) {
+    ctx.feed.publish('lead.visited', started.funnelId, 'system', { leadId: started.leadId, visit: started.visit })
+  }
+  return result
+}
+
+/** The lead's last "back on site" alert must be this long ago for another. */
+export const VISIT_ALERT_GAP_MS = 24 * 60 * 60_000
+
+/**
+ * A visit a known lead started: on its timeline, and an alert when none went
+ * out for this lead in the last day. Nothing for a quarantined lead.
+ */
+async function noteVisit(
+  tx: Db,
+  leadId: number,
+  visitId: number,
+  view: PageView,
+  now: Date,
+): Promise<{ leadId: number; funnelId: number; visit: VisitRef } | undefined> {
+  const lead = await findLead(tx, leadId)
+  if (lead === undefined || lead.isSpam) return undefined
+  const recent = await tx
+    .select({ payload: leadEvents.payload })
+    .from(leadEvents)
+    .where(
+      and(
+        eq(leadEvents.leadId, leadId),
+        eq(leadEvents.type, 'site_visited'),
+        gt(leadEvents.createdAt, new Date(now.getTime() - VISIT_ALERT_GAP_MS)),
+      ),
+    )
+  const alert = !recent.some((row) => readAlert(row.payload))
+  const visit: VisitRef = {
+    id: visitId,
+    landingPath: view.path,
+    referrerHost: view.referrerHost ?? null,
+    startedAt: now.toISOString(),
+    alert,
+  }
+  await tx.insert(leadEvents).values({
+    leadId,
+    type: 'site_visited',
+    payload: JSON.stringify({ visitId, landingPath: visit.landingPath, referrerHost: visit.referrerHost, alert }),
+    actor: 'lead',
+    createdAt: now,
+  })
+  return { leadId, funnelId: lead.funnelId, visit }
+}
+
+function readAlert(payload: string): boolean {
+  try {
+    return (JSON.parse(payload) as { alert?: unknown }).alert === true
+  } catch {
+    return false
+  }
 }
 
 export interface VisitRecord {

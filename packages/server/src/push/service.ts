@@ -136,6 +136,25 @@ export function buildReplyNotification(lead: LeadRecord, appUrl: string): Declar
 }
 
 /**
+ * A known lead started a new visit on the operator's site — ADR-0037, 16.2.
+ * Names the lead and the page they landed on; at most one a day per lead,
+ * decided where the visit is recorded.
+ */
+export function buildVisitNotification(lead: LeadRecord, landingPath: string, appUrl: string): DeclarativeNotification {
+  const name = lead.name?.trim() ?? ''
+  const who = name !== '' ? name : (lead.email?.trim() ?? '')
+  return {
+    web_push: DECLARATIVE_WEB_PUSH_VERSION,
+    notification: {
+      title: clamp(who === '' ? 'A lead is back on your site' : `${who} is back on your site`),
+      body: clamp(`Landed on ${landingPath}`),
+      navigate: `${trimTrailingSlashes(appUrl)}/leads/${lead.id}`,
+      tag: `philo-visit-${lead.id}`,
+    },
+  }
+}
+
+/**
  * The earliest account, as fallback contact for the VAPID `sub` claim. Only
  * consulted for a non-https base URL — see `vapidSubject`.
  */
@@ -402,6 +421,20 @@ export function createLeadPushHook(deps: PushDeps): LeadCreatedHook {
   const slots = sendSlots(MAX_CONCURRENT_PUSH_SENDS)
   return (lead) => {
     void sendNewLeadPush(deps, lead.id, slots)
+  }
+}
+
+/** "Back on site" pushes, sharing one bound on open sends — see tracking/alerts.ts. */
+export function createVisitPusher(deps: PushDeps): (leadId: number, landingPath: string) => void {
+  const slots = sendSlots(MAX_CONCURRENT_PUSH_SENDS)
+  return (leadId, landingPath) => {
+    void sendLeadPush(
+      deps,
+      leadId,
+      (lead, appUrl) => buildVisitNotification(lead, landingPath, appUrl),
+      'visit',
+      slots,
+    )
   }
 }
 

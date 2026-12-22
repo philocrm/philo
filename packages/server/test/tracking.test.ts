@@ -1,9 +1,17 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildContext, renderBodyResult } from '../src/email/render.ts'
-import { leads, siteVisitors, siteVisits } from '../src/db/schema.ts'
+import { leadEvents, leads, siteVisitors, siteVisits } from '../src/db/schema.ts'
+import type { ChangeEvent } from '../src/events/feed.ts'
+import { startVisitAlerts } from '../src/tracking/alerts.ts'
 import { ensureReplyToken } from '../src/inbound/tokens.ts'
-import { pruneAnonymousVisits, recordPageView, VISIT_GAP_MS, type PageView } from '../src/tracking/service.ts'
+import {
+  pruneAnonymousVisits,
+  recordPageView,
+  VISIT_ALERT_GAP_MS,
+  VISIT_GAP_MS,
+  type PageView,
+} from '../src/tracking/service.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
 // Website activity — ADR-0037, roadmap 16.1.
@@ -153,6 +161,78 @@ describe('joining visits to a lead', () => {
 
     await recordPageView(testApp.tenant, pageView('/jobs', { token }), new Date())
     expect(await testApp.db.select({ leadId: siteVisits.leadId }).from(siteVisits)).toEqual([{ leadId: lead!.id }])
+  })
+})
+
+describe('a known lead back on the site', () => {
+  it('puts each new visit on the timeline and alerts at most once a day', async () => {
+    const testApp = await createTestApp()
+    const posted = await testApp.app.request(
+      `/api/intake/${defaultFormKey(testApp)}`,
+      jsonPost({ name: 'Kim', email: 'kim@example.com', _vid: VISITOR }),
+    )
+    expect(posted.status).toBe(201)
+    const [lead] = await testApp.db.select({ id: leads.id }).from(leads)
+    const changes: ChangeEvent[] = []
+    testApp.tenant.feed.listen((event) => {
+      if (event.type === 'lead.visited') changes.push(event)
+    })
+    const alerts: { title: string; body: string }[] = []
+    testApp.tenant.live.listen((notification) => {
+      alerts.push({ title: notification.title, body: notification.body })
+    })
+    const stop = startVisitAlerts({ tenant: testApp.tenant })
+
+    const start = Date.now()
+    await recordPageView(testApp.tenant, pageView('/pricing', { referrerHost: 'news.example.org' }), new Date(start))
+    // Same visit: nothing new.
+    await recordPageView(testApp.tenant, pageView('/jobs'), new Date(start + 60_000))
+    // A new visit the same day: on the timeline, no alert.
+    await recordPageView(testApp.tenant, pageView('/faq'), new Date(start + VISIT_GAP_MS + 120_000))
+    // A day later: alerted again.
+    await recordPageView(testApp.tenant, pageView('/apply'), new Date(start + VISIT_ALERT_GAP_MS + 60_000))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    stop()
+
+    expect(changes.map((event) => [event.data.leadId, event.data.visit?.landingPath, event.data.visit?.alert])).toEqual(
+      [
+        [lead!.id, '/pricing', true],
+        [lead!.id, '/faq', false],
+        [lead!.id, '/apply', true],
+      ],
+    )
+    expect(changes[0]!.data.visit?.referrerHost).toBe('news.example.org')
+    const events = await testApp.db
+      .select({ type: leadEvents.type, payload: leadEvents.payload, actor: leadEvents.actor })
+      .from(leadEvents)
+      .where(eq(leadEvents.type, 'site_visited'))
+    expect(events.map((event) => [JSON.parse(event.payload).landingPath, event.actor])).toEqual([
+      ['/pricing', 'lead'],
+      ['/faq', 'lead'],
+      ['/apply', 'lead'],
+    ])
+    expect(alerts).toEqual([
+      { title: 'Kim is back on your site', body: 'Landed on /pricing' },
+      { title: 'Kim is back on your site', body: 'Landed on /apply' },
+    ])
+  })
+
+  it('says nothing about a visitor who is not a lead, or a lead held as spam', async () => {
+    const testApp = await createTestApp()
+    const changes: ChangeEvent[] = []
+    testApp.tenant.feed.listen((event) => {
+      if (event.type === 'lead.visited') changes.push(event)
+    })
+    await recordPageView(testApp.tenant, pageView('/pricing'), new Date())
+    const posted = await testApp.app.request(
+      `/api/intake/${defaultFormKey(testApp)}`,
+      jsonPost({ name: 'Kim', email: 'kim@example.com', _vid: VISITOR }),
+    )
+    expect(posted.status).toBe(201)
+    await testApp.db.update(leads).set({ isSpam: true })
+    await recordPageView(testApp.tenant, pageView('/faq'), new Date(Date.now() + VISIT_GAP_MS + 60_000))
+    expect(changes).toEqual([])
+    expect(await testApp.db.select().from(leadEvents).where(eq(leadEvents.type, 'site_visited'))).toEqual([])
   })
 })
 

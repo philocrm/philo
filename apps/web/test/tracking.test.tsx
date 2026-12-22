@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { describeEvent } from '../src/format.ts'
+import { LeadVisitsPanel } from '../src/LeadVisits.tsx'
 import { Settings } from '../src/Settings.tsx'
 import { installFakeApi, TEST_USER } from './support/fake-api.ts'
 
@@ -31,5 +33,49 @@ describe('Website tracking settings', () => {
     fireEvent.change(await screen.findByLabelText('Your sites, one per line'), { target: { value: 'not a site' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/full address/)
+  })
+})
+
+describe('a lead’s website visits', () => {
+  it('lists the visits with their pages, and hides when there are none', async () => {
+    const api = installFakeApi()
+    api.leadVisits[7] = [
+      {
+        id: 2,
+        startedAt: '2027-01-05T15:00:00.000Z',
+        lastAt: '2027-01-05T15:04:00.000Z',
+        landingPath: '/pricing',
+        referrerHost: 'news.example.org',
+        attribution: { utmCampaign: 'winter' },
+        pageCount: 2,
+        pages: [
+          { path: '/pricing', at: '2027-01-05T15:00:00.000Z' },
+          { path: '/apply', at: '2027-01-05T15:04:00.000Z' },
+        ],
+      },
+    ]
+    render(<LeadVisitsPanel leadId={7} version="a" />)
+    const visit = await screen.findByRole('button', {
+      name: /2 pages, landed on \/pricing from news\.example\.org \(winter\)/,
+    })
+    expect(screen.queryByText('/apply')).toBeNull()
+    fireEvent.click(visit)
+    expect(await screen.findByText('/apply')).toBeTruthy()
+
+    const { container } = render(<LeadVisitsPanel leadId={8} version="a" />)
+    await waitFor(() => expect(api.calls.some((call) => call.path.endsWith('/leads/8/visits'))).toBe(true))
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('names a visit on the timeline', () => {
+    expect(
+      describeEvent({
+        id: 1,
+        type: 'site_visited',
+        payload: { landingPath: '/pricing', referrerHost: 'news.example.org', visitId: 2, alert: true },
+        actor: 'lead',
+        createdAt: '2027-01-05T15:00:00.000Z',
+      }),
+    ).toMatchObject({ label: 'Visited your website', detail: 'Landed on /pricing from news.example.org' })
   })
 })

@@ -322,6 +322,7 @@ export const leadEvents = sqliteTable(
         'sequence_stopped',
         'booking_created',
         'booking_cancelled',
+        'site_visited',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),

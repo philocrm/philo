@@ -392,7 +392,7 @@ own tracking (decided 2026-12-21).
       consent hook; anonymous visits deleted after a set period; erasure
       removes a lead's visits
 - [x] 16.1 Script, collection endpoint and storage
-- [ ] 16.2 Visits on the lead timeline and "back on site" alerts
+- [x] 16.2 Visits on the lead timeline and "back on site" alerts
 - [ ] 16.3 Visit conditions in rules and sequences
 - [ ] 16.4 Multi-touch breakdowns in funnel reports
 

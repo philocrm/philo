@@ -520,6 +520,12 @@ adds to a link in a stage email or follow-up step. Joining claims the
 visitor's anonymous visits too. An hourly job deletes anonymous visits idle
 past `tracking.retention_days` (default 30). A lead's visits go with the lead.
 
+A new visit by a known lead (not one held as spam) writes `site_visited` on
+its timeline and publishes `lead.visited`. The first such visit in 24 hours
+carries `alert`, and `tracking/alerts.ts` turns it into a "back on site"
+notification, in the app and by push to the devices that get new leads. The
+lead page lists the lead's visits with the pages viewed in each.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any
@@ -670,7 +676,9 @@ Full rationale: [ADR-0010](adr/0010-change-feed-and-webhooks.md).
   `lead.stage_changed` (with the stage it left), `lead.deleted` (the id
   only — see Erasure), `funnel.changed`, and `lead.message` when an email
   is received or sent on a lead (its id and metadata only, never the
-  subject, body or addresses, followed by `lead.updated` — ADR-0019).
+  subject, body or addresses, followed by `lead.updated` — ADR-0019),
+  and `lead.visited` when a known lead starts a new visit on the
+  operator's site (the visit's landing path and referrer host — ADR-0037).
   Quarantined leads publish nothing.
   An entrypoint that embeds the server can listen in process too:
   `bootServer` returns the feed as `changes`, listen-only, and `ChangeEvent`
