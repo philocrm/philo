@@ -3,6 +3,7 @@ import { MAX_NEXT_STEP_NOTE_LENGTH, parseNextStep } from '../leads/next-step.ts'
 import { err, ok, type Result } from '../result.ts'
 import { localClock, readTimezone, type LocalClock } from '../settings/zone.ts'
 import { leadContext } from './context.ts'
+import { jsonAnswer } from './json.ts'
 import { callModel, type AiDeps, type AiError } from './service.ts'
 
 /** A proposed next step — ADR-0033, roadmap 12.5. A person sets it through the ordinary next-step update. */
@@ -59,17 +60,7 @@ export async function suggestNextStep(
 
 /** The model's answer, kept only when it is a date the next-step update would take, within the horizon. */
 export function readNextStep(text: string, clock: LocalClock): NextStepSuggestion | null {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return null
-  }
-  if (typeof parsed !== 'object' || parsed === null) return null
-  const { at, note, reason } = parsed as { at?: unknown; note?: unknown; reason?: unknown }
+  const { at, note, reason } = jsonAnswer(text) ?? {}
   if (typeof at !== 'string') return null
   const rawNote = typeof note === 'string' ? note.trim().slice(0, MAX_NEXT_STEP_NOTE_LENGTH) : null
   const written = parseNextStep({ at, note: rawNote }, clock)

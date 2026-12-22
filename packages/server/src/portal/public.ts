@@ -8,6 +8,7 @@ import { pageHeaders } from '../forms/page.ts'
 import { TokenBucket } from '../intake/rate-limit.ts'
 import { MAX_PAGE_BODY_BYTES } from '../intake/routes.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { renderPortalBusy, renderPortalGone, renderPortalPage } from './page.ts'
 import { readChatSettings } from '../chat/service.ts'
 import type { Language } from '../i18n/languages.ts'
@@ -63,7 +64,7 @@ export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
   async function pageExtras(leadId: number, token: string, language: Language) {
     const meetings = await portalMeetings(deps.tenant, leadId, language, now())
     const chatOn = (await readChatSettings(deps.tenant.db)).enabled
-    const scriptUrl = `${deps.tenant.urls.publicBaseUrl.replace(/\/+$/, '')}/chat.js`
+    const scriptUrl = urlUnder(deps.tenant.urls.publicBaseUrl, '/chat.js')
     return { meetings, chat: chatOn ? { token, scriptUrl } : undefined }
   }
 

@@ -1,13 +1,15 @@
 import { and, eq, like, sql } from 'drizzle-orm'
+import { jsonAnswer } from '../ai/json.ts'
 import { callModel, type AiDeps, type AiError } from '../ai/service.ts'
 import { listBookingTypes } from '../bookings/service.ts'
-import { leadMessages, users, webChatMessages, webChats } from '../db/schema.ts'
+import { leadMessages, webChatMessages, webChats } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
 import { composeMessage, sendMessage, type MessageDeps } from '../messages/service.ts'
 import { claimOf, listSavedReplies } from '../desk/service.ts'
 import { sendPushToUsers } from '../push/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { chatPushDeps } from './alerts.ts'
 import { CHANNEL, chatById, chatMessages, readChatSettings, staffSays, type ChatRow } from './service.ts'
 import { translator } from '../i18n/catalog.ts'
@@ -72,18 +74,10 @@ async function brief(ctx: PhiloTenantContext, chat: ChatRow, purpose: 'live' | '
 
 /** The model's JSON, or a fenced block of it. */
 function readAnswer(text: string): { reply: string; handoff: boolean } | undefined {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
-  try {
-    const value: unknown = JSON.parse(text.slice(start, end + 1))
-    if (typeof value !== 'object' || value === null) return undefined
-    const { reply, handoff } = value as { reply?: unknown; handoff?: unknown }
-    const words = typeof reply === 'string' ? reply.trim().slice(0, MAX_REPLY) : ''
-    return { reply: words, handoff: handoff === true || words === '' }
-  } catch {
-    return undefined
-  }
+  const value = jsonAnswer(text)
+  if (value === undefined) return undefined
+  const words = typeof value['reply'] === 'string' ? value['reply'].trim().slice(0, MAX_REPLY) : ''
+  return { reply: words, handoff: value['handoff'] === true || words === '' }
 }
 
 async function ask(
@@ -179,14 +173,19 @@ async function handOff(ctx: PhiloTenantContext, chat: ChatRow, messages: Message
   const notification = {
     title: 'A website chat needs a person',
     body: 'The AI handed a chat over. Someone should answer it.',
-    navigate: `${ctx.urls.appUrl.replace(/\/+$/, '')}/desk?chat=${chat.id}`,
+    navigate: urlUnder(ctx.urls.appUrl, `/desk?chat=${chat.id}`),
     tag: `philo-chat-${chat.id}`,
   }
   ctx.live.publish(notification)
   const push = chatPushDeps(ctx)
   if (push === undefined) return
-  const everyone = await ctx.db.select({ id: users.id }).from(users)
-  await sendPushToUsers(push, new Set(everyone.map((row) => row.id)), notification, `chat ${chat.id}`)
+  await sendPushToUsers(push, 'everyone', notification, `chat ${chat.id}`)
+}
+
+/** The chat's newest message, told apart by what stays the same when the chat joins a lead. */
+async function newestWords(ctx: PhiloTenantContext, chat: ChatRow): Promise<string> {
+  const [last] = await chatMessages(ctx.db, chat, 1)
+  return last === undefined ? '' : JSON.stringify([last.direction, last.at, last.body])
 }
 
 /** The chat's newest message, told apart by what stays the same when the chat joins a lead. */

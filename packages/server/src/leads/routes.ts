@@ -10,6 +10,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, currentUser, type AuthEnv } from '../auth/middleware.ts'
 import { touchClaim } from '../desk/service.ts'
+import { parseId } from '../path-id.ts'
 import { leadSequence, stopLeadSequence } from '../sequences/service.ts'
 import { leadBookingLinks, leadBookings } from '../bookings/service.ts'
 import { leadVisits } from '../tracking/service.ts'
@@ -155,12 +156,6 @@ export function contentDisposition(filename: string): string {
   const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, '_')
   const encoded = encodeURIComponent(filename).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  if (raw === undefined || !/^\d+$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 function parsePositiveInt(raw: string | undefined): number | undefined | 'invalid' {

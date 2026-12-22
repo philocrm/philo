@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { users } from '../db/schema.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -77,10 +78,8 @@ export function createApiKeyRoutes(deps: ApiKeyRoutesDeps): Hono<AuthEnv> {
    * saying so.
    */
   routes.delete('/:id', async (c) => {
-    const raw = c.req.param('id')
-    if (!/^\d+$/.test(raw)) return c.json({ error: 'invalid_request' }, 400)
-    const id = Number(raw)
-    if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: 'invalid_request' }, 400)
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
 
     if (!(await revokeApiKey(deps.tenant, currentUser(c).id, id))) return c.json({ error: 'not_found' }, 404)
     return c.json({ ok: true })

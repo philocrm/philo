@@ -8,7 +8,7 @@
 
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeEvent } from '../events/feed.ts'
-import { getLead } from '../leads/service.ts'
+import { findLead } from '../leads/service.ts'
 import { buildReplyNotification, createReplyPusher, type PushDeps } from './service.ts'
 
 export interface ReplyNotifyDeps {
@@ -37,7 +37,7 @@ export function startReplyNotifications(deps: ReplyNotifyDeps): () => void {
     if (!isNotifiableReply(event) || event.data.leadId === undefined) return
     const leadId = event.data.leadId
     try {
-      const lead = await getLead(deps.tenant.db, leadId)
+      const lead = await findLead(deps.tenant.db, leadId)
       if (lead !== undefined && !lead.isSpam) deps.tenant.live.publish(buildReplyNotification(lead, deps.tenant.urls.appUrl).notification)
     } catch (error: unknown) {
       console.error(`lead ${leadId}: in-app reply notification failed`, error)

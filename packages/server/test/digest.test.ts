@@ -102,8 +102,8 @@ describe('the email', () => {
       'Example Co',
     )
     expect(subject).toBe('3 follow-ups due (1 overdue) · Example Co')
-    expect(html).toContain('&#60;b&#62;Dana&#60;/b&#62;')
-    expect(html).toContain('Call &#38; &#60;ask&#62;')
+    expect(html).toContain('&lt;b&gt;Dana&lt;/b&gt;')
+    expect(html).toContain('Call &amp; &lt;ask&gt;')
     expect(html).not.toContain('<b>Dana')
     expect(html).toContain('href="https://philo.example.com/leads/4"')
     expect(html).toContain('href="https://philo.example.com/follow-ups"')

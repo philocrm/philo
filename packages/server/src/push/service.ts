@@ -3,8 +3,9 @@ import webpush, { WebPushError, type RequestDetails } from 'web-push'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { activeAdmins, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
-import { getLead, type LeadRecord } from '../leads/service.ts'
+import { findLead, type LeadRecord } from '../leads/service.ts'
 import type { LeadCreatedHook } from '../notify.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { PUSH_AGENT } from './destination.ts'
 import { vapidSubject, type VapidKeys, type VapidKeysResult } from './keys.ts'
 import {
@@ -83,13 +84,6 @@ export interface PushDeps {
   access?: AccessPolicy | undefined
 }
 
-/** Without trailing slashes. A loop, not `/\/+$/`, which backtracks on a long run of them. */
-function trimTrailingSlashes(url: string): string {
-  let end = url.length
-  while (end > 0 && url[end - 1] === '/') end -= 1
-  return url.slice(0, end)
-}
-
 function clamp(value: string): string {
   return value.length <= MAX_TEXT_LENGTH ? value : `${value.slice(0, MAX_TEXT_LENGTH - 1)}…`
 }
@@ -110,7 +104,7 @@ export function buildLeadNotification(lead: LeadRecord, appUrl: string): Declara
     notification: {
       title: clamp(name === '' ? 'New lead' : `New lead: ${name}`),
       body: clamp(details.length === 0 ? 'Open Philo to see the details.' : details.join(' · ')),
-      navigate: `${trimTrailingSlashes(appUrl)}/leads/${lead.id}`,
+      navigate: urlUnder(appUrl, `/leads/${lead.id}`),
       tag: `philo-lead-${lead.id}`,
     },
   }
@@ -129,7 +123,7 @@ export function buildReplyNotification(lead: LeadRecord, appUrl: string): Declar
     notification: {
       title: clamp(who === '' ? 'Reply received' : `Reply from ${who}`),
       body: 'Open Philo to read it.',
-      navigate: `${trimTrailingSlashes(appUrl)}/leads/${lead.id}`,
+      navigate: urlUnder(appUrl, `/leads/${lead.id}`),
       tag: `philo-reply-${lead.id}`,
     },
   }
@@ -148,7 +142,7 @@ export function buildVisitNotification(lead: LeadRecord, landingPath: string, ap
     notification: {
       title: clamp(who === '' ? 'A lead is back on your site' : `${who} is back on your site`),
       body: clamp(`Landed on ${landingPath}`),
-      navigate: `${trimTrailingSlashes(appUrl)}/leads/${lead.id}`,
+      navigate: urlUnder(appUrl, `/leads/${lead.id}`),
       tag: `philo-visit-${lead.id}`,
     },
   }
@@ -286,80 +280,77 @@ async function sendLeadPush(
   slots: SendSlots,
 ): Promise<void> {
   try {
-    const { db } = deps.tenant
-    const lead = await getLead(db, leadId)
-    if (lead === undefined) return
+    const lead = await findLead(deps.tenant.db, leadId)
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.
-    if (lead.isSpam) return
-
-    const policy = deps.access ?? ROLES_ON_ACCOUNTS
-    // The send path is where a lapsed device would be reached, so it is where
-    // the lapse is swept.
-    await sweepLapsedSubscriptions(db, policy)
-    const subscriptions = await deliverableSubscriptions(db, policy)
-    if (subscriptions.length === 0) return
-
-    const send = deps.send ?? (await buildSender(deps))
-    if (send === undefined) return
-
-    const payload = JSON.stringify(build(lead, deps.tenant.urls.appUrl))
-    await Promise.all(
-      subscriptions.map((subscription) =>
-        slots(async () => {
-          try {
-            await send(subscription, payload)
-          } catch (error: unknown) {
-            await handleSendFailure(db, `lead ${leadId}`, subscription, error)
-          }
-        }),
-      ),
-    )
+    if (lead === undefined || lead.isSpam) return
+    await deliver(deps, 'everyone', () => build(lead, deps.tenant.urls.appUrl), `lead ${leadId}`, slots)
   } catch (error: unknown) {
     console.error(`lead ${leadId}: ${what} push failed`, error)
   }
 }
 
 /**
- * A notification that is not about one lead — the daily follow-up digest,
- * ADR-0017 — to the devices of the given accounts only, among those with
+ * A notification that is not about one new lead — a chat, the daily follow-up
+ * digest (ADR-0017) — to the devices of the given accounts, or of everyone with
  * access. Best-effort like every push: never throws, logs and skips a failing
  * device, prunes a dead one.
  */
 export async function sendPushToUsers(
   deps: PushDeps,
-  userIds: ReadonlySet<number>,
+  userIds: ReadonlySet<number> | 'everyone',
   notification: DeclarativeNotification['notification'],
   label: string,
 ): Promise<void> {
   try {
-    if (userIds.size === 0) return
-    const policy = deps.access ?? ROLES_ON_ACCOUNTS
-    const { db } = deps.tenant
-    await sweepLapsedSubscriptions(db, policy)
-    const subscriptions = await deliverableSubscriptions(db, policy, new Date(), userIds)
-    if (subscriptions.length === 0) return
-    const send = deps.send ?? (await buildSender(deps))
-    if (send === undefined) return
-    const payload = JSON.stringify({
-      web_push: DECLARATIVE_WEB_PUSH_VERSION,
-      notification: { ...notification, title: clamp(notification.title), body: clamp(notification.body) },
-    } satisfies DeclarativeNotification)
-    const slots = sendSlots(MAX_CONCURRENT_PUSH_SENDS)
-    await Promise.all(
-      subscriptions.map((subscription) =>
-        slots(async () => {
-          try {
-            await send(subscription, payload)
-          } catch (error: unknown) {
-            await handleSendFailure(db, label, subscription, error)
-          }
-        }),
-      ),
+    if (userIds !== 'everyone' && userIds.size === 0) return
+    const clamped = { ...notification, title: clamp(notification.title), body: clamp(notification.body) }
+    await deliver(
+      deps,
+      userIds,
+      () => ({ web_push: DECLARATIVE_WEB_PUSH_VERSION, notification: clamped }),
+      label,
+      sendSlots(MAX_CONCURRENT_PUSH_SENDS),
     )
   } catch (error: unknown) {
     console.error(`${label}: push failed`, error)
   }
+}
+
+/** One payload to each deliverable device of these accounts. A device that fails costs no other its notification. */
+async function deliver(
+  deps: PushDeps,
+  userIds: ReadonlySet<number> | 'everyone',
+  build: () => DeclarativeNotification,
+  label: string,
+  slots: SendSlots,
+): Promise<void> {
+  const { db } = deps.tenant
+  const policy = deps.access ?? ROLES_ON_ACCOUNTS
+  // The send path is where a lapsed device would be reached, so it is where
+  // the lapse is swept.
+  await sweepLapsedSubscriptions(db, policy)
+  const subscriptions = await deliverableSubscriptions(
+    db,
+    policy,
+    new Date(),
+    userIds === 'everyone' ? undefined : userIds,
+  )
+  if (subscriptions.length === 0) return
+  const send = deps.send ?? (await buildSender(deps))
+  if (send === undefined) return
+  const payload = JSON.stringify(build())
+  await Promise.all(
+    subscriptions.map((subscription) =>
+      slots(async () => {
+        try {
+          await send(subscription, payload)
+        } catch (error: unknown) {
+          await handleSendFailure(db, label, subscription, error)
+        }
+      }),
+    ),
+  )
 }
 
 /** Undefined when there is no usable VAPID subject, which is a send that cannot be signed. */

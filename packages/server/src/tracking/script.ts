@@ -158,7 +158,13 @@ export const TRACKING_SCRIPT = `(function () {
     // The page view first: it makes the id, so a form sent from the first page carries it.
     pageView()
     fillForms()
-    new MutationObserver(fillForms).observe(document.body, { childList: true, subtree: true })
+    // A busy page changes many times a second; one look after it settles is enough.
+    var due = false
+    new MutationObserver(function () {
+      if (due) return
+      due = true
+      setTimeout(function () { due = false; fillForms() }, 100)
+    }).observe(document.body, { childList: true, subtree: true })
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()

@@ -11,6 +11,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { Db } from '../db/index.ts'
 import { err, ok, type Result } from '../result.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 import { authorizationUrl, exchangeCode, googleProvider, isServiceAccount, type GoogleConfig } from './google.ts'
 import type { SendContext } from './provider.ts'
 import { findTarget, storeSecret, type ConversionError } from './service.ts'
@@ -38,13 +39,6 @@ function pendingOf(db: Db): Map<string, Pending> {
   const now = Date.now()
   for (const [state, pending] of byState) if (pending.expiresAt <= now) byState.delete(state)
   return byState
-}
-
-/** Without trailing slashes. A loop, not a `/+$` pattern, which backtracks on a long run of them. */
-export function trimTrailingSlashes(url: string): string {
-  let end = url.length
-  while (end > 0 && url[end - 1] === '/') end -= 1
-  return url.slice(0, end)
 }
 
 export function googleRedirectUri(publicBaseUrl: string): string {

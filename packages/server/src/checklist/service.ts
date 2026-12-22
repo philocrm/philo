@@ -1,8 +1,10 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import { jsonText, jsonTextAt } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
+import { funnelExists } from '../funnels/service.ts'
+import { parseJsonObject } from '../json-object.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { funnelChecklistItems, leads, pipelines, stages } from '../db/schema.ts'
+import { funnelChecklistItems, leads, stages } from '../db/schema.ts'
 import { FIELD_KEY_PATTERN, MAX_FIELD_TEXT_LENGTH } from '../fields/service.ts'
 import { err, errRules, ok, type Result } from '../result.ts'
 import { rulesNamingItem } from '../rules/naming.ts'
@@ -79,10 +81,6 @@ export async function checklistOf(db: Executor, funnelId: number): Promise<Check
     .where(eq(funnelChecklistItems.pipelineId, funnelId))
     .orderBy(asc(funnelChecklistItems.position), asc(funnelChecklistItems.id)))
     .map(toItem)
-}
-
-async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
-  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
 export async function listChecklistItems(
@@ -216,15 +214,8 @@ export async function reorderChecklistItems(
 
 /** A lead's stored checklist, keeping only entries of the right shape. */
 export function parseChecklist(raw: string): Record<string, ChecklistEntry> {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return {}
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
   const entries = new Map<string, ChecklistEntry>()
-  for (const [key, value] of Object.entries(parsed)) {
+  for (const [key, value] of Object.entries(parseJsonObject(raw))) {
     if (typeof value !== 'object' || value === null) continue
     const entry = value as Partial<ChecklistEntry>
     if (!(CHECKLIST_RESULTS as readonly unknown[]).includes(entry.result)) continue

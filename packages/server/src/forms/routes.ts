@@ -1,24 +1,13 @@
 import { Hono, type Context } from 'hono'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { readJsonBody } from '../json-body.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 import { getForm, setFormDefinition, type FormRecord } from './service.ts'
 
 export interface FormRoutesDeps {
   tenant: PhiloTenantContext
-}
-
-/** Without trailing slashes. A loop, not a regex that backtracks on a long run of them. */
-function trimTrailingSlashes(url: string): string {
-  let end = url.length
-  while (end > 0 && url[end - 1] === '/') end -= 1
-  return url.slice(0, end)
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  if (raw === undefined || !/^\d{1,15}$/.test(raw)) return undefined
-  const id = Number(raw)
-  return id > 0 ? id : undefined
 }
 
 function notFound(c: Context) {

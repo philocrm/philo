@@ -1,8 +1,8 @@
 import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import type { Result } from '../result.ts'
 import {
@@ -30,11 +30,6 @@ const FIELD_STATUS: Record<FieldError, ContentfulStatusCode> = {
   invalid_order: 400,
   // ADR-0016: a rule names it; the body names the rules.
   field_in_use: 409,
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  const id = parseFunnelParam(raw)
-  return id === null ? undefined : id
 }
 
 /**

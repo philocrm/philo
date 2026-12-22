@@ -1,3 +1,4 @@
+import { parseJsonObject } from '../json-object.ts'
 import { enterStageInTx } from '../sequences/runs.ts'
 import { phoneKey } from './phone-key.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
@@ -352,19 +353,6 @@ export function searchTokens(search: string): string[] | undefined {
   return tokens
 }
 
-function parseJsonObject(raw: string): Record<string, unknown> {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return {}
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
-  // Returned as data, never spread or merged: a stored payload can carry a
-  // `__proto__` key — see intake/payload.ts (mapSubmission).
-  return parsed as Record<string, unknown>
-}
-
 const LEAD_COLUMNS = {
   id: leads.id,
   name: leads.name,
@@ -633,25 +621,25 @@ export async function findLead(db: Db, id: number): Promise<LeadRecord | undefin
   return row === undefined ? undefined : toRecord(row, localClock(await readTimezone(db)))
 }
 
+const EVENT_COLUMNS = {
+  id: leadEvents.id,
+  type: leadEvents.type,
+  payload: leadEvents.payload,
+  actor: leadEvents.actor,
+  createdAt: leadEvents.createdAt,
+}
+
+function toEventRecord(event: Pick<typeof leadEvents.$inferSelect, keyof typeof EVENT_COLUMNS>): LeadEventRecord {
+  return { ...event, payload: parseJsonObject(event.payload), createdAt: event.createdAt.toISOString() }
+}
+
 async function timeline(db: Db, leadId: number): Promise<LeadEventRecord[]> {
   return (await db
-    .select({
-      id: leadEvents.id,
-      type: leadEvents.type,
-      payload: leadEvents.payload,
-      actor: leadEvents.actor,
-      createdAt: leadEvents.createdAt,
-    })
+    .select(EVENT_COLUMNS)
     .from(leadEvents)
     .where(eq(leadEvents.leadId, leadId))
     .orderBy(asc(leadEvents.createdAt), asc(leadEvents.id)))
-    .map((event) => ({
-      id: event.id,
-      type: event.type,
-      payload: parseJsonObject(event.payload),
-      actor: event.actor,
-      createdAt: event.createdAt.toISOString(),
-    }))
+    .map(toEventRecord)
 }
 
 /**
@@ -672,25 +660,13 @@ export async function listLeadEvents(ctx: PhiloTenantContext, leadId: number, qu
     types.length === 0 ? undefined : inArray(leadEvents.type, [...types]),
   )
   const events = (await db
-    .select({
-      id: leadEvents.id,
-      type: leadEvents.type,
-      payload: leadEvents.payload,
-      actor: leadEvents.actor,
-      createdAt: leadEvents.createdAt,
-    })
+    .select(EVENT_COLUMNS)
     .from(leadEvents)
     .where(where)
     .orderBy(desc(leadEvents.createdAt), desc(leadEvents.id))
     .limit(query.limit)
     .offset(query.offset))
-    .map((event) => ({
-      id: event.id,
-      type: event.type,
-      payload: parseJsonObject(event.payload),
-      actor: event.actor,
-      createdAt: event.createdAt.toISOString(),
-    }))
+    .map(toEventRecord)
   const [counted] = await db.select({ total: asNumber(sql<number>`count(*)`) }).from(leadEvents).where(where)
   return { events, total: counted?.total ?? 0, limit: query.limit, offset: query.offset }
 }
@@ -911,6 +887,25 @@ function mergeFieldValues(
   return { ok: true, values: Object.fromEntries(merged) as Record<string, unknown>, changed: changed.toSorted() }
 }
 
+/** A new lead's contact details, source and intake answers, within their limits. */
+function readLeadInput(input: CreateLeadInput) {
+  const name = contactField(input.name, MAX_CONTACT_FIELD_LENGTH)
+  const email = contactField(input.email, MAX_EMAIL_LENGTH)
+  const phone = contactField(input.phone, MAX_CONTACT_FIELD_LENGTH)
+  if (name === INVALID || email === INVALID || phone === INVALID) return err('invalid_contact' as const)
+  const source = contactField(input.source, MAX_CONTACT_FIELD_LENGTH)
+  if (source === INVALID) return err('invalid_source' as const)
+  const fields = leadFields(input.fields)
+  if (fields === undefined) return err('invalid_fields' as const)
+  return ok({ name, email, phone, source, fields })
+}
+
+/** What `createLead` would refuse in these before it writes anything, for a caller that checks many first. */
+export function checkLeadInput(input: CreateLeadInput): LeadError | undefined {
+  const read = readLeadInput(input)
+  return read.ok ? undefined : read.error
+}
+
 /**
  * A lead entered rather than submitted — an agent writing up a phone screen, a
  * script importing from elsewhere. `formId` stays null (there is no form behind
@@ -934,16 +929,9 @@ export async function createLead(
   options: CreateLeadOptions = {},
 ): Promise<Result<LeadDetail, LeadError>> {
   const { db } = ctx
-  const name = contactField(input.name, MAX_CONTACT_FIELD_LENGTH)
-  const email = contactField(input.email, MAX_EMAIL_LENGTH)
-  const phone = contactField(input.phone, MAX_CONTACT_FIELD_LENGTH)
-  if (name === INVALID || email === INVALID || phone === INVALID) return err('invalid_contact')
-
-  const source = contactField(input.source, MAX_CONTACT_FIELD_LENGTH)
-  if (source === INVALID) return err('invalid_source')
-
-  const fields = leadFields(input.fields)
-  if (fields === undefined) return err('invalid_fields')
+  const read = readLeadInput(input)
+  if (!read.ok) return read
+  const { name, email, phone, source, fields } = read.value
   const initialValues = fieldValuesPatch(input.fieldValues)
   if (initialValues === INVALID) return err('invalid_field_values')
 

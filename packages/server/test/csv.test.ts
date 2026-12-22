@@ -134,6 +134,15 @@ describe('CSV import', () => {
     expect(await testApp.db.select().from(leads)).toHaveLength(0)
   })
 
+  it('files nothing when a value is too long, and names rows as a spreadsheet does past blank ones', async () => {
+    const { testApp, authorization, funnelId } = await setup()
+    const csv = ['name,email', 'Ok,ok@example.com', '', `Long,${'x'.repeat(400)}@example.com`].join('\n')
+    const res = await importCsv(testApp, authorization, funnelId, csv)
+    const { import: result } = (await res.json()) as ImportAnswer
+    expect(result).toMatchObject({ created: 0, errors: [{ row: 4, error: 'invalid_contact' }] })
+    expect(await testApp.db.select().from(leads)).toHaveLength(0)
+  })
+
   it('files nothing on a dry run', async () => {
     const { testApp, authorization, funnelId } = await setup()
     const res = await importCsv(testApp, authorization, funnelId, 'email\na@example.com\nb@example.com\n', true)

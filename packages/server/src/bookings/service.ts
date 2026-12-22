@@ -8,6 +8,7 @@ import { ensureReplyToken, leadIdForToken } from '../inbound/tokens.ts'
 import { localClock, readTimezone } from '../settings/zone.ts'
 import { err, ok, type Result } from '../result.ts'
 import { normalizeEmailAddress } from '../email/settings.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 import { DEFAULT_AVAILABILITY, openSlots, readAvailability, type Availability, type Busy } from './availability.ts'
 
 /** ADR-0036's bounds. */
@@ -68,7 +69,7 @@ type TypeRow = typeof bookingTypes.$inferSelect
 type BookingRow = typeof bookings.$inferSelect
 
 function base(ctx: PhiloTenantContext): string {
-  return ctx.urls.publicBaseUrl.replace(/\/+$/, '')
+  return trimTrailingSlashes(ctx.urls.publicBaseUrl)
 }
 
 export function bookingPageUrl(ctx: PhiloTenantContext, slug: string): string {
@@ -230,7 +231,7 @@ async function readTypeInput(
   return ok(values)
 }
 
-async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
+async function funnelHasStage(db: Executor, funnelId: number): Promise<boolean> {
   return (await db.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, funnelId)).limit(1)).length > 0
 }
 
@@ -241,7 +242,7 @@ export async function createBookingType(
   const read = await readTypeInput(ctx.db, input, undefined)
   if (!read.ok) return read
   const values = read.value as typeof bookingTypes.$inferInsert
-  if (!(await funnelExists(ctx.db, values.pipelineId))) return err('invalid_request')
+  if (!(await funnelHasStage(ctx.db, values.pipelineId))) return err('invalid_request')
   const outcome = await transaction(ctx, async (tx) => {
     const [count] = await tx.select({ n: sql<number>`count(*)` }).from(bookingTypes)
     if (Number(count?.n ?? 0) >= MAX_BOOKING_TYPES) return 'too_many_types' as const
@@ -261,7 +262,7 @@ export async function updateBookingType(
   if (current === undefined) return err('not_found')
   const read = await readTypeInput(ctx.db, input, current)
   if (!read.ok) return read
-  if (read.value.pipelineId !== undefined && !(await funnelExists(ctx.db, read.value.pipelineId)))
+  if (read.value.pipelineId !== undefined && !(await funnelHasStage(ctx.db, read.value.pipelineId)))
     return err('invalid_request')
   const outcome = await transaction(ctx, async (tx) => {
     if (read.value.slug !== undefined && read.value.slug !== current.slug) {

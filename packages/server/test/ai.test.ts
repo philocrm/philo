@@ -255,6 +255,7 @@ describe('callModel', () => {
     const call = { feature: 'brief' as const, userId: 1, request: { messages: [], maxTokens: 5 } }
 
     const first = callModel(deps, call)
+    expect(await callModel(deps, call)).toMatchObject({ ok: false, error: 'busy' })
     await vi.waitFor(() => expect(waiting).toHaveLength(1))
     expect(await callModel(deps, call)).toMatchObject({ ok: false, error: 'busy' })
     const other = callModel(deps, { ...call, userId: await createPerson(testApp) })

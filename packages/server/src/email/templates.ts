@@ -3,7 +3,7 @@ import type { Db } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { emailTemplates, stages } from '../db/schema.ts'
-import { getLead, type LeadRecord } from '../leads/service.ts'
+import { findLead, type LeadRecord } from '../leads/service.ts'
 import { buildContext, renderBodyResult, renderSubjectResult, type TemplateContext } from './render.ts'
 import { generatedText, templateTextResult } from './text.ts'
 import type { EmailTrigger, StageEmailTrigger } from './service.ts'
@@ -299,7 +299,7 @@ async function previewContext(
   }
   if (!Number.isInteger(rawLeadId)) return fail('invalid_lead')
 
-  const lead = await getLead(db, rawLeadId as number)
+  const lead = await findLead(db, rawLeadId as number)
   if (lead === undefined) return fail('invalid_lead')
   return { ok: true, value: { context: buildContext(lead, options), leadId: lead.id } }
 }

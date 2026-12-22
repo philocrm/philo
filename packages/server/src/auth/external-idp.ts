@@ -3,6 +3,7 @@ import { and, eq, isNull, lt, or } from 'drizzle-orm'
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose'
 import type { ExternalIdpConfig } from '../config.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
+import { readResponseText } from '../response-body.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { users } from '../db/schema.ts'
 import { normalizeEmail } from './credentials.ts'
@@ -268,7 +269,7 @@ async function fetchUserinfo(idp: ExternalIdp, token: string, sub: string): Prom
     await res.body?.cancel()
     return undefined
   }
-  const body = await readCapped(res, MAX_USERINFO_BYTES)
+  const body = await readResponseText(res, MAX_USERINFO_BYTES)
   if (body === undefined) return undefined
   let profile: unknown
   try {
@@ -282,36 +283,6 @@ async function fetchUserinfo(idp: ExternalIdp, token: string, sub: string): Prom
   // could be a profile substituted for someone else's.
   const claims = profile as JWTPayload
   return claims.sub === sub ? claims : undefined
-}
-
-/** The body as text, or undefined once it passes `limit` bytes. */
-async function readCapped(res: Response, limit: number): Promise<string | undefined> {
-  const declared = Number(res.headers.get('content-length'))
-  if (Number.isFinite(declared) && declared > limit) {
-    await res.body?.cancel()
-    return undefined
-  }
-  if (res.body === null) return ''
-  const reader = res.body.getReader()
-  let buf = Buffer.alloc(0)
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    const next = size + value.byteLength
-    if (next > limit) {
-      await reader.cancel()
-      return undefined
-    }
-    if (buf.byteLength < next) {
-      const grown = Buffer.allocUnsafe(Math.min(limit, Math.max(next, buf.byteLength * 2 || next)))
-      if (size > 0) buf.copy(grown, 0, 0, size)
-      buf = grown
-    }
-    buf.set(value, size)
-    size = next
-  }
-  return buf.subarray(0, size).toString('utf8')
 }
 
 /** Without the role scopes, the stored role decides, as with the built-in IdP. */

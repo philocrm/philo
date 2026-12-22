@@ -1,3 +1,4 @@
+import { escapeHtml } from '../escape-html.ts'
 import type { FieldDefinition } from '../fields/service.ts'
 import type { FileAccept, FormDefinition, FormQuestion } from './definition.ts'
 import { translator, type Translate } from '../i18n/catalog.ts'
@@ -55,15 +56,6 @@ export function fileTypeAllowed(accept: FileAccept, contentType: string): boolea
   if (types === null) return true
   const type = contentType.toLowerCase().split(';')[0]!.trim()
   return types.some((allowed) => (allowed.endsWith('/') ? type.startsWith(allowed) : type === allowed))
-}
-
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
 }
 
 /** The page's own words, in the business's lead language. */

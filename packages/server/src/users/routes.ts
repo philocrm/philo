@@ -28,6 +28,7 @@ import {
 import type { AuthGuards } from '../auth/routes.ts'
 import type { Role } from '../auth/session.ts'
 import { transaction } from '../db/transaction.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { users } from '../db/schema.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -52,12 +53,6 @@ export interface UserRoutesDeps {
   mode: PeopleMode
   /** The built-in IdP's password budget. Undefined with an external IdP, which has no passwords. */
   guards: AuthGuards | undefined
-}
-
-function parseId(raw: string): number | undefined {
-  if (!/^\d+$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 function parseRole(raw: unknown): Role | undefined {
@@ -166,8 +161,8 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
 
   // An admin turns a person's second factor off when their phone and codes are lost — ADR-0039.
   routes.delete('/:id/second-factor', async (c) => {
-    const id = Number(c.req.param('id'))
-    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not_found' }, 404)
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'not_found' }, 404)
     if (!(await removeSecondFactor(tenant, id))) return c.json({ error: 'not_found' }, 404)
     return c.body(null, 204)
   })
@@ -406,7 +401,8 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
   routes.delete('/passkeys/:id', async (c) => {
     if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
     const userId = currentUser(c).id
-    const id = Number(c.req.param('id'))
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'not_found' }, 404)
     const status = await secondFactorStatus(tenant.db, userId)
     if ((await secondFactorRequired(tenant.db)) && !status.totp && status.passkeys <= 1) {
       return c.json({ error: 'required' }, 409)

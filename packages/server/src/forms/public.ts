@@ -6,6 +6,7 @@ import { readEmailSettings } from '../email/settings.ts'
 import { fieldsOf } from '../fields/service.ts'
 import { defaultFunnelId } from '../funnels/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 import type { FormDefinition } from './definition.ts'
 import { embedScript, pageHeaders, PAGE_ATTRIBUTION_KEYS, renderFormPage, renderThanksPage } from './page.ts'
 import { readDefinition } from './service.ts'
@@ -42,12 +43,6 @@ function origins(raw: string): string[] {
   } catch {
     return []
   }
-}
-
-function trimTrailingSlashes(url: string): string {
-  let end = url.length
-  while (end > 0 && url[end - 1] === '/') end -= 1
-  return url.slice(0, end)
 }
 
 export interface PageState {

@@ -1,4 +1,4 @@
-import { escapeHtml } from '../forms/page.ts'
+import { escapeHtml } from '../escape-html.ts'
 import { translator, type Translate } from '../i18n/catalog.ts'
 import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 

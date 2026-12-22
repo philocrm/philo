@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm'
 import { intakeForms, leadEvents, leads, siteVisits } from '../db/schema.ts'
 import { listFields, type FieldDefinition } from '../fields/service.ts'
 import { parseAttribution, type Attribution } from '../intake/attribution.ts'
+import { parseJsonObject } from '../json-object.ts'
 import { err, ok, type Result } from '../result.ts'
 import { localClock, localDayBounds, readTimezone } from '../settings/zone.ts'
 import { listStages, type StageRecord } from '../stages/service.ts'
@@ -157,17 +158,6 @@ function stageIdOf(raw: unknown): number | undefined {
   return typeof id === 'number' && Number.isSafeInteger(id) ? id : undefined
 }
 
-function parseObject(raw: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {}
-  } catch {
-    return {}
-  }
-}
-
 function blank(value: unknown): boolean {
   return value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0)
 }
@@ -313,7 +303,7 @@ export async function funnelReport(
 
   const movesByLead = new Map<number, CohortLead['moves']>()
   for (const row of moveRows) {
-    const payload = parseObject(row.payload)
+    const payload = parseJsonObject(row.payload)
     const list = movesByLead.get(row.leadId) ?? []
     list.push({ from: stageIdOf(payload.from), to: stageIdOf(payload.to), actor: row.actor, at: row.at })
     movesByLead.set(row.leadId, list)
@@ -352,7 +342,7 @@ export async function funnelReport(
       createdAt: row.createdAt,
       attribution: parseAttribution(row.attribution),
       touches: touchesByLead.get(row.id) ?? [],
-      fieldValues: parseObject(row.fieldValues),
+      fieldValues: parseJsonObject(row.fieldValues),
       moves,
     })
   }

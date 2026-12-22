@@ -9,8 +9,9 @@ import { randomBytes } from 'node:crypto'
 import { and, asc, eq } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
+import { funnelExists } from '../funnels/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { conversionConnections, pipelines, settings, stages } from '../db/schema.ts'
+import { conversionConnections, settings, stages } from '../db/schema.ts'
 import { err, ok, type Result } from '../result.ts'
 import { googleProvider } from './google.ts'
 import { metaProvider } from './meta.ts'
@@ -242,10 +243,6 @@ async function toTarget(db: Executor, row: Row): Promise<ConversionTarget | unde
     consentKey: row.consentKey,
     phoneCountryCode: row.phoneCountryCode,
   }
-}
-
-async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
-  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
 async function findRow(db: Executor, funnelId: number, id: number): Promise<Row | undefined> {

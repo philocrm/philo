@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { currentUser, type AuthEnv } from '../auth/middleware.ts'
 import { chatHub } from '../chat/hub.ts'
 import { readJsonBody } from '../json-body.ts'
+import { parseId } from '../path-id.ts'
 import { openEventStream, type LiveTuning, type StreamSlots } from '../sse.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { deskHub } from './hub.ts'
@@ -27,8 +28,8 @@ export interface DeskRouteDeps {
 }
 
 function targetOf(kind: string | undefined, raw: string | undefined): DeskTarget | undefined {
-  const id = Number(raw)
-  if (!Number.isSafeInteger(id) || id <= 0) return undefined
+  const id = parseId(raw)
+  if (id === undefined) return undefined
   return kind === 'lead' || kind === 'chat' ? { kind, id } : undefined
 }
 

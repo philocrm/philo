@@ -43,8 +43,8 @@ tenant context, never from a module-level singleton; every other
 simplification that one business per instance allows should still be taken.
 
 **Status: the MVP is built.** Intake, leads and funnel, the PWA, push, email,
-API keys, MCP, and the OAuth server are all on `main`; nothing has been tagged
-for release yet. Work is tracked as GitHub issues. The design document lives in
+API keys, MCP, and the OAuth server shipped first; the roadmap's later phases
+follow in tagged releases. Work is tracked as GitHub issues. The design document lives in
 `docs/`, and contested architectural calls are recorded in `docs/adr/`. Read
 both before proposing implementation work — a change that contradicts an
 accepted ADR needs a superseding ADR, not a patch. The order of feature work

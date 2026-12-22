@@ -345,6 +345,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // The web chat channel is always there — ADR-0038.
   const registry = channelsOf(options.tenant)
   if (!registry.has('webchat')) registry.set('webchat', webChatDriver(options.tenant))
+  // What several route groups share: sending through a lead's messages, asking the model, and the storage limit.
+  const messages = {
+    tenant: options.tenant,
+    createSender: options.createEmailSender,
+    retry: options.emailRetry,
+    channels: options.channels ?? registry,
+  }
+  const ai = { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch }
+  const attachmentQuota = options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA
 
   app.get('/version', (c) => c.json({ name: 'philo', version: VERSION }))
 
@@ -425,9 +434,9 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createLeadRoutes({
       tenant: options.tenant,
       onLeadCreated: options.onLeadCreated,
-      attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+      attachmentQuota,
       attachmentUploads,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
+      messages,
     }),
   )
   app.route(`${API_PREFIX}/stages`, createStageRoutes({ tenant: options.tenant }))
@@ -441,7 +450,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.route(`${API_PREFIX}/forms`, createFormRoutes({ tenant: options.tenant }))
   app.route(
     `${API_PREFIX}/ai`,
-    createAiRoutes({ tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch }),
+    createAiRoutes(ai),
   )
   app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/views`, createViewRoutes({ tenant: options.tenant }))
@@ -458,8 +467,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       tenant: options.tenant,
       streams,
       liveTuning: options.liveTuning,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
-      ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
+      messages,
+      ai,
     }),
   )
   app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
@@ -471,8 +480,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/messages`,
     createMessageQueueRoutes({
       tenant: options.tenant,
-      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
-      attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+      messages,
+      attachmentQuota,
     }),
   )
   app.route(`${API_PREFIX}/users`, createUserRoutes(people))
@@ -491,9 +500,9 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createSettingsRoutes({
       tenant: options.tenant,
       createEmailSender: options.createEmailSender,
-      ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
+      ai,
       channels: {
-        quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+        quota: attachmentQuota,
         fetch: options.channelFetch,
         gateway: options.channelDelivery,
       },
@@ -552,7 +561,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     createPortalPageRoutes({
       tenant: options.tenant,
       trustProxy: options.trustProxy,
-      quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+      quota: attachmentQuota,
     }),
   )
   // Website activity — ADR-0037. The script is public; page views only from listed sites.
@@ -565,23 +574,18 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       tenant: options.tenant,
       trustProxy: options.trustProxy,
       onLeadCreated: options.onLeadCreated,
-      quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+      quota: attachmentQuota,
       live: options.liveTuning,
       responder: {
-        ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
-        messages: {
-          tenant: options.tenant,
-          createSender: options.createEmailSender,
-          retry: options.emailRetry,
-          channels: options.channels ?? channelsOf(options.tenant),
-        },
+        ai,
+        messages,
       },
     }),
   )
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
   app.route(
     '/api/channels',
-    createChannelInboundRoutes({ tenant: options.tenant, quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA }),
+    createChannelInboundRoutes({ tenant: options.tenant, quota: attachmentQuota }),
   )
   app.route(
     INTAKE_PREFIX,
@@ -590,7 +594,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
         tenant: options.tenant,
         onLeadCreated: options.onLeadCreated,
         trustProxy: options.trustProxy,
-        attachmentQuota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+        attachmentQuota,
       },
       options.intakeTuning ?? {},
     ),

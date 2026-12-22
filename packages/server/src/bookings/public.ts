@@ -8,7 +8,7 @@ import { checkFormToken, signFormToken, tokenSecret } from '../forms/token.ts'
 import { isReplyToken } from '../inbound/tokens.ts'
 import { TokenBucket } from '../intake/rate-limit.ts'
 import { clientKey } from '../client-key.ts'
-import { isTimezone, localClock } from '../settings/zone.ts'
+import { isTimezone, localClock, readTimezone } from '../settings/zone.ts'
 import type { EmailSenderFactory } from '../email/transport.ts'
 import { formatMeetingTime, sendBookingEmails } from './notify.ts'
 import { renderBookedPage, renderBookingPage, renderCancelPage, renderMissingPage, type DaySlots } from './page.ts'
@@ -125,14 +125,14 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
     return html(c, body, n, state.status ?? 200)
   }
 
-  routes.get('/cancel/:token', async (c) => {
-    const n = nonce()
-    const token = c.req.param('token')
-    const [row] = await deps.tenant.db.select().from(bookings).where(eq(bookings.cancelToken, token)).limit(1)
-    const type = row === undefined ? undefined : await typeRow(deps.tenant.db, row.typeId)
-    if (row === undefined || type === undefined) return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
+  async function cancelPage(
+    c: Context,
+    n: string,
+    row: typeof bookings.$inferSelect,
+    type: NonNullable<Awaited<ReturnType<typeof typeRow>>>,
+    state: 'confirm' | 'already' | 'cancelled',
+  ) {
     const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
-    const timezone = (await slotsFor(deps.tenant, type, now())).timezone
     return html(
       c,
       renderCancelPage({
@@ -142,13 +142,22 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
         typeName: type.name,
         durationMinutes: type.durationMinutes,
         location: type.location,
-        when: formatMeetingTime(row.startsAt, timezone, language),
-        state: row.status === 'cancelled' ? 'already' : 'confirm',
-        action: cancelUrl(deps.tenant, token),
+        when: formatMeetingTime(row.startsAt, await readTimezone(deps.tenant.db), language),
+        state,
+        action: cancelUrl(deps.tenant, row.cancelToken),
         rebookUrl: bookingPageUrl(deps.tenant, type.slug),
       }),
       n,
     )
+  }
+
+  routes.get('/cancel/:token', async (c) => {
+    const n = nonce()
+    const token = c.req.param('token')
+    const [row] = await deps.tenant.db.select().from(bookings).where(eq(bookings.cancelToken, token)).limit(1)
+    const type = row === undefined ? undefined : await typeRow(deps.tenant.db, row.typeId)
+    if (row === undefined || type === undefined) return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
+    return cancelPage(c, n, row, type, row.status === 'cancelled' ? 'already' : 'confirm')
   })
 
   routes.post('/cancel/:token', async (c) => {
@@ -170,24 +179,7 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
         deps.createSender,
       )
     }
-    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
-    const timezone = (await slotsFor(deps.tenant, type, now())).timezone
-    return html(
-      c,
-      renderCancelPage({
-        nonce: n,
-        language,
-        businessName,
-        typeName: type.name,
-        durationMinutes: type.durationMinutes,
-        location: type.location,
-        when: formatMeetingTime(row.startsAt, timezone, language),
-        state: result.ok ? 'cancelled' : 'already',
-        action: cancelUrl(deps.tenant, token),
-        rebookUrl: bookingPageUrl(deps.tenant, type.slug),
-      }),
-      n,
-    )
+    return cancelPage(c, n, row, type, result.ok ? 'cancelled' : 'already')
   })
 
   routes.get('/:slug', (c) => page(c, c.req.param('slug')))

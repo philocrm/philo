@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { parseFunnelParam, resolveFunnelId } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -48,12 +49,6 @@ const STAGE_STATUS: Record<StageError, ContentfulStatusCode> = {
 
 function fail(c: Context, error: StageError) {
   return c.json({ error }, STAGE_STATUS[error])
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  if (raw === undefined || !/^\d+$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 function sequenceFail(c: Context, result: { error: SequenceError; key?: string }) {

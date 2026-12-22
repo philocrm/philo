@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { readJsonBody } from '../json-body.ts'
+import { parseId } from '../path-id.ts'
 import { sendTestDelivery, type DeliveryTuning } from './deliver.ts'
 import {
   createWebhook,
@@ -29,12 +30,6 @@ const WEBHOOK_STATUS: Record<WebhookError, ContentfulStatusCode> = {
 
 function fail(c: Context, error: WebhookError) {
   return c.json({ error }, WEBHOOK_STATUS[error])
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  if (raw === undefined || !/^\d+$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 /** Webhooks — ADR-0010. Open to any credential acting for the user (ADR-0007). */

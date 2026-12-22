@@ -1,8 +1,10 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { jsonArrayHas, jsonArrayWithout } from '../db/dialect.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
+import { funnelExists } from '../funnels/service.ts'
+import { parseJsonObject } from '../json-object.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { funnelFields, leadEvents, leads, pipelines, stages } from '../db/schema.ts'
+import { funnelFields, leadEvents, leads, stages } from '../db/schema.ts'
 import { err, errRules, ok, type Result } from '../result.ts'
 import { rulesNamingField } from '../rules/naming.ts'
 
@@ -104,10 +106,6 @@ export async function fieldsOf(db: Executor, funnelId: number): Promise<FieldDef
     .where(eq(funnelFields.pipelineId, funnelId))
     .orderBy(asc(funnelFields.position), asc(funnelFields.id)))
     .map(toDefinition)
-}
-
-async function funnelExists(db: Executor, funnelId: number): Promise<boolean> {
-  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
 }
 
 export async function listFields(ctx: PhiloTenantContext, funnelId: number): Promise<Result<FieldDefinition[], FieldError>> {
@@ -505,15 +503,6 @@ export function intakeFieldValues(
   return { values: Object.fromEntries(values) as Record<string, FieldValue>, issues }
 }
 
-function parseObject(raw: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
-}
-
 export function parseFieldIssues(raw: string): string[] {
   return parseJsonArray(raw).filter((key): key is string => typeof key === 'string')
 }
@@ -550,9 +539,9 @@ export async function fillFieldFromIntake(
         .where(inFunnel(funnelId))
       const result: FillResult = { filled: 0, issues: 0, changedLeadIds: [] }
       for (const row of rows) {
-        const values = parseObject(row.fieldValues)
+        const values = parseJsonObject(row.fieldValues)
         if (Object.hasOwn(values, field.key) && values[field.key] !== null) continue
-        const fill = fillFromIntake(field, parseObject(row.fields))
+        const fill = fillFromIntake(field, parseJsonObject(row.fields))
         if (fill.kind === 'none') continue
         const issues = parseFieldIssues(row.fieldIssues)
         if (fill.kind === 'issue') {

@@ -12,6 +12,7 @@ import {
 } from '../messages/service.ts'
 import { err, type Result } from '../result.ts'
 import { leadContext } from './context.ts'
+import { jsonAnswer } from './json.ts'
 import { callModel, type AiDeps, type AiError } from './service.ts'
 
 /** What a person may tell the model to say, at most. */
@@ -87,17 +88,7 @@ export async function draftReply(
 
 /** The model's JSON, or a fenced block of it; anything else is no draft. */
 function readDraft(text: string): { subject: string; body: string } | undefined {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return undefined
-  }
-  if (typeof value !== 'object' || value === null) return undefined
-  const { subject, body } = value as { subject?: unknown; body?: unknown }
+  const { subject, body } = jsonAnswer(text) ?? {}
   if (typeof subject !== 'string' || typeof body !== 'string') return undefined
   return { subject: subject.slice(0, MAX_MESSAGE_SUBJECT_LENGTH), body: body.slice(0, MAX_MESSAGE_BODY_LENGTH) }
 }

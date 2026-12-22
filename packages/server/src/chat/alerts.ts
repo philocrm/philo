@@ -6,10 +6,10 @@
  * reply alerts like any other channel.
  */
 
-import { users } from '../db/schema.ts'
 import { claimOf } from '../desk/service.ts'
 import { sendPushToUsers, type PushDeps } from '../push/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { urlUnder } from '../trim-slashes.ts'
 
 const pushes = new WeakMap<PhiloTenantContext, PushDeps>()
 
@@ -31,7 +31,7 @@ function excerpt(text: string): string {
 }
 
 function deskLink(ctx: PhiloTenantContext, chatId: number): string {
-  return `${ctx.urls.appUrl.replace(/\/+$/, '')}/desk?chat=${chatId}`
+  return urlUnder(ctx.urls.appUrl, `/desk?chat=${chatId}`)
 }
 
 /** Called once the visitor's words are stored; `news` when nobody is looking after this chat yet. Never throws. */
@@ -52,8 +52,7 @@ export async function alertVisitorMessage(
     if (news) {
       ctx.live.publish(notification)
       if (push === undefined) return
-      const everyone = await ctx.db.select({ id: users.id }).from(users)
-      await sendPushToUsers(push, new Set(everyone.map((row) => row.id)), notification, `chat ${chatId}`)
+      await sendPushToUsers(push, 'everyone', notification, `chat ${chatId}`)
       return
     }
     const claim = await claimOf(ctx.db, { kind: 'chat', id: chatId })

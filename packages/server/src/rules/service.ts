@@ -1,9 +1,10 @@
 import { and, asc, eq, gte, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
+import { funnelExists } from '../funnels/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
-import { leads, pipelines, sitePageViews, siteVisits, stageRules, stages } from '../db/schema.ts'
+import { leads, sitePageViews, siteVisits, stageRules, stages } from '../db/schema.ts'
 import { checklistOf } from '../checklist/service.ts'
 import { fieldsOf } from '../fields/service.ts'
 import { moveLeadInTx } from '../leads/service.ts'
@@ -117,10 +118,6 @@ function toRule(row: typeof stageRules.$inferSelect): StageRule {
 }
 
 type Reader = Executor
-
-async function funnelExists(db: Reader, funnelId: number): Promise<boolean> {
-  return (await db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.id, funnelId)).limit(1)).length > 0
-}
 
 export async function rulesOf(db: Reader, funnelId: number): Promise<StageRule[]> {
   return (await db

@@ -5,7 +5,7 @@
  */
 
 import type { ChangeEvent } from '../events/feed.ts'
-import { getLead } from '../leads/service.ts'
+import { findLead } from '../leads/service.ts'
 import { buildVisitNotification, createVisitPusher, type PushDeps } from '../push/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
@@ -27,7 +27,7 @@ export function startVisitAlerts(deps: VisitAlertDeps): () => void {
     const leadId = event.data.leadId!
     const landingPath = event.data.visit!.landingPath
     try {
-      const lead = await getLead(deps.tenant.db, leadId)
+      const lead = await findLead(deps.tenant.db, leadId)
       if (lead === undefined || lead.isSpam) return
       deps.tenant.live.publish(buildVisitNotification(lead, landingPath, deps.tenant.urls.appUrl).notification)
     } catch (error: unknown) {

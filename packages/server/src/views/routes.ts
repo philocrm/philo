@@ -1,8 +1,8 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AuthEnv } from '../auth/middleware.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { createView, deleteView, listViews, updateView, type ViewError, type Viewer } from './service.ts'
 
@@ -14,11 +14,6 @@ const VIEW_STATUS: Record<ViewError, ContentfulStatusCode> = {
   too_many_views: 409,
   view_not_found: 404,
   view_forbidden: 403,
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  const id = parseFunnelParam(raw)
-  return id === null ? undefined : id
 }
 
 /** The caller's user, and whether the credential may act as an admin — ADR-0012. */

@@ -1,4 +1,5 @@
 import type { ModelProvider, ModelRequest, ModelResult } from '@philo/contracts'
+import { readResponseText } from '../response-body.ts'
 import type { AiSettings } from './settings.ts'
 
 /** ADR-0033: one call never holds a request longer than this. */
@@ -42,7 +43,7 @@ export function openAiCompatible(config: AiSettings, fetchImpl: typeof fetch = f
           error: name === 'TimeoutError' ? 'The model did not answer in time.' : 'Could not reach the model endpoint.',
         }
       }
-      const text = await readCapped(response)
+      const text = await readResponseText(response, MAX_RESPONSE_BYTES).catch(() => undefined)
       if (!response.ok) return { ok: false, error: `The endpoint answered ${response.status}${describe(text)}` }
       let parsed: unknown
       try {
@@ -53,13 +54,6 @@ export function openAiCompatible(config: AiSettings, fetchImpl: typeof fetch = f
       return readCompletion(parsed)
     },
   }
-}
-
-async function readCapped(response: Response): Promise<string | undefined> {
-  const length = Number(response.headers.get('content-length'))
-  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) return undefined
-  const text = await response.text().catch(() => undefined)
-  return text !== undefined && text.length <= MAX_RESPONSE_BYTES ? text : undefined
 }
 
 /** A short, single-line excerpt of an error body: endpoints put the reason there. */

@@ -4,6 +4,7 @@ import { listFunnels } from '../funnels/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { localClock, readTimezone } from '../settings/zone.ts'
 import { listStages } from '../stages/service.ts'
+import { jsonAnswer } from './json.ts'
 import { callModel, type AiDeps, type AiError } from './service.ts'
 
 export const MAX_SEARCH_REQUEST_LENGTH = 300
@@ -98,14 +99,6 @@ export async function compileSearch(
 }
 
 function readQuery(text: string): string | undefined {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
-  try {
-    const value = (JSON.parse(text.slice(start, end + 1)) as { query?: unknown } | null)?.query
-    if (typeof value !== 'string') return undefined
-    return value.replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_LENGTH)
-  } catch {
-    return undefined
-  }
+  const query = jsonAnswer(text)?.['query']
+  return typeof query === 'string' ? query.replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_LENGTH) : undefined
 }

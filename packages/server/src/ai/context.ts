@@ -4,6 +4,7 @@ import { checklistOf } from '../checklist/service.ts'
 import type { Db } from '../db/index.ts'
 import { leadEvents, leadMessages, pipelines } from '../db/schema.ts'
 import { fieldsOf } from '../fields/service.ts'
+import { parseJsonObject } from '../json-object.ts'
 import type { LeadRecord } from '../leads/service.ts'
 
 /** ADR-0033: what one request may carry about a lead, in characters. */
@@ -82,6 +83,7 @@ async function timelineLines(db: Db, leadId: number): Promise<string[]> {
   const messages = await db
     .select({
       direction: leadMessages.direction,
+      channel: leadMessages.channel,
       status: leadMessages.status,
       subject: leadMessages.subject,
       bodyText: leadMessages.bodyText,
@@ -94,7 +96,7 @@ async function timelineLines(db: Db, leadId: number): Promise<string[]> {
 
   const entries: { at: Date; line: string }[] = []
   for (const event of events) {
-    const payload = parse(event.payload)
+    const payload = parseJsonObject(event.payload)
     const day = event.createdAt.toISOString().slice(0, 10)
     if (event.type === 'note_added' && typeof payload['note'] === 'string') {
       const kind = typeof payload['contact'] === 'string' ? ` (${payload['contact']})` : ''
@@ -106,22 +108,15 @@ async function timelineLines(db: Db, leadId: number): Promise<string[]> {
   }
   for (const message of messages) {
     const day = message.createdAt.toISOString().slice(0, 10)
-    const who = message.direction === 'in' ? 'Email from the lead' : 'Email to the lead'
+    const what = message.channel === 'email' ? 'Email' : `Message (${message.channel})`
+    const who = `${what} ${message.direction === 'in' ? 'from' : 'to'} the lead`
+    const subject = message.subject === '' ? '' : `, "${cut(message.subject, 200)}"`
     entries.push({
       at: message.createdAt,
-      line: `[${day}] ${who}, "${cut(message.subject, 200)}": ${cut(message.bodyText, ENTRY_LIMIT)}`,
+      line: `[${day}] ${who}${subject}: ${cut(message.bodyText, ENTRY_LIMIT)}`,
     })
   }
   return entries.toSorted((a, b) => b.at.getTime() - a.at.getTime()).map((entry) => entry.line)
-}
-
-function parse(raw: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(raw)
-    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
 }
 
 function show(value: unknown): string {

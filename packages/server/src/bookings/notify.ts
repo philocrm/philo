@@ -5,6 +5,7 @@ import { findLead } from '../leads/service.ts'
 import { funnelMailConfig, htmlOfText } from '../messages/service.ts'
 import { isEmailConfigured, normalizeEmailAddress } from '../email/settings.ts'
 import { smtpSender, type EmailSenderFactory } from '../email/transport.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { icsEvent } from './ics.ts'
 import { cancelUrl } from './service.ts'
 import { translator } from '../i18n/catalog.ts'
@@ -93,7 +94,7 @@ export async function sendBookingEmails(
       })
     }
     if (host !== undefined) {
-      const link = `${ctx.urls.appUrl.replace(/\/+$/, '')}/leads/${lead.id}`
+      const link = urlUnder(ctx.urls.appUrl, `/leads/${lead.id}`)
       // The host reads in their own language — ADR-0040.
       const language = isLanguage(host.language) ? host.language : DEFAULT_LANGUAGE
       const t = translator(language)

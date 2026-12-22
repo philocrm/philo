@@ -12,6 +12,7 @@ import { intakeForms, leadEvents, leads, stages } from '../db/schema.ts'
 import { defaultFunnelId } from '../funnels/service.ts'
 import { fieldsOf, intakeFieldValues } from '../fields/service.ts'
 import { notifyLeadCreated, type CreatedLead, type LeadCreatedHook } from '../notify.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { extractAttribution } from './attribution.ts'
 import { MAX_FORM_FILES, type FormDefinition } from '../forms/definition.ts'
 import { answerWithPage, answerWithThanks, carriedFrom } from '../forms/public.ts'
@@ -175,7 +176,7 @@ function applyCors(c: Context, form: IntakeForm): boolean {
  * to read the SQLite file to find the endpoint their own website should post to.
  */
 export async function intakeUrls(db: Executor, publicBaseUrl: string): Promise<string[]> {
-  return (await db.select({ formKey: intakeForms.formKey }).from(intakeForms).orderBy(asc(intakeForms.id))).map((form) => `${publicBaseUrl.replace(/\/+$/, '')}/api/intake/${form.formKey}`)
+  return (await db.select({ formKey: intakeForms.formKey }).from(intakeForms).orderBy(asc(intakeForms.id))).map((form) => urlUnder(publicBaseUrl, `/api/intake/${form.formKey}`))
 }
 
 async function findForm(db: Executor, formKey: string): Promise<IntakeForm | undefined> {

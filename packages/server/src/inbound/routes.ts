@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { readJsonBody } from '../json-body.ts'
 import {
@@ -46,12 +47,6 @@ const STATUS: Record<QueueError, ContentfulStatusCode> = {
   invalid_lead: 400,
   message_not_found: 404,
   lead_not_found: 404,
-}
-
-function parseId(raw: string): number | undefined {
-  if (!/^[1-9][0-9]{0,15}$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) ? id : undefined
 }
 
 export function createMessageQueueRoutes(deps: MessageQueueRoutesDeps): Hono<AuthEnv> {

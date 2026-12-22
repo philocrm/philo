@@ -596,7 +596,8 @@ transaction, or a `REPEATABLE READ, READ ONLY` Postgres transaction.
 writes the archive to a temp file, reads it back with `verifyArchive`, hands
 it to the target (`PHILO_BACKUP_DIR`, or the file bucket under `backups/`),
 prunes to `backup.keep`, and records `backup.last`. The schedule checks every
-five minutes for the admin's local hour, once a day; a failure alerts admins.
+five minutes and starts one a day from the admin's local hour on
+(`backup.scheduled_on` holds the day); a failure alerts admins.
 Restore is `philo import` into a fresh instance.
 
 Upgrades (18.2): `src/db/upgrade.ts` refuses a database whose newest applied

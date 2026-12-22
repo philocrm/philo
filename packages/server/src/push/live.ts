@@ -11,7 +11,7 @@
  */
 
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { getLead } from '../leads/service.ts'
+import { findLead } from '../leads/service.ts'
 import type { LeadCreatedHook } from '../notify.ts'
 import type { Context } from 'hono'
 import type { AuthEnv } from '../auth/middleware.ts'
@@ -61,7 +61,7 @@ export interface LiveHookDeps {
 export function createLiveLeadHook(deps: LiveHookDeps): LeadCreatedHook {
   return async (created) => {
     if (created.isSpam) return
-    const lead = await getLead(deps.tenant.db, created.id)
+    const lead = await findLead(deps.tenant.db, created.id)
     if (lead === undefined || lead.isSpam) return
     deps.tenant.live.publish(buildLeadNotification(lead, deps.tenant.urls.appUrl).notification)
   }

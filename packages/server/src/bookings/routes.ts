@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { readJsonBody } from '../json-body.ts'
 import type { EmailSenderFactory } from '../email/transport.ts'
@@ -32,12 +33,6 @@ const STATUS: Record<BookingError, 400 | 404 | 409> = {
 
 function fail(c: Context, error: BookingError) {
   return c.json({ error }, STATUS[error])
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  if (raw === undefined || !/^\d+$/.test(raw)) return undefined
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 export interface BookingRoutesDeps {

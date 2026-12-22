@@ -1,4 +1,4 @@
-import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 
 /*
  * Who is listening to which chat, in this process — ADR-0038. Messages are
@@ -72,13 +72,5 @@ export class ChatHub {
   }
 }
 
-const hubs = new WeakMap<PhiloTenantContext, ChatHub>()
-
-export function chatHub(ctx: PhiloTenantContext): ChatHub {
-  let hub = hubs.get(ctx)
-  if (hub === undefined) {
-    hub = new ChatHub()
-    hubs.set(ctx, hub)
-  }
-  return hub
-}
+/** This business's open chats, shared by every route. */
+export const chatHub = perTenantState(() => new ChatHub())

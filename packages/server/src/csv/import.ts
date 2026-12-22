@@ -1,6 +1,6 @@
 import { fieldsOf, intakeFieldValues, type FieldDefinition } from '../fields/service.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
-import { createLead, CREATED_VIA_IMPORT, type LeadDetail } from '../leads/service.ts'
+import { createLead, CREATED_VIA_IMPORT, type LeadDetail, checkLeadInput } from '../leads/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { localDayBounds, readTimezone } from '../settings/zone.ts'
 import { listStages } from '../stages/service.ts'
@@ -23,7 +23,7 @@ export const MAX_IMPORT_ROWS = 2_000
 export type ImportError = 'not_found' | 'invalid_csv' | 'empty_csv' | 'too_many_rows' | 'duplicate_column'
 
 export interface ImportRowError {
-  /** The row's line in the file, counting the header as 1. */
+  /** The row in the file as a spreadsheet numbers it, blank rows included. */
   row: number
   error: string
   key?: string
@@ -84,11 +84,13 @@ export async function importLeadsCsv(
   if ((await resolveFunnelId(ctx.db, funnelId)) === undefined) return err('not_found')
   const parsed = parseCsv(csv)
   if (parsed === 'unterminated_quote') return err('invalid_csv')
-  const [headerRow, ...body] = parsed.filter((cells) => cells.some((cell) => cell.trim().length > 0))
+  // Numbered before blank rows go, so an error names the row a spreadsheet shows.
+  const numbered = parsed.map((cells, index) => ({ cells, row: index + 1 }))
+  const [headerRow, ...body] = numbered.filter(({ cells }) => cells.some((cell) => cell.trim().length > 0))
   if (headerRow === undefined) return err('empty_csv')
   if (body.length > MAX_IMPORT_ROWS) return err('too_many_rows')
 
-  const header = headerRow.map((cell) => {
+  const header = headerRow.cells.map((cell) => {
     const name = cell.trim()
     return CONTACT_COLUMNS.has(name.toLowerCase()) ? name.toLowerCase() : name
   })
@@ -111,8 +113,7 @@ export async function importLeadsCsv(
 
   const errors: ImportRowError[] = []
   const planned: PlannedRow[] = []
-  body.forEach((cells, index) => {
-    const row = index + 2
+  body.forEach(({ cells, row }) => {
     const values = new Map<string, string>()
     header.forEach((name, column) => {
       const value = unguardCell((cells[column] ?? '').trim())
@@ -146,6 +147,9 @@ export async function importLeadsCsv(
     }
     const typed = intakeFieldValues(direct, typedCells)
     if (typed.issues.length > 0) return fail('invalid_field_value', typed.issues[0])
+
+    const invalid = checkLeadInput({ name: values.get('name'), email, phone, source: values.get('source'), fields })
+    if (invalid !== undefined) return fail(invalid)
 
     planned.push({
       row,
@@ -189,7 +193,7 @@ export async function importLeadsCsv(
       { createdAt: lead.createdAt, via: CREATED_VIA_IMPORT },
     )
     if (!created.ok) {
-      // Checked above, so this is a limit only the write enforces (a value's length).
+      // Checked above, so this is a stage or field changed while the import ran.
       errors.push(
         created.key === undefined
           ? { row: lead.row, error: created.error }

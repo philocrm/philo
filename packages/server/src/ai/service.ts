@@ -1,6 +1,5 @@
 import type { ModelProvider, ModelRequest } from '@philo/contracts'
-import { and, gte, lt, ne } from 'drizzle-orm'
-import { sql } from 'drizzle-orm'
+import { and, gte, lt, ne, sql } from 'drizzle-orm'
 import { asNumber } from '../db/dialect.ts'
 import { isOpen } from '../db/index.ts'
 import { aiRequests } from '../db/schema.ts'
@@ -8,6 +7,7 @@ import { err, ok, type Result } from '../result.ts'
 import { localClock, localDayBounds, readTimezone } from '../settings/zone.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 import { openAiCompatible } from './client.ts'
 import { isAiReady, readAiSettings, type AiSettings } from './settings.ts'
 
@@ -35,7 +35,7 @@ export interface AiCall {
 export const AI_LOG_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 
 /** One call at a time per user, per business: a second click waits for the first. */
-const inFlight = new WeakMap<PhiloTenantContext, Set<number>>()
+const inFlight = perTenantState(() => new Set<number>())
 
 /** Whether AI is on for this business, for routes that only need to know. */
 export async function aiReady(deps: AiDeps): Promise<boolean> {
@@ -63,11 +63,7 @@ export async function callModel(
   if (!ready && call.feature !== 'test') return err('ai_off')
 
   const userId = call.userId ?? null
-  let users = inFlight.get(deps.tenant)
-  if (users === undefined) {
-    users = new Set()
-    inFlight.set(deps.tenant, users)
-  }
+  const users = inFlight(deps.tenant)
   if (userId !== null && users.has(userId)) return err('busy')
 
   const provider = providerFor(deps, config)
@@ -84,14 +80,14 @@ export async function callModel(
     })
   }
 
-  if ((await callsToday(deps.tenant)) >= config.dailyLimit) {
-    await log('limit', 0, [null, null])
-    return err('limit_reached')
-  }
-
+  // Taken before anything is awaited, so two clicks at once are still one call.
   if (userId !== null) users.add(userId)
-  const started = Date.now()
   try {
+    if ((await callsToday(deps.tenant)) >= config.dailyLimit) {
+      await log('limit', 0, [null, null])
+      return err('limit_reached')
+    }
+    const started = Date.now()
     const result = await provider.complete(call.request)
     const duration = Date.now() - started
     if (!result.ok) {

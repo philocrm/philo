@@ -92,6 +92,10 @@ export async function resolveFunnelId(db: Db, requested: number | undefined): Pr
   return row?.id
 }
 
+export async function funnelExists(db: Db, id: number): Promise<boolean> {
+  return (await resolveFunnelId(db, id)) !== undefined
+}
+
 /** Parses a `?funnel=` value. `undefined` for absent; `null` for present but not an id. */
 export function parseFunnelParam(raw: string | undefined): number | undefined | null {
   if (raw === undefined) return undefined

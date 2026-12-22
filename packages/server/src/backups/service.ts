@@ -19,6 +19,7 @@ import { localClock, readTimezone } from '../settings/zone.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { SINGLE_TENANT_ID, type PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { exportArchive, ImportError, verifyArchive, type ArchiveCheck } from '../transfer/archive.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { backupName, DiskBackupTarget, S3BackupTarget, type BackupEntry, type BackupTarget } from './target.ts'
 
 /*
@@ -32,6 +33,7 @@ const KEYS = {
   hour: 'backup.hour',
   keep: 'backup.keep',
   last: 'backup.last',
+  scheduledOn: 'backup.scheduled_on',
 } as const
 
 export const DEFAULT_BACKUP_HOUR = 3
@@ -110,6 +112,15 @@ export async function readLastBackup(db: Db): Promise<BackupRun | null> {
   } catch {
     return null
   }
+}
+
+/** The local day the schedule last started a backup, `YYYY-MM-DD`. */
+async function lastScheduledDay(db: Db, timezone: string): Promise<string | undefined> {
+  const [row] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, KEYS.scheduledOn))
+  if (row !== undefined) return row.value
+  // Before the day had its own record, the last run said it.
+  const last = await readLastBackup(db)
+  return last?.scheduled === true ? localClock(timezone, new Date(last.at)).today : undefined
 }
 
 async function write(ctx: PhiloTenantContext, pairs: [string, string][]): Promise<void> {
@@ -265,7 +276,7 @@ async function alertFailure(deps: BackupJobDeps, run: BackupRun): Promise<void> 
   const notification = {
     title: 'A backup failed',
     body: run.error ?? 'The scheduled backup did not finish.',
-    navigate: `${ctx.urls.appUrl.replace(/\/+$/, '')}/settings/backups`,
+    navigate: urlUnder(ctx.urls.appUrl, '/settings/backups'),
     tag: 'philo-backup',
   }
   ctx.live.publish(notification)
@@ -275,9 +286,10 @@ async function alertFailure(deps: BackupJobDeps, run: BackupRun): Promise<void> 
 }
 
 /**
- * One pass of the schedule: back up once a day, in the admin's local hour,
- * if no scheduled backup ran today yet. A failed one is not retried until the
- * next day, so a broken target doesn't fill the logs every few minutes.
+ * One pass of the schedule: back up once a day, from the admin's local hour
+ * on, so an instance that was down in that hour, or a clock change that skips
+ * it, still gets the day's backup. A failed one is not retried until the next
+ * day, so a broken target doesn't fill the logs every few minutes.
  */
 export async function backupIfDue(deps: BackupJobDeps, now: Date = new Date()): Promise<BackupRun | undefined> {
   const ctx = deps.tenant
@@ -286,9 +298,10 @@ export async function backupIfDue(deps: BackupJobDeps, now: Date = new Date()): 
   if (!schedule.enabled) return undefined
   const timezone = await readTimezone(ctx.db)
   const clock = localClock(timezone, now)
-  if (clock.hour !== schedule.hour) return undefined
-  const last = await readLastBackup(ctx.db)
-  if (last?.scheduled === true && localClock(timezone, new Date(last.at)).today === clock.today) return undefined
+  if (clock.hour < schedule.hour || running.has(ctx)) return undefined
+  if ((await lastScheduledDay(ctx.db, timezone)) === clock.today) return undefined
+  // Written first: a backup that takes the process down must not start again on every boot.
+  await write(ctx, [[KEYS.scheduledOn, clock.today]])
   const result = await runBackup(ctx, { scheduled: true, now: () => now })
   if (!result.ok) return undefined
   if (!result.value.ok) await alertFailure(deps, result.value)

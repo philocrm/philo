@@ -1,11 +1,12 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { parseFunnelParam } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { sendContext, testConnection, type ConversionTuning } from './dispatch.ts'
-import { finishGoogleSignIn, startGoogleSignIn, trimTrailingSlashes } from './google-signin.ts'
+import { finishGoogleSignIn, startGoogleSignIn } from './google-signin.ts'
 import {
   createConnection,
   deleteConnection,
@@ -32,11 +33,6 @@ const CONVERSION_STATUS: Record<ConversionError, ContentfulStatusCode> = {
   invalid_contact_fields: 400,
   // Well-formed, but it cannot be on without credentials and a stage to report.
   incomplete: 422,
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  const id = parseFunnelParam(raw)
-  return id === null ? undefined : id
 }
 
 function fail(c: Context, error: ConversionError) {
@@ -155,7 +151,7 @@ export function createGoogleCallbackRoutes(deps: {
     c.header('Cache-Control', 'no-store')
     // The code was in this request's URL: the next page must not be told it.
     c.header('Referrer-Policy', 'no-referrer')
-    return c.redirect(`${trimTrailingSlashes(deps.tenant.urls.appUrl)}/funnel/tracking?google=${result}`, 303)
+    return c.redirect(urlUnder(deps.tenant.urls.appUrl, `/funnel/tracking?google=${result}`), 303)
   })
   return routes
 }

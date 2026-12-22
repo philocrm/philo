@@ -3,6 +3,7 @@ import { actorOf, currentUser, type AuthEnv } from '../auth/middleware.ts'
 import { touchClaim } from '../desk/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { composeMessage, sendMessage, type MessageDeps } from '../messages/service.ts'
+import { parseId } from '../path-id.ts'
 import { openEventStream, type LiveTuning, type StreamSlots } from '../sse.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { AiDeps } from '../ai/service.ts'
@@ -18,11 +19,6 @@ export interface ChatRouteDeps {
   streams: StreamSlots
   liveTuning?: LiveTuning | undefined
   ai: AiDeps
-}
-
-function parseId(raw: string | undefined): number | undefined {
-  const id = Number(raw)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {

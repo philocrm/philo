@@ -2,6 +2,7 @@ import { checkValue, coerceIntakeValue, fieldsOf, type FieldDefinition, type Fie
 import { findLead } from '../leads/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { leadContext } from './context.ts'
+import { jsonAnswer } from './json.ts'
 import { callModel, type AiDeps, type AiError } from './service.ts'
 
 /** A value the model read for an empty field, and the words it read it from — roadmap 12.3. */
@@ -77,16 +78,7 @@ function flat(text: string): string {
 }
 
 export function readSuggestions(text: string, fields: FieldDefinition[], source: string): FieldSuggestion[] {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return []
-  }
-  const list = (parsed as { suggestions?: unknown } | null)?.suggestions
+  const list = jsonAnswer(text)?.['suggestions']
   if (!Array.isArray(list)) return []
   const haystack = flat(source)
   const byKey = new Map(fields.map((field) => [field.key, field]))

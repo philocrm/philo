@@ -1,4 +1,4 @@
-import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 
 /*
  * Who has the desk open, and who is typing where — ADR-0038. Hints held in
@@ -56,13 +56,5 @@ export class DeskHub {
   }
 }
 
-const hubs = new WeakMap<PhiloTenantContext, DeskHub>()
-
-export function deskHub(ctx: PhiloTenantContext): DeskHub {
-  let hub = hubs.get(ctx)
-  if (hub === undefined) {
-    hub = new DeskHub()
-    hubs.set(ctx, hub)
-  }
-  return hub
-}
+/** This business's desk, shared by every route. */
+export const deskHub = perTenantState(() => new DeskHub())

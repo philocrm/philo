@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { chatPushDeps } from '../chat/alerts.ts'
 import type { Db } from '../db/index.ts'
-import { leadEvents, leads, stages, users } from '../db/schema.ts'
+import { leadEvents, leads, stages } from '../db/schema.ts'
 import { coerceIntakeValue, fieldsOf, type FieldDefinition, type FieldValue } from '../fields/service.ts'
 import type { FormDefinition, FormQuestion } from '../forms/definition.ts'
 import { readSubmission } from '../forms/submission.ts'
@@ -11,6 +11,7 @@ import { addAttachment, type AttachmentQuota } from '../leads/attachments.ts'
 import { updateLead } from '../leads/service.ts'
 import { sendPushToUsers } from '../push/service.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { urlUnder } from '../trim-slashes.ts'
 import { readPortalRequests, requestQuestions } from './requests.ts'
 
 /*
@@ -163,14 +164,13 @@ async function alertStaff(ctx: PhiloTenantContext, leadId: number): Promise<void
     const notification = {
       title: 'A lead sent answers from the portal',
       body: lead?.name ?? `Lead ${leadId}`,
-      navigate: `${ctx.urls.appUrl.replace(/\/+$/, '')}/leads/${leadId}`,
+      navigate: urlUnder(ctx.urls.appUrl, `/leads/${leadId}`),
       tag: `philo-portal-${leadId}`,
     }
     ctx.live.publish(notification)
     const push = chatPushDeps(ctx)
     if (push === undefined) return
-    const everyone = await ctx.db.select({ id: users.id }).from(users)
-    await sendPushToUsers(push, new Set(everyone.map((row) => row.id)), notification, `portal ${leadId}`)
+    await sendPushToUsers(push, 'everyone', notification, `portal ${leadId}`)
   } catch (error: unknown) {
     console.error(`portal answers for lead ${leadId}: alert failed`, error)
   }

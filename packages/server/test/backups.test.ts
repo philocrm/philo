@@ -134,6 +134,19 @@ describe('backups', () => {
     expect(readdirSync(dir)).toHaveLength(2)
   })
 
+  it('catches up when the hour was missed, and a manual backup does not start a second one', async () => {
+    const dir = tempDir()
+    const testApp = await createTestApp({ backupTarget: new DiskBackupTarget(dir) })
+    await withLead(testApp)
+    const deps = { tenant: testApp.tenant }
+    await updateBackupSchedule(testApp.tenant, { enabled: true, hour: 5 })
+    expect((await backupIfDue(deps, new Date('2026-03-01T09:00:00Z')))?.ok).toBe(true)
+    expect(await runBackup(testApp.tenant)).toMatchObject({ ok: true })
+    expect(await backupIfDue(deps, new Date('2026-03-01T09:10:00Z'))).toBeUndefined()
+    expect(await backupIfDue(deps, new Date('2026-03-02T04:00:00Z'))).toBeUndefined()
+    expect((await backupIfDue(deps, new Date('2026-03-02T05:00:00Z')))?.ok).toBe(true)
+  })
+
   it('records a failure, keeps the old backups, and tells the admins', async () => {
     const dir = tempDir()
     const disk = new DiskBackupTarget(dir)

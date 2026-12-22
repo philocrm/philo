@@ -5,6 +5,7 @@ import { settings } from '../db/schema.ts'
 import { transaction } from '../db/transaction.ts'
 import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 
 /** The instance's AI settings — ADR-0033. Admin-only, like the mail server's. */
 export interface AiSettings {
@@ -72,7 +73,7 @@ export function normalizeBaseUrl(raw: string): string | undefined {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
   if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') return undefined
-  return url.href.replace(/\/+$/, '')
+  return trimTrailingSlashes(url.href)
 }
 
 /**

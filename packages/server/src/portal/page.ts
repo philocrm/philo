@@ -1,6 +1,7 @@
+import { escapeHtml } from '../escape-html.ts'
 import type { FieldDefinition } from '../fields/service.ts'
 import type { FormQuestion } from '../forms/definition.ts'
-import { escapeHtml, formStyles, questionsHtml } from '../forms/page.ts'
+import { formStyles, questionsHtml } from '../forms/page.ts'
 import { translator } from '../i18n/catalog.ts'
 import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 import type { PortalMeetings } from './meetings.ts'

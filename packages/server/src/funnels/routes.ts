@@ -11,6 +11,7 @@ import { readJsonBody } from '../json-body.ts'
 import { funnelReport, type ReportError } from '../reports/service.ts'
 import { importLeadsCsv, MAX_IMPORT_BYTES } from '../csv/import.ts'
 import type { Result } from '../result.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 import {
   createFunnel,
   deleteFunnel,
@@ -53,13 +54,6 @@ const REPORT_STATUS: Record<ReportError, ContentfulStatusCode> = {
 
 function fail(c: Context, error: FunnelError) {
   return c.json({ error }, FUNNEL_STATUS[error])
-}
-
-/** Without trailing slashes. A loop, not `/\/+$/`, which backtracks on a long run of them. */
-function trimTrailingSlashes(url: string): string {
-  let end = url.length
-  while (end > 0 && url[end - 1] === '/') end -= 1
-  return url.slice(0, end)
 }
 
 /** A funnel as answered: each form with the public URL its website posts to. */

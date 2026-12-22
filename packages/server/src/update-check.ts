@@ -23,11 +23,11 @@ export function updateStatus(): UpdateStatus {
   return status
 }
 
-/** `a` is newer than `b`, comparing dotted numbers; anything else is not newer. */
 function versionParts(version: string): number[] {
   return version.replace(/^v/, '').split('-')[0]!.split('.').map(Number)
 }
 
+/** `a` is newer than `b`, comparing dotted numbers; anything else is not newer. */
 export function isNewer(a: string, b: string): boolean {
   const [x, y] = [versionParts(a), versionParts(b)]
   if ([...x, ...y].some((part) => !Number.isInteger(part))) return false

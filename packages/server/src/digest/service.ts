@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm'
 import { asNumber } from '../db/dialect.ts'
 import { hasAccess, ACCOUNT_COLUMNS, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/access.ts'
 import type { Executor } from '../db/transaction.ts'
+import { escapeHtml } from '../escape-html.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { leads, pipelines, stages, users } from '../db/schema.ts'
@@ -19,6 +20,7 @@ import {
   writeDigestLastSent,
   type LocalClock,
 } from '../settings/zone.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
 
 /**
  * The daily follow-up digest — ADR-0017: once a day, at an admin-set local
@@ -135,10 +137,6 @@ export function formatNextStepAt(at: string, language: Language = DEFAULT_LANGUA
   })
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
-}
-
 /** "3 follow-ups due (1 overdue)". */
 export function digestHeadline(due: DueFollowUps, t: Translate = translator()): string {
   const head = t('digest', 'headline', { count: due.total })
@@ -147,13 +145,6 @@ export function digestHeadline(due: DueFollowUps, t: Translate = translator()): 
 
 function titleOf(item: DueFollowUps['items'][number], t: Translate): string {
   return item.name ?? item.email ?? item.phone ?? t('digest', 'lead', { id: item.id })
-}
-
-/** The app URL without trailing slashes. A loop rather than `/\/+$/`, which backtracks on a long run of slashes. */
-function base(appUrl: string): string {
-  let end = appUrl.length
-  while (end > 0 && appUrl[end - 1] === '/') end -= 1
-  return appUrl.slice(0, end)
 }
 
 /**
@@ -168,7 +159,7 @@ export function renderDigestEmail(
   language: Language = DEFAULT_LANGUAGE,
 ): { subject: string; html: string } {
   const t = translator(language)
-  const root = base(appUrl)
+  const root = trimTrailingSlashes(appUrl)
   const rows = due.items
     .map((item) => {
       const title = titleOf(item, t)
@@ -186,11 +177,11 @@ export function renderDigestEmail(
     `<p>${escapeHtml(digestHeadline(due, t))}.</p>\n<ul>\n${rows}\n</ul>\n${more}\n` +
     `<p><a href="${root}${FOLLOW_UPS_PATH}">${escapeHtml(t('digest', 'open'))}</a></p>\n` +
     `<p style="color:#5b6672;font-size:12px">${escapeHtml(t('digest', 'footer'))}</p>`
-  return { subject: escapeHtmlSubject(subject), html }
+  return { subject: oneLine(subject), html }
 }
 
 /** A subject is a header, not HTML: only line breaks have to go. */
-function escapeHtmlSubject(subject: string): string {
+function oneLine(subject: string): string {
   return subject.replace(/[\r\n]+/g, ' ')
 }
 
@@ -257,7 +248,7 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
           {
             title: digestHeadline(due, t),
             body: due.total > 3 ? t('digest', 'andMore', { names, count: due.total - 3 }) : names,
-            navigate: `${base(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
+            navigate: `${trimTrailingSlashes(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
             tag: 'philo-follow-ups',
           },
           'follow-up digest',
