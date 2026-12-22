@@ -389,6 +389,23 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   the business's time zone. POST /stages/{id}/sequence/preview (admin) takes
   optional \`steps\` and \`leadId\` and answers \`{ steps: [{ subject, body,
   error }] }\` for that lead or a sample one.
+- GET /booking-types — meeting types leads can book, ADR-0036: \`{ types }\`,
+  each \`{ id, funnelId, slug, name, durationMinutes, bufferMinutes,
+  minNoticeMinutes, horizonDays, availability, location, hostUserId, stageId,
+  caldavSet, enabled, url }\`. \`availability\` maps weekday \`"0"\` (Sunday)
+  to \`"6"\` to windows like \`"09:00-17:00"\` on the business's clock. POST,
+  PATCH /booking-types/{id} and DELETE are admin only; \`caldavUrl\` is
+  write-only. Errors: \`invalid_slug\`, \`slug_taken\`,
+  \`invalid_availability\`, \`invalid_stage\` (another funnel's),
+  \`invalid_host\`.
+- GET /leads/{id}/bookings — \`{ bookings }\`, newest first, each
+  \`{ id, typeId, typeName, startsAt, endsAt, status: booked|cancelled }\`.
+  GET /leads/{id}/booking-links — \`{ links: [{ typeId, name, url }] }\`, the
+  lead's own link to each type: it books as them. POST /bookings/{id}/cancel
+  cancels and emails the lead a calendar cancellation; 409
+  \`already_cancelled\`. A booking sets the lead's next step to the meeting
+  and may move it to the type's stage. Templates may use
+  \`{{booking_link.<slug>}}\`.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
   POST /leads/{id}/sequence/stop stops it.

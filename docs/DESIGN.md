@@ -459,6 +459,30 @@ time (wait, channel, subject for email, message, "Send on its own") with a
 preview per step; a lead page shows its latest run with a "Stop follow-ups"
 button, and the timeline labels each step.
 
+## Booking links
+
+ADR-0036, roadmap phase 15. A meeting type (`booking_types`) belongs to a
+funnel and has a slug, a length, a buffer, a minimum notice, a horizon, weekly
+windows on the business's clock (`availability`, weekday to `HH:MM-HH:MM`),
+a location, an optional host, an optional stage to move to, and a write-only
+CalDAV URL (used from 15.3). `bookings/availability.ts` cuts the windows into
+meetings and drops what is too soon or clashes, with the buffer, with booked
+meetings of the same type or the same host. `/b/{slug}` (`bookings/public.ts`,
+`page.ts`) is a public page with no JavaScript needed: days, then a day's
+times in the visitor's zone (one nonce script asks the browser once), then
+name and email, or nothing when the link carries the lead's reply token
+(`?t=`). It shares the form page's token timing and honeypot, and limits
+bookings per caller. Booking re-checks the slot in the transaction that takes
+it, files a new lead in the type's funnel or matches the newest non-spam lead
+with that email, sets the next step to the meeting (ADR-0017), moves to the
+type's stage within the same funnel, and writes `booking_created`. Then
+`bookings/notify.ts` emails the lead and the host a confirmation with an
+iCalendar `REQUEST` (`bookings/ics.ts`) and a cancel link `/b/cancel/{token}`.
+Cancelling, from that link or by a person, writes `booking_cancelled`, clears
+the next step if it is still the meeting, and sends a `CANCEL`. Templates may
+use `{{booking_link.<slug>}}`, the lead's own link, in stage emails and
+sequence steps.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

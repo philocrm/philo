@@ -281,6 +281,13 @@
       "when": 1797897562852,
       "tag": "0039_sequences",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797898658696,
+      "tag": "0040_bookings",
+      "breakpoints": true
     }
   ]
 }

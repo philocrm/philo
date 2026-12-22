@@ -316,7 +316,7 @@ function linkSuffix(label: string, href: string): string {
 }
 
 /** A composed message's text as the HTML part: escaped, line breaks kept. */
-function htmlOfText(text: string): string {
+export function htmlOfText(text: string): string {
   const escaped = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

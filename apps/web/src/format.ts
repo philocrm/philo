@@ -139,6 +139,9 @@ export function actorLabel(actor: string, currentUserId: number, people?: Readon
     return name === undefined ? 'AI' : `AI, for ${name}`
   }
   if (actor.startsWith('form:')) return 'Intake form'
+  // ADR-0035/0036: a follow-up step, the lead booking or cancelling from their link.
+  if (actor.startsWith('sequence:')) return 'Follow-ups'
+  if (actor.startsWith('booking:') || actor === 'lead') return 'The lead'
   // ADR-0014: a stage-timer rule moved the lead, with no person behind it.
   if (actor.startsWith('rule:')) return 'Automatic rule'
   // What the REST and MCP surfaces write for a headless caller — see
@@ -236,6 +239,13 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
   }
   if (event.type === 'sequence_stopped') {
     return { label: 'Follow-ups stopped', detail: SEQUENCE_STOPS[text(payload['reason']) ?? ''], body: undefined }
+  }
+  if (event.type === 'booking_created' || event.type === 'booking_cancelled') {
+    const at = text(payload['startsAt'])
+    const when = at === undefined ? undefined : new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    const name = text(payload['type'])
+    const detail = [name, when].filter((part) => part !== undefined).join(', ') || undefined
+    return { label: event.type === 'booking_created' ? 'Meeting booked' : 'Meeting cancelled', detail, body: undefined }
   }
   if (event.type === 'channel_opt_out') {
     return { label: 'Opted out', detail: `of ${channelName(text(payload['channel']) ?? '')}`, body: undefined }

@@ -136,7 +136,7 @@ export async function setSequence(
     .where(eq(stages.id, stageId))
     .limit(1)
   for (const [index, step] of steps.entries()) {
-    const rendered = await renderStep(ctx, { ...SAMPLE_LEAD, funnelId: stage!.funnelId }, step)
+    const rendered = await renderStep(ctx, { ...SAMPLE_LEAD, funnelId: stage!.funnelId }, step, false)
     if (!rendered.ok) return { ok: false, error: 'invalid_template', key: String(index) }
   }
 
@@ -196,8 +196,9 @@ export async function previewSequence(
     if (lead === undefined) return err('not_found')
   }
   const previews: StepPreview[] = []
+  const real = input.leadId !== undefined && input.leadId !== null
   for (const step of parsed.value) {
-    const rendered = await renderStep(ctx, lead, step)
+    const rendered = await renderStep(ctx, lead, step, real)
     previews.push(
       rendered.ok
         ? { subject: rendered.subject, body: rendered.body, error: null }

@@ -172,3 +172,18 @@ export function nextBusinessTime(timezone: string, at: Date): Date {
   }
   return new Date(t)
 }
+
+/** The instant the business's wall clock reads `year-month-day hour:minute`. Day and month may overflow. */
+export function wallTime(timezone: string, year: number, month: number, day: number, hour: number, minute: number): Date {
+  const wall = Date.UTC(year, month, day, hour, minute)
+  // Twice, so a time on the far side of a DST change lands on its own offset.
+  let at = wall - zoneOffset(timezone, wall)
+  at = wall - zoneOffset(timezone, at)
+  return new Date(at)
+}
+
+/** The business's calendar date and weekday (0 Sunday) at `at`. */
+export function wallDate(timezone: string, at: Date): { year: number; month: number; day: number; weekday: number } {
+  const wall = new Date(at.getTime() + zoneOffset(timezone, at.getTime()))
+  return { year: wall.getUTCFullYear(), month: wall.getUTCMonth(), day: wall.getUTCDate(), weekday: wall.getUTCDay() }
+}

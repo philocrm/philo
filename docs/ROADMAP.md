@@ -371,11 +371,12 @@ out below: one cadence per stage, previewed like rules.
 
 Depends on phase 4.
 
-- [ ] 15.0 New ADR: availability in Philo, booking pages, ICS invites by
+- [x] 15.0 New ADR: availability in Philo, booking pages, ICS invites by
       email, CalDAV free/busy; a booking sets the next step and may move
-      the stage
-- [ ] 15.1 Service and booking page
+      the stage (ADR-0036)
+- [x] 15.1 Service and booking page
 - [ ] 15.2 PWA availability settings and bookings on the lead
+- [ ] 15.3 CalDAV free/busy
 
 Hosted: two-way Google and Microsoft calendar and mail sync, meeting links.
 

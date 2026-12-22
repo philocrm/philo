@@ -1049,6 +1049,57 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     ({ stageId, ...input }) => call(null, async () => ({ steps: await philo.stages.previewSequence(stageId, input) })),
   )
 
+  // Booking links — ADR-0036.
+  server.registerTool(
+    'list_booking_types',
+    {
+      title: 'List meeting types',
+      description:
+        'The meeting types leads can book (name, length, weekly hours on the business\'s clock, location, the ' +
+        'stage a booking moves the lead to) and each one\'s public page. get_lead_booking_links gives a lead\'s own link.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    () => call(null, async () => ({ types: await philo.bookingTypes.list() })),
+  )
+
+  server.registerTool(
+    'get_lead_booking_links',
+    {
+      title: 'Get a lead\'s booking links',
+      description:
+        'The lead\'s own link to each enabled meeting type. Sent to the lead, it lets them pick a time without ' +
+        'giving their details again; the booking sets their next step and sends them a calendar invite.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ links: await philo.leads.bookingLinks(leadId) })),
+  )
+
+  server.registerTool(
+    'list_lead_bookings',
+    {
+      title: 'List a lead\'s meetings',
+      description: 'The lead\'s booked and cancelled meetings, newest first, with their times in UTC.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ bookings: await philo.leads.bookings(leadId) })),
+  )
+
+  server.registerTool(
+    'cancel_booking',
+    {
+      title: 'Cancel a meeting',
+      description:
+        'Cancels a booked meeting and emails the lead (and the host) a cancellation that removes it from their ' +
+        'calendar. Cannot be undone; the lead can book again from their link.',
+      inputSchema: z.object({ bookingId: z.number().int().positive().describe('The booking id.') }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    },
+    ({ bookingId }) => call('booking', () => philo.bookings.cancel(bookingId)),
+  )
+
   server.registerTool(
     'get_lead_sequence',
     {

@@ -60,6 +60,11 @@ const PUBLIC_ROUTES = new Set([
   'GET /f/:formKey/embed.js',
   // The gateway channel's inbound — ADR-0034: the URL key and a signature are the credential.
   'POST /api/channels/webhook/:key',
+  // Booking pages — ADR-0036: public as a form page is; a cancel link's token is its credential.
+  'GET /b/:slug',
+  'POST /b/:slug',
+  'GET /b/cancel/:token',
+  'POST /b/cancel/:token',
   'POST /oauth/register',
   'GET /oauth/authorize',
   'POST /oauth/authorize',

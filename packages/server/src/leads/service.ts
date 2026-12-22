@@ -1244,6 +1244,29 @@ async function recordNextStep(tx: Executor, id: number, event: NextStepChange['e
   await tx.insert(leadEvents).values({ leadId: id, type: 'next_step_changed', payload: JSON.stringify(event), actor })
 }
 
+/**
+ * Sets or clears a lead's next step inside a caller's transaction and records
+ * it — for a booking (ADR-0036), which writes the meeting time. `at` is local
+ * wall-clock text as ADR-0017 stores it.
+ */
+export async function setNextStepInTx(
+  tx: Executor,
+  id: number,
+  write: { at: string; note: string | null } | null,
+  actor: string,
+): Promise<void> {
+  const [current] = await tx
+    .select({ nextStepAt: leads.nextStepAt, nextStepNote: leads.nextStepNote })
+    .from(leads)
+    .where(eq(leads.id, id))
+    .limit(1)
+  if (current === undefined) return
+  const change = nextStepUpdate(current, write)
+  if (change === undefined) return
+  await tx.update(leads).set(change.set).where(eq(leads.id, id))
+  await recordNextStep(tx, id, change.event, actor)
+}
+
 export type MoveOutcome = 'moved' | 'unchanged' | 'not_found' | 'invalid_stage'
 
 /**

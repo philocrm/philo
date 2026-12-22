@@ -83,6 +83,10 @@ import type {
   SequenceStepPreview,
   StageSequence,
   StageSequencePatch,
+  Booking,
+  BookingLink,
+  BookingType,
+  BookingTypeInput,
 } from './types.ts'
 
 export type PhiloClientOptions = TransportOptions
@@ -266,6 +270,18 @@ export class PhiloClient {
         { address },
       )
       return body.channel
+    },
+
+    /** The lead's meetings, newest first — ADR-0036. */
+    bookings: async (id: number, signal?: AbortSignal): Promise<Booking[]> => {
+      const body = await this.#http.request<{ bookings: Booking[] }>('GET', `${API}/leads/${id}/bookings`, undefined, signal)
+      return body.bookings
+    },
+
+    /** The lead's own link to each enabled meeting type. It books as them without asking again. */
+    bookingLinks: async (id: number, signal?: AbortSignal): Promise<BookingLink[]> => {
+      const body = await this.#http.request<{ links: BookingLink[] }>('GET', `${API}/leads/${id}/booking-links`, undefined, signal)
+      return body.links
     },
 
     /** The lead's latest follow-up sequence run, or null — ADR-0035. */
@@ -695,6 +711,34 @@ export class PhiloClient {
     ): Promise<SequenceStepPreview[]> => {
       const body = await this.#http.request<{ steps: SequenceStepPreview[] }>('POST', `${API}/stages/${id}/sequence/preview`, input)
       return body.steps
+    },
+  }
+
+  /** Meeting types a lead can book — ADR-0036. Any user reads; an admin edits. */
+  readonly bookingTypes = {
+    list: async (signal?: AbortSignal): Promise<BookingType[]> => {
+      const body = await this.#http.request<{ types: BookingType[] }>('GET', `${API}/booking-types`, undefined, signal)
+      return body.types
+    },
+    create: async (input: BookingTypeInput & { funnelId: number; slug: string; name: string; durationMinutes: number }): Promise<BookingType> => {
+      const body = await this.#http.request<{ type: BookingType }>('POST', `${API}/booking-types`, input)
+      return body.type
+    },
+    update: async (id: number, patch: BookingTypeInput): Promise<BookingType> => {
+      const body = await this.#http.request<{ type: BookingType }>('PATCH', `${API}/booking-types/${id}`, patch)
+      return body.type
+    },
+    delete: async (id: number): Promise<void> => {
+      await this.#http.request('DELETE', `${API}/booking-types/${id}`)
+    },
+  }
+
+  /** Booked meetings — ADR-0036. */
+  readonly bookings = {
+    /** Cancels it; the lead and the host get a cancellation with the calendar update. */
+    cancel: async (id: number): Promise<Booking> => {
+      const body = await this.#http.request<{ booking: Booking }>('POST', `${API}/bookings/${id}/cancel`, {})
+      return body.booking
     },
   }
 

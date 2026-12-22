@@ -1314,3 +1314,65 @@ export interface LeadSequenceRun {
   startedAt: string
   endedAt: string | null
 }
+
+/** Weekday (`"0"` Sunday to `"6"` Saturday) to windows like `"09:00-12:00"` on the business's clock. */
+export type WeeklyAvailability = Record<string, string[]>
+
+/** A meeting type a lead can book — ADR-0036. */
+export interface BookingType {
+  id: number
+  funnelId: number
+  /** The page is `/b/{slug}`. */
+  slug: string
+  name: string
+  durationMinutes: number
+  bufferMinutes: number
+  minNoticeMinutes: number
+  horizonDays: number
+  availability: WeeklyAvailability
+  location: string
+  /** Gets the invite too, and their other bookings block this type's slots. */
+  hostUserId: number | null
+  /** A stage of the same funnel the lead moves to on booking. */
+  stageId: number | null
+  /** Whether a CalDAV free/busy URL is stored; the URL is never returned. */
+  caldavSet: boolean
+  enabled: boolean
+  url: string
+}
+
+export interface BookingTypeInput {
+  funnelId?: number | undefined
+  slug?: string | undefined
+  name?: string | undefined
+  durationMinutes?: number | undefined
+  bufferMinutes?: number | undefined
+  minNoticeMinutes?: number | undefined
+  horizonDays?: number | undefined
+  availability?: WeeklyAvailability | undefined
+  location?: string | undefined
+  hostUserId?: number | null | undefined
+  stageId?: number | null | undefined
+  /** Write-only; null or "" removes it. */
+  caldavUrl?: string | null | undefined
+  enabled?: boolean | undefined
+}
+
+export interface Booking {
+  id: number
+  typeId: number
+  typeName: string
+  leadId: number
+  startsAt: string
+  endsAt: string
+  status: 'booked' | 'cancelled'
+  location: string
+  createdAt: string
+  cancelledAt: string | null
+}
+
+export interface BookingLink {
+  typeId: number
+  name: string
+  url: string
+}

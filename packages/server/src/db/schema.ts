@@ -45,3 +45,5 @@ export const leadChannelIdentities = tables.leadChannelIdentities
 export const stageSequences = tables.stageSequences
 export const sequenceSteps = tables.sequenceSteps
 export const leadSequenceRuns = tables.leadSequenceRuns
+export const bookingTypes = tables.bookingTypes
+export const bookings = tables.bookings

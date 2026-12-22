@@ -19,6 +19,8 @@ export interface TemplateContext {
   /** The lead's funnel — ADR-0009. */
   funnel: { name: string }
   lead_url: string
+  /** The lead's own link to each meeting type, by slug — ADR-0036. Only when a template asks. */
+  booking_link?: Record<string, string> | undefined
 }
 
 /**

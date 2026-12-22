@@ -20,6 +20,8 @@ import type { ConversionTuning } from './conversions/dispatch.ts'
 import { createFunnelRoutes } from './funnels/routes.ts'
 import { createFormRoutes } from './forms/routes.ts'
 import { createFormPageRoutes } from './forms/public.ts'
+import { createBookingPageRoutes } from './bookings/public.ts'
+import { createBookingRoutes, createBookingTypeRoutes } from './bookings/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
 import { createViewRoutes } from './views/routes.ts'
@@ -121,6 +123,10 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['POST', `${API_PREFIX}/leads/:id/messages/import`],
   ['GET', `${API_PREFIX}/leads/:id/channels`],
   ['GET', `${API_PREFIX}/leads/:id/sequence`],
+  ['GET', `${API_PREFIX}/leads/:id/bookings`],
+  ['GET', `${API_PREFIX}/leads/:id/booking-links`],
+  ['POST', `${API_PREFIX}/bookings/:id/cancel`],
+  ['GET', `${API_PREFIX}/booking-types`],
   ['POST', `${API_PREFIX}/leads/:id/sequence/stop`],
   ['GET', `${API_PREFIX}/stages/:id/sequence`],
   ['POST', `${API_PREFIX}/leads/:id/channels/telegram/start-link`],
@@ -390,6 +396,11 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   )
   app.route(`${API_PREFIX}/conversions/suppressions`, createSuppressionRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/views`, createViewRoutes({ tenant: options.tenant }))
+  app.route(`${API_PREFIX}/booking-types`, createBookingTypeRoutes({ tenant: options.tenant }))
+  app.route(
+    `${API_PREFIX}/bookings`,
+    createBookingRoutes({ tenant: options.tenant, createSender: options.createEmailSender }),
+  )
   app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
@@ -464,6 +475,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // caller is a visitor's browser on the business's own website.
   // The pages Philo serves for forms — ADR-0032. Public, like intake.
   app.route('/f', createFormPageRoutes({ tenant: options.tenant }))
+  // Booking pages — ADR-0036. Public, like a form page.
+  app.route(
+    '/b',
+    createBookingPageRoutes({
+      tenant: options.tenant,
+      createSender: options.createEmailSender,
+      trustProxy: options.trustProxy,
+    }),
+  )
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
   app.route(
     '/api/channels',

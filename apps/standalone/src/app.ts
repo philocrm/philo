@@ -39,6 +39,8 @@ function isServerPath(path: string): boolean {
     path.startsWith('/oauth/') ||
     // The pages Philo serves for forms — ADR-0032.
     path.startsWith('/f/') ||
+    // Booking pages — ADR-0036.
+    path.startsWith('/b/') ||
     path.startsWith('/.well-known/') ||
     path === '/version' ||
     path === '/llms.txt'

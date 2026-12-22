@@ -320,6 +320,8 @@ export const leadEvents = sqliteTable(
         'sequence_started',
         'sequence_step',
         'sequence_stopped',
+        'booking_created',
+        'booking_cancelled',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),
@@ -939,5 +941,60 @@ export const leadSequenceRuns = sqliteTable(
   (table) => [
     index('lead_sequence_runs_lead_idx').on(table.leadId),
     index('lead_sequence_runs_due_idx').on(table.status, table.nextAt),
+  ],
+)
+
+/** A meeting type a lead can book — ADR-0036. */
+export const bookingTypes = sqliteTable(
+  'booking_types',
+  {
+    id: id(),
+    pipelineId: integer('pipeline_id')
+      .notNull()
+      .references(() => pipelines.id, { onDelete: 'cascade' }),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    bufferMinutes: integer('buffer_minutes').notNull().default(0),
+    minNoticeMinutes: integer('min_notice_minutes').notNull().default(240),
+    horizonDays: integer('horizon_days').notNull().default(30),
+    /** JSON: weekday (0 Sunday) to `HH:MM-HH:MM` windows on the business's clock. */
+    availability: text('availability').notNull(),
+    location: text('location').notNull().default(''),
+    hostUserId: integer('host_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** A stage of the same funnel the lead moves to on booking. */
+    stageId: integer('stage_id').references(() => stages.id, { onDelete: 'set null' }),
+    /** Read-only free/busy; may carry credentials, so never returned by the API. */
+    caldavUrl: text('caldav_url'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('booking_types_slug_idx').on(table.slug)],
+)
+
+/** A booked meeting — ADR-0036. */
+export const bookings = sqliteTable(
+  'bookings',
+  {
+    id: id(),
+    typeId: integer('type_id')
+      .notNull()
+      .references(() => bookingTypes.id, { onDelete: 'cascade' }),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    startsAt: timestamp('starts_at').notNull(),
+    endsAt: timestamp('ends_at').notNull(),
+    status: text('status', { enum: ['booked', 'cancelled'] }).notNull(),
+    /** The iCalendar UID, so a cancel matches the invite. */
+    uid: text('uid').notNull(),
+    cancelToken: text('cancel_token').notNull(),
+    createdAt: createdAt(),
+    cancelledAt: timestamp('cancelled_at'),
+  },
+  (table) => [
+    index('bookings_lead_idx').on(table.leadId),
+    index('bookings_time_idx').on(table.status, table.startsAt),
+    uniqueIndex('bookings_cancel_token_idx').on(table.cancelToken),
   ],
 )

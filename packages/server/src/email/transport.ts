@@ -24,6 +24,8 @@ export interface OutgoingEmail {
   text?: string | undefined
   /** The Message-ID header, angle brackets included, when Philo records it. */
   messageId?: string | undefined
+  /** A calendar invite sent as the message's text/calendar part — ADR-0036. */
+  icalEvent?: { method: 'REQUEST' | 'CANCEL'; content: string } | undefined
 }
 
 export interface SendResult {
@@ -95,6 +97,9 @@ export const createSmtpSender = (name: string | undefined): EmailSenderFactory =
       ...(email.replyTo === undefined || email.replyTo === '' ? {} : { replyTo: email.replyTo }),
       ...(email.text === undefined ? {} : { text: email.text }),
       ...(email.messageId === undefined ? {} : { messageId: email.messageId }),
+      ...(email.icalEvent === undefined
+        ? {}
+        : { icalEvent: { method: email.icalEvent.method, content: email.icalEvent.content, filename: 'invite.ics' } }),
     })
     // nodemailer only rejects when the server refused every recipient, so a
     // partial delivery arrives here as success. Handing back what was actually

@@ -10,6 +10,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { leadSequence, stopLeadSequence } from '../sequences/service.ts'
+import { leadBookingLinks, leadBookings } from '../bookings/service.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
 import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -628,6 +629,22 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: result.error }, status)
     }
     return c.json({ channel: result.value })
+  })
+
+  /** The lead's meetings, newest first — ADR-0036. */
+  routes.get('/:id/bookings', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await leadBookings(deps.tenant, id)
+    return result.ok ? c.json({ bookings: result.value }) : c.json({ error: result.error }, 404)
+  })
+
+  /** The lead's own link to each meeting type: it books as them — ADR-0036. */
+  routes.get('/:id/booking-links', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await leadBookingLinks(deps.tenant, id)
+    return result.ok ? c.json({ links: result.value }) : c.json({ error: result.error }, 404)
   })
 
   /** The lead's follow-up sequence run, latest first — ADR-0035. */

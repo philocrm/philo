@@ -56,3 +56,4 @@ named `NNNN-short-kebab-title.md`.
 - [0033 — The AI layer: one model provider, proposals only](0033-ai-layer.md)
 - [0034 — Channels: one conversation per lead, a driver per channel](0034-channel-drivers.md)
 - [0035 — Follow-up sequences: one cadence per stage](0035-follow-up-sequences.md)
+- [0036 — Booking links: availability in Philo, a page per meeting type](0036-booking-links.md)
