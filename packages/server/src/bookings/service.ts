@@ -547,7 +547,12 @@ export async function leadBookingLinks(
     .where(eq(bookingTypes.enabled, true))
     .orderBy(asc(bookingTypes.name))
   return ok(
-    types.map((type) => ({ typeId: type.id, name: type.name, url: `${bookingPageUrl(ctx, type.slug)}?t=${token}` })),
+    types.map((type) => ({
+      typeId: type.id,
+      name: type.name,
+      // Undefined only if the lead was deleted in between: the plain page asks who they are.
+      url: token === undefined ? bookingPageUrl(ctx, type.slug) : `${bookingPageUrl(ctx, type.slug)}?t=${token}`,
+    })),
   )
 }
 

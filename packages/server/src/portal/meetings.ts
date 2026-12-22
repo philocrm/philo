@@ -65,7 +65,9 @@ export async function portalMeetings(
 
   // The lead's own booking link books as them without asking again — ADR-0036.
   const token = await ensureReplyToken(ctx.db, leadId)
-  const own = (slug: string) => `${bookingPageUrl(ctx, slug)}?t=${token}`
+  // Undefined only for a lead that is gone: the plain page then asks who they are.
+  const own = (slug: string) =>
+    token === undefined ? bookingPageUrl(ctx, slug) : `${bookingPageUrl(ctx, slug)}?t=${token}`
   const timezone = await readTimezone(ctx.db)
   const format = new Intl.DateTimeFormat(language, { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' })
   return {
