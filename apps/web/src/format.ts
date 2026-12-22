@@ -367,5 +367,6 @@ export function channelName(channel: string): string {
   if (channel === 'telegram') return 'Telegram'
   if (channel === 'webhook') return 'gateway'
   if (channel === 'sms') return 'SMS'
+  if (channel === 'webchat') return 'website chat'
   return channel
 }

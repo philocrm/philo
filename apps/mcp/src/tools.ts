@@ -1123,6 +1123,20 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
   )
 
   server.registerTool(
+    'get_desk',
+    {
+      title: 'See open conversations',
+      description:
+        'Every open conversation, newest activity first: leads whose last message came in unanswered, and open ' +
+        'website chats. Each says whether it is waiting for an answer and who claimed it ("I\'ve got this"), if ' +
+        'anyone. Use it to tell your user what needs answering.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    () => call(null, async () => ({ items: (await philo.desk.get()).items })),
+  )
+
+  server.registerTool(
     'get_chat',
     {
       title: 'Read a website chat',

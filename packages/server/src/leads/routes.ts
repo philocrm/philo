@@ -8,7 +8,8 @@ import { leadMessages } from '../db/schema.ts'
 import { inArray } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { actorOf, currentUser, type AuthEnv } from '../auth/middleware.ts'
+import { touchClaim } from '../desk/service.ts'
 import { leadSequence, stopLeadSequence } from '../sequences/service.ts'
 import { leadBookingLinks, leadBookings } from '../bookings/service.ts'
 import { leadVisits } from '../tracking/service.ts'
@@ -697,6 +698,7 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     )
     if (!result.ok) return c.json({ error: result.error }, MESSAGE_STATUS[result.error])
     if (result.value.status === 'queued') void sendMessage(deps.messages, result.value.id)
+    await touchClaim(deps.tenant.db, { kind: 'lead', id }, currentUser(c).id)
     return c.json({ message: result.value }, 201)
   })
 

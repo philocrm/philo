@@ -1222,3 +1222,34 @@ export const webChatMessages = pgTable(
   },
   (table) => [index('web_chat_messages_chat_idx').on(table.chatId, table.at)],
 )
+
+/**
+ * "I've got this one" on a conversation in the desk — ADR-0038. One row per
+ * lead or chat; it stops nobody, and lapses after 30 minutes without a
+ * message from the person who claimed it.
+ */
+export const conversationClaims = pgTable(
+  'conversation_claims',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
+    chatId: integer('chat_id').references(() => webChats.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    claimedAt: createdAt(),
+    lastAt: timestamp('last_at').notNull(),
+  },
+  (table) => [uniqueIndex('conversation_claims_lead_idx').on(table.tenantId, table.leadId), uniqueIndex('conversation_claims_chat_idx').on(table.tenantId, table.chatId)],
+)
+
+/** Replies people reuse in the desk — ADR-0038. Shared by everyone, edited by admins. */
+export const savedReplies = pgTable('saved_replies', {
+  tenantId: tenantId(),
+  id: id(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at').notNull(),
+})

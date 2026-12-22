@@ -433,6 +433,17 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   /chats/{id}/typing and /chats/{id}/close. Admins configure the widget at
   GET/PATCH /settings/chat: \`{ enabled, origins, greeting, askContact:
   before|after_first|never, retentionDays }\`, plus \`scriptTag\`.
+- GET /desk — open conversations, ADR-0038: \`{ items, people }\`. Each
+  item \`{ key, kind: lead|chat, leadId, chatId, name, channel, lastAt,
+  waiting, preview, claim }\`: leads whose last message came in unanswered,
+  and open website chats. \`claim\` is \`{ userId, name, at }\` or null; it
+  lapses after 30 minutes without a message from its holder. POST
+  /desk/{lead|chat}/{id}/claim, /release and /typing. GET /desk/events
+  streams presence, typing, claims and changes.
+- GET /saved-replies — \`{ replies }\`, each \`{ id, title, body, updatedAt }\`.
+  POST /saved-replies/{id}/render \`{ leadId? }\` answers \`{ text }\` filled in
+  like a stage email (with no lead, the name reads \"there\"). Admins write
+  them with POST, PATCH and DELETE.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
   POST /leads/{id}/sequence/stop stops it.

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { perTenant } from '../db/dialect.ts'
-import { leadEvents, leadMessages, leads, settings, siteVisitors, webChatMessages, webChats } from '../db/schema.ts'
+import { leadEvents, leadMessages, leads, settings, siteVisitors, webChatMessages, webChats, conversationClaims } from '../db/schema.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import { channelMessageId, fileChannelInbound } from '../channels/inbound.ts'
 import { linkIdentity } from '../channels/identities.ts'
@@ -15,6 +15,7 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { joinVisitor, normalizeOrigin, readTrackingSettings, VISITOR_ID } from '../tracking/service.ts'
 import { chatHub } from './hub.ts'
+import { alertVisitorMessage } from './alerts.ts'
 
 // Live chat — ADR-0038, roadmap 17.1.
 
@@ -273,14 +274,7 @@ export async function visitorSays(
       .values({ chatId: chat.id, direction: 'in', body: text, actor: 'visitor', at: now })
       .returning()
     message = { id: `w${row!.id}`, direction: 'in', body: text, at: now.toISOString() }
-    if (first) {
-      ctx.live.publish({
-        title: 'New chat on your website',
-        body: text.length > 120 ? `${text.slice(0, 119)}…` : text,
-        navigate: `${ctx.urls.appUrl.replace(/\/+$/, '')}/chats/${chat.id}`,
-        tag: `philo-chat-${chat.id}`,
-      })
-    }
+    void alertVisitorMessage(ctx, chat.id, text, first)
   } else {
     const filed = await fileChannelInbound(
       ctx,
@@ -398,6 +392,8 @@ export async function submitContact(
 
 export async function closeChat(ctx: PhiloTenantContext, chat: ChatRow): Promise<void> {
   await ctx.db.update(webChats).set({ status: 'closed' }).where(eq(webChats.id, chat.id))
+  // A claim goes with the chat — ADR-0038.
+  await ctx.db.delete(conversationClaims).where(eq(conversationClaims.chatId, chat.id))
   chatHub(ctx).publish(chat.publicId, { type: 'closed' })
 }
 

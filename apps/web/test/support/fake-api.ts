@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type SiteVisit } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -147,6 +147,15 @@ export interface FakeApi {
   /** Website activity — ADR-0037. */
   tracking: TrackingSettings
   chat: ChatSettings
+  /** The desk — ADR-0038. */
+  desk: Desk
+  deskStreams: ((event: DeskEvent) => void)[]
+  chats: Record<number, { chat: Chat; messages: ChatMessage[] }>
+  chatStreams: Record<number, ((event: ChatEvent) => void)[]>
+  /** Every reply sent to a chat, in order. */
+  chatReplies: { chatId: number; text: string }[]
+  closedChats: number[]
+  savedReplies: SavedReply[]
   leadVisits: Record<number, SiteVisit[]>
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
@@ -1503,6 +1512,30 @@ function handlePush(
   return undefined
 }
 
+/** An open stream that hands each event to the test through `register`; ends on abort. */
+function eventStream<T extends { type: string }>(
+  signal: AbortSignal | undefined,
+  register: (send: (event: T) => void) => () => void,
+): Response {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const forget = register((event) =>
+        controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)),
+      )
+      signal?.addEventListener(
+        'abort',
+        () => {
+          forget()
+          controller.error(new DOMException('Aborted', 'AbortError'))
+        },
+        { once: true },
+      )
+    },
+  })
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+}
+
 function liveResponse(api: FakeApi, signal: AbortSignal | undefined): Response {
   const encoder = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
@@ -2266,6 +2299,81 @@ async function handle(
     api.tracking = { ...api.tracking, ...input, origins: origins as string[] }
     return jsonResponse(200, { tracking: api.tracking })
   }
+  if (path === '/api/v1/desk' && method === 'GET') return jsonResponse(200, api.desk)
+  if (path === '/api/v1/desk/events' && method === 'GET') {
+    return eventStream(signal, (send) => {
+      api.deskStreams.push(send)
+      return () => {
+        api.deskStreams = api.deskStreams.filter((open) => open !== send)
+      }
+    })
+  }
+  const deskAction = /^\/api\/v1\/desk\/(lead|chat)\/(\d+)\/(claim|release|typing)$/.exec(path)
+  if (deskAction !== null && method === 'POST') {
+    const key = `${deskAction[1]}:${deskAction[2]}`
+    const item = api.desk.items.find((one) => one.key === key)
+    if (deskAction[3] === 'typing') return new Response(null, { status: 204 })
+    if (item === undefined) return jsonResponse(404, { error: 'not_found' })
+    if (deskAction[3] === 'release') {
+      item.claim = null
+      return new Response(null, { status: 204 })
+    }
+    item.claim = { userId: api.user?.id ?? 0, name: api.user?.name ?? 'You', at: new Date().toISOString() }
+    return jsonResponse(200, { claim: item.claim })
+  }
+  const chatPath = /^\/api\/v1\/chats\/(\d+)(\/events|\/messages|\/typing|\/close)?$/.exec(path)
+  if (chatPath !== null) {
+    const chatId = Number(chatPath[1])
+    const held = api.chats[chatId]
+    if (held === undefined) return jsonResponse(404, { error: 'not_found' })
+    if (chatPath[2] === undefined && method === 'GET') return jsonResponse(200, held)
+    if (chatPath[2] === '/events' && method === 'GET') {
+      return eventStream(signal, (send) => {
+        const list = (api.chatStreams[chatId] ??= [])
+        list.push(send)
+        return () => {
+          api.chatStreams[chatId] = (api.chatStreams[chatId] ?? []).filter((open) => open !== send)
+        }
+      })
+    }
+    if (chatPath[2] === '/messages' && method === 'POST') {
+      const text = String((body as { text?: unknown } | undefined)?.text ?? '')
+      api.chatReplies.push({ chatId, text })
+      return jsonResponse(201, { message: { id: `w${api.chatReplies.length + 100}`, status: 'sent' } })
+    }
+    if (chatPath[2] === '/typing' && method === 'POST') return new Response(null, { status: 204 })
+    if (chatPath[2] === '/close' && method === 'POST') {
+      api.closedChats.push(chatId)
+      api.desk.items = api.desk.items.filter((one) => one.key !== `chat:${chatId}`)
+      return new Response(null, { status: 204 })
+    }
+  }
+  if (path === '/api/v1/saved-replies' && method === 'GET') return jsonResponse(200, { replies: api.savedReplies })
+  if (path === '/api/v1/saved-replies' && method === 'POST') {
+    const input = (body ?? {}) as { title?: string; body?: string }
+    if ((input.title ?? '').trim() === '') return jsonResponse(400, { error: 'invalid_title' })
+    const reply = { id: api.savedReplies.length + 1, title: input.title!, body: input.body ?? '', updatedAt: new Date().toISOString() }
+    api.savedReplies.push(reply)
+    return jsonResponse(201, { reply })
+  }
+  const replyPath = /^\/api\/v1\/saved-replies\/(\d+)(\/render)?$/.exec(path)
+  if (replyPath !== null) {
+    const reply = api.savedReplies.find((one) => one.id === Number(replyPath[1]))
+    if (reply === undefined) return jsonResponse(404, { error: 'not_found' })
+    if (replyPath[2] === '/render' && method === 'POST') {
+      const leadId = (body as { leadId?: number } | undefined)?.leadId
+      const name = leadId === undefined ? '' : (api.leads.find((lead) => lead.id === leadId)?.name ?? '')
+      return jsonResponse(200, { text: reply.body.replaceAll('{{lead.name}}', name) })
+    }
+    if (method === 'PATCH') {
+      Object.assign(reply, body as object)
+      return jsonResponse(200, { reply })
+    }
+    if (method === 'DELETE') {
+      api.savedReplies = api.savedReplies.filter((one) => one !== reply)
+      return new Response(null, { status: 204 })
+    }
+  }
   if (path === '/api/v1/settings/chat' && method === 'GET') return jsonResponse(200, { chat: api.chat })
   if (path === '/api/v1/settings/chat' && method === 'PATCH') {
     const input = (body ?? {}) as Partial<ChatSettings>
@@ -2668,6 +2776,13 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
       retentionDays: 7,
       scriptTag: '<script src="http://localhost:3000/chat.js" async></script>',
     },
+    desk: { items: [], people: [] },
+    deskStreams: [],
+    chats: {},
+    chatStreams: {},
+    chatReplies: [],
+    closedChats: [],
+    savedReplies: [],
     leadVisits: {},
     aiApiKey: '',
     aiBriefs: {},

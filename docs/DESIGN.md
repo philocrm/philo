@@ -559,6 +559,20 @@ messages with the funnel's approval rules. Live updates are server-sent
 events out and POSTs in, through an in-memory hub per business; presence and
 typing are never stored.
 
+### The desk
+
+The desk lists every open conversation: leads whose newest message is
+inbound, and open web chats (a lead with an open chat shows as the chat).
+`conversation_claims` holds one claim per lead or chat; a claim is shown to
+everyone, stops nobody, and lapses 30 minutes after the claimant's last
+message, so a reply on the chat or lead route refreshes it. Closing a chat
+drops its claim. Who has the desk open and who is typing are in memory
+(`desk/hub.ts`), never stored. `saved_replies` are templates rendered like a
+stage email; for an anonymous chat the name reads "there" and the other
+details come out empty. A new chat
+alerts everyone in the app and by push; a later message in an anonymous chat
+pushes to whoever claimed it.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

@@ -31,6 +31,12 @@ import type {
   ChatSummary,
   Chat,
   ChatMessage,
+  Desk,
+  DeskEvent,
+  ChatEvent,
+  DeskClaim,
+  SavedReply,
+  SavedReplyInput,
   TrackingSettingsPatch,
   SiteVisit,
   GatewaySettings,
@@ -953,12 +959,75 @@ export class PhiloClient {
       return body.message
     },
 
+    /** One chat's messages and the visitor's typing while open. Settles when the server ends the stream. */
+    stream: async (id: number, onEvent: (event: ChatEvent) => void, signal?: AbortSignal): Promise<void> => {
+      const body = await this.#http.stream(`${API}/chats/${id}/events`, signal)
+      for await (const event of serverSentEvents(body)) onEvent(JSON.parse(event.data) as ChatEvent)
+    },
+
     typing: async (id: number): Promise<void> => {
       await this.#http.request('POST', `${API}/chats/${id}/typing`)
     },
 
     close: async (id: number): Promise<void> => {
       await this.#http.request('POST', `${API}/chats/${id}/close`)
+    },
+  }
+
+  /** The desk — ADR-0038. Any user. */
+  readonly desk = {
+    get: async (signal?: AbortSignal): Promise<Desk> => this.#http.request<Desk>('GET', `${API}/desk`, undefined, signal),
+
+    claim: async (kind: 'lead' | 'chat', id: number): Promise<DeskClaim> => {
+      const body = await this.#http.request<{ claim: DeskClaim }>('POST', `${API}/desk/${kind}/${id}/claim`)
+      return body.claim
+    },
+
+    release: async (kind: 'lead' | 'chat', id: number): Promise<void> => {
+      await this.#http.request('POST', `${API}/desk/${kind}/${id}/release`)
+    },
+
+    /** Presence, typing, claims and changes while open. Settles when the server ends the stream. */
+    stream: async (onEvent: (event: DeskEvent) => void, signal?: AbortSignal): Promise<void> => {
+      const body = await this.#http.stream(`${API}/desk/events`, signal)
+      for await (const event of serverSentEvents(body)) onEvent(JSON.parse(event.data) as DeskEvent)
+    },
+
+    /** Tells the others at the desk you are writing here. */
+    typing: async (kind: 'lead' | 'chat', id: number): Promise<void> => {
+      await this.#http.request('POST', `${API}/desk/${kind}/${id}/typing`)
+    },
+  }
+
+  /** Saved replies — ADR-0038. Reading and filling in: any user. Writing: admins. */
+  readonly savedReplies = {
+    list: async (signal?: AbortSignal): Promise<SavedReply[]> => {
+      const body = await this.#http.request<{ replies: SavedReply[] }>('GET', `${API}/saved-replies`, undefined, signal)
+      return body.replies
+    },
+
+    create: async (input: SavedReplyInput): Promise<SavedReply> => {
+      const body = await this.#http.request<{ reply: SavedReply }>('POST', `${API}/saved-replies`, input)
+      return body.reply
+    },
+
+    update: async (id: number, patch: Partial<SavedReplyInput>): Promise<SavedReply> => {
+      const body = await this.#http.request<{ reply: SavedReply }>('PATCH', `${API}/saved-replies/${id}`, patch)
+      return body.reply
+    },
+
+    delete: async (id: number): Promise<void> => {
+      await this.#http.request('DELETE', `${API}/saved-replies/${id}`)
+    },
+
+    /** The reply filled in with this lead's details; without one (an anonymous chat) they come out empty. */
+    render: async (id: number, leadId?: number | null): Promise<string> => {
+      const body = await this.#http.request<{ text: string }>(
+        'POST',
+        `${API}/saved-replies/${id}/render`,
+        leadId === undefined || leadId === null ? {} : { leadId },
+      )
+      return body.text
     },
   }
 

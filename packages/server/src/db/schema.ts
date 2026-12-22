@@ -52,3 +52,5 @@ export const siteVisits = tables.siteVisits
 export const sitePageViews = tables.sitePageViews
 export const webChats = tables.webChats
 export const webChatMessages = tables.webChatMessages
+export const conversationClaims = tables.conversationClaims
+export const savedReplies = tables.savedReplies

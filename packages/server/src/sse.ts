@@ -130,7 +130,6 @@ export function openEventStream(
   return eventStream(subscribe, tuning, release)
 }
 
-/** `onClose` runs once, whichever way the stream ends. */
 /**
  * A stream for a public caller — the chat widget, ADR-0038 — charged to `key`
  * in `slots` instead of a user. Undefined past a ceiling. `headers` adds the
@@ -148,6 +147,7 @@ export function openKeyedEventStream(
   return eventStream(subscribe, tuning, release, headers)
 }
 
+/** `onClose` runs once, whichever way the stream ends. */
 function eventStream(
   subscribe: Subscribe,
   tuning: LiveTuning,

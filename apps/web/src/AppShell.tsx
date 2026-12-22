@@ -4,6 +4,7 @@ import { fetchLeads } from './api.ts'
 import { Account } from './Account.tsx'
 import { AccountMenu } from './AccountMenu.tsx'
 import { Reports, REPORTS_PATH } from './Reports.tsx'
+import { Desk, DESK_PATH } from './Desk.tsx'
 import type { WebConfig } from '@philo/sdk'
 import type { User } from './auth.ts'
 import { FunnelBoard } from './FunnelBoard.tsx'
@@ -100,7 +101,8 @@ function tabFor(path: string): string | undefined {
     path === '/spam' ||
     path === FOLLOW_UPS_PATH ||
     path === UNFILED_PATH ||
-    path === REPORTS_PATH
+    path === REPORTS_PATH ||
+    path === DESK_PATH
   ) {
     return path
   }
@@ -151,6 +153,9 @@ function screenFor(path: string, props: ScreenProps) {
   }
   if (path === REPORTS_PATH) {
     return <Reports onSessionExpired={onSessionExpired} />
+  }
+  if (path === DESK_PATH) {
+    return <Desk currentUserId={user.id} onSessionExpired={onSessionExpired} />
   }
   const settingsSection = sectionOf<SettingsSection>(
     SETTINGS_PATH.exec(path),
@@ -286,6 +291,9 @@ export function AppShell({
                 {overdue > 99 ? '99+' : overdue}
               </span>
             )}
+          </Link>
+          <Link to={DESK_PATH} aria-current={tab === DESK_PATH ? 'page' : undefined}>
+            Desk
           </Link>
           <Link to="/board" aria-current={tab === '/board' ? 'page' : undefined}>
             Board

@@ -408,7 +408,7 @@ responder.
       a conversation, not an owner on the lead (ADR-0012 stands); a
       per-channel answer policy: AI live, AI draft, or people only
 - [x] 17.1 Web chat driver and widget
-- [ ] 17.2 PWA desk: open conversations on every channel, presence, typing,
+- [x] 17.2 PWA desk: open conversations on every channel, presence, typing,
       saved replies, notes, alerts
 - [ ] 17.3 AI first responder with hand-off to a person
 

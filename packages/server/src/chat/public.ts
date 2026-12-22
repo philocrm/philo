@@ -145,7 +145,7 @@ export function createChatRoutes(deps: ChatDeps): Hono {
     const stream = openKeyedEventStream(
       streams,
       chat.id,
-      (send) => chatHub(ctx).listen(chat.publicId, (event) => send(event.type, event)),
+      (send) => chatHub(ctx).listen(chat.publicId, (event) => send(event.type, event), true),
       deps.live,
       cors,
     )

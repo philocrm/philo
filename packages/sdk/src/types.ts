@@ -1472,6 +1472,69 @@ export interface ChatMessage {
   at: string
 }
 
+/** The desk — ADR-0038. "I've got this one": shown to everyone, stops nobody, lapses after 30 quiet minutes. */
+export interface DeskClaim {
+  userId: number
+  name: string
+  at: string
+}
+
+/** An open conversation: a lead whose last message came in unanswered, or an open website chat. */
+export interface DeskItem {
+  /** `lead:<id>` or `chat:<id>`. */
+  key: string
+  kind: 'lead' | 'chat'
+  leadId: number | null
+  chatId: number | null
+  /** The lead's name, or null for an anonymous visitor. */
+  name: string | null
+  channel: string
+  lastAt: string
+  /** The last word is the other side's. */
+  waiting: boolean
+  preview: string
+  claim: DeskClaim | null
+}
+
+/** Someone with the desk open. */
+export interface DeskPerson {
+  userId: number
+  name: string
+}
+
+export interface Desk {
+  items: DeskItem[]
+  people: DeskPerson[]
+}
+
+/** What the desk stream says — hints, never stored. */
+export type DeskEvent =
+  | { type: 'presence'; people: DeskPerson[] }
+  /** Something changed in this conversation (`*`: some chat): read the desk again. */
+  | { type: 'changed'; key: string }
+  | { type: 'typing'; key: string; userId: number; name: string }
+  | { type: 'claim'; key: string }
+
+/** What one chat's stream says. */
+export type ChatEvent =
+  | { type: 'message'; message: ChatMessage }
+  | { type: 'typing'; who: 'visitor' | 'staff' }
+  | { type: 'attached' }
+  | { type: 'closed' }
+
+/** A reply people reuse; its body is a template like a stage email's. */
+export interface SavedReply {
+  id: number
+  title: string
+  body: string
+  updatedAt: string
+}
+
+export interface SavedReplyInput {
+  title: string
+  body: string
+}
+
 /** One visit to the site: page views less than 30 minutes apart. */
 export interface SiteVisit {
   id: number

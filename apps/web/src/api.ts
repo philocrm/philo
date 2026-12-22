@@ -44,6 +44,13 @@ import {
   type TrackingSettingsPatch,
   type ChatSettings,
   type ChatSettingsPatch,
+  type Chat,
+  type ChatEvent,
+  type ChatMessage,
+  type Desk,
+  type DeskEvent,
+  type SavedReply,
+  type SavedReplyInput,
   type SiteVisit,
   type GatewaySettings,
   type EmailSettings,
@@ -104,6 +111,12 @@ export type {
   Account,
   TrackingSettings,
   ChatSettings,
+  Chat,
+  ChatMessage,
+  Desk,
+  DeskItem,
+  DeskPerson,
+  SavedReply,
   SiteVisit,
   Booking,
   BookingLink,
@@ -1326,6 +1339,91 @@ export function fetchChatSettings(signal?: AbortSignal): Promise<ChatSettings> {
 /** Admin only. */
 export function updateChatSettings(patch: ChatSettingsPatch): Promise<ChatSettings> {
   return philo.chatSettings.update(patch)
+}
+
+// The desk — ADR-0038.
+
+export function fetchDesk(signal?: AbortSignal): Promise<Desk> {
+  return philo.desk.get(signal)
+}
+
+export function streamDesk(onEvent: (event: DeskEvent) => void, signal: AbortSignal): Promise<void> {
+  return philo.desk.stream(onEvent, signal)
+}
+
+export function claimConversation(kind: 'lead' | 'chat', id: number): Promise<unknown> {
+  return philo.desk.claim(kind, id)
+}
+
+export function releaseConversation(kind: 'lead' | 'chat', id: number): Promise<void> {
+  return philo.desk.release(kind, id)
+}
+
+export function fetchChat(id: number, signal?: AbortSignal): Promise<{ chat: Chat; messages: ChatMessage[] }> {
+  return philo.chats.get(id, signal)
+}
+
+export function streamChat(id: number, onEvent: (event: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  return philo.chats.stream(id, onEvent, signal)
+}
+
+export function replyToChat(id: number, text: string): Promise<{ id: string; status: string }> {
+  return philo.chats.reply(id, text)
+}
+
+/** Tells the visitor and the others at the desk; best-effort. */
+export function sayTyping(id: number): void {
+  void philo.chats.typing(id).catch(() => {})
+  void philo.desk.typing('chat', id).catch(() => {})
+}
+
+export function closeChat(id: number): Promise<void> {
+  return philo.chats.close(id)
+}
+
+export function fetchSavedReplies(signal?: AbortSignal): Promise<SavedReply[]> {
+  return philo.savedReplies.list(signal)
+}
+
+export function renderSavedReply(id: number, leadId: number | null): Promise<string> {
+  return philo.savedReplies.render(id, leadId)
+}
+
+/** Admin only. */
+export function createSavedReply(input: SavedReplyInput): Promise<SavedReply> {
+  return philo.savedReplies.create(input)
+}
+
+/** Admin only. */
+export function updateSavedReply(id: number, patch: Partial<SavedReplyInput>): Promise<SavedReply> {
+  return philo.savedReplies.update(id, patch)
+}
+
+/** Admin only. */
+export function deleteSavedReply(id: number): Promise<void> {
+  return philo.savedReplies.delete(id)
+}
+
+const SAVED_REPLY_ERRORS: Record<string, string> = {
+  invalid_title: 'A saved reply needs a title of 80 characters or fewer.',
+  invalid_body: 'A saved reply needs text, up to 4,000 characters.',
+  too_many: 'There are already 200 saved replies. Remove one first.',
+}
+
+export function savedReplyErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && SAVED_REPLY_ERRORS[error.code] !== undefined) return SAVED_REPLY_ERRORS[error.code]!
+  return apiErrorMessage(error)
+}
+
+const CHAT_REPLY_ERRORS: Record<string, string> = {
+  invalid_text: 'Write a message of up to 4,000 characters.',
+  invalid_body: 'Write a message of up to 4,000 characters.',
+  opted_out: 'This visitor closed the chat to messages.',
+}
+
+export function chatReplyErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && CHAT_REPLY_ERRORS[error.code] !== undefined) return CHAT_REPLY_ERRORS[error.code]!
+  return apiErrorMessage(error)
 }
 
 const CHAT_ERRORS: Record<string, string> = {

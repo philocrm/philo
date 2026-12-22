@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { actorOf, currentUser, type AuthEnv } from '../auth/middleware.ts'
+import { touchClaim } from '../desk/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { composeMessage, sendMessage, type MessageDeps } from '../messages/service.ts'
 import { openEventStream, type LiveTuning, type StreamSlots } from '../sse.ts'
@@ -83,10 +84,12 @@ export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {
           result.error === 'invalid_request' || result.error === 'invalid_body' ? 400 : 409,
         )
       if (result.value.status === 'queued') await sendMessage(deps.messages, result.value.id)
+      await touchClaim(ctx.db, { kind: 'chat', id: chat.id }, currentUser(c).id)
       return c.json({ message: { id: `m${result.value.id}`, status: result.value.status } }, 201)
     }
     const said = await staffSays(ctx, chat, body['text'], actorOf(c), new Date())
     if (!said.ok) return c.json({ error: said.error }, 400)
+    await touchClaim(ctx.db, { kind: 'chat', id: chat.id }, currentUser(c).id)
     return c.json({ message: { ...said.value, status: 'sent' } }, 201)
   })
 

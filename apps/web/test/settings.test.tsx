@@ -228,6 +228,7 @@ describe('Settings', () => {
       'Message gateway',
       'Website tracking',
       'Website chat',
+      'Saved replies',
       'Funnels',
       'People',
       'Notifications',

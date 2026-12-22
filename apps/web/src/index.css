@@ -2687,3 +2687,116 @@ fieldset.field > legend {
   padding: 0;
   font-size: 0.9em;
 }
+
+/* The desk — ADR-0038. */
+.desk-layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .desk-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.desk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.desk-item {
+  width: 100%;
+  display: grid;
+  gap: 0.3rem;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.desk-item[aria-current='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.desk-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.desk-item-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-size: 0.85em;
+}
+
+.desk-conversation-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.desk-conversation-head h2 {
+  margin: 0 auto 0 0;
+}
+
+.desk-quote {
+  white-space: pre-wrap;
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+.desk-messages {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.desk-messages li {
+  max-width: 80%;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.desk-in {
+  align-self: flex-start;
+  background: var(--surface-sunken);
+}
+
+.desk-out {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.desk-typing {
+  min-height: 1.4em;
+  margin: 0.35rem 0;
+}

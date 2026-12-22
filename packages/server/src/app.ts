@@ -25,6 +25,7 @@ import { calendarBusy, type CalendarTuning } from './bookings/caldav.ts'
 import { createTrackingRoutes, createTrackingScriptRoutes } from './tracking/public.ts'
 import { createChatRoutes, createChatScriptRoutes } from './chat/public.ts'
 import { createChatStaffRoutes } from './chat/routes.ts'
+import { createDeskRoutes, createSavedReplyRoutes } from './desk/routes.ts'
 import { webChatDriver } from './chat/driver.ts'
 import { createBookingRoutes, createBookingTypeRoutes } from './bookings/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
@@ -136,6 +137,13 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['POST', `${API_PREFIX}/chats/:id/messages`],
   ['POST', `${API_PREFIX}/chats/:id/typing`],
   ['POST', `${API_PREFIX}/chats/:id/close`],
+  ['GET', `${API_PREFIX}/desk`],
+  ['GET', `${API_PREFIX}/desk/events`],
+  ['POST', `${API_PREFIX}/desk/:kind/:id/claim`],
+  ['POST', `${API_PREFIX}/desk/:kind/:id/release`],
+  ['POST', `${API_PREFIX}/desk/:kind/:id/typing`],
+  ['GET', `${API_PREFIX}/saved-replies`],
+  ['POST', `${API_PREFIX}/saved-replies/:id/render`],
   ['GET', `${API_PREFIX}/leads/:id/booking-links`],
   ['POST', `${API_PREFIX}/bookings/:id/cancel`],
   ['GET', `${API_PREFIX}/booking-types`],
@@ -418,6 +426,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/bookings`,
     createBookingRoutes({ tenant: options.tenant, createSender: options.createEmailSender }),
   )
+  app.route(`${API_PREFIX}/desk`, createDeskRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
+  app.route(`${API_PREFIX}/saved-replies`, createSavedReplyRoutes({ tenant: options.tenant }))
   app.route(
     `${API_PREFIX}/chats`,
     createChatStaffRoutes({
