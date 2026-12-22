@@ -4,7 +4,8 @@ import type { Translate } from '../i18n/catalog.ts'
  * The chat widget — ADR-0038. Plain JavaScript in a shadow root, no
  * framework. Written with `String.raw` and without template literals inside,
  * so nothing in it is an escape or an interpolation on the server's side.
- * Its words come in as `W`, in the business's lead language — ADR-0040.
+ * Its words come in as `W`, in the business's lead language — ADR-0040 — and
+ * the settings it needs before there is a chat as `S`.
  */
 const CHAT_SCRIPT = String.raw`(function () {
   'use strict'
@@ -121,14 +122,16 @@ const CHAT_SCRIPT = String.raw`(function () {
   }
 
   function askContact() {
-    if (!state.chat || state.chat.attached || contact) return false
-    var ask = state.chat.askContact
+    // On the portal the business already knows who this is.
+    if (portal || (state.chat && state.chat.attached)) return false
+    var ask = (state.chat || S).askContact
     var said = state.messages.some(function (m) { return m.direction === 'in' })
     return ask === 'before' ? true : ask === 'after_first' ? said : false
   }
 
   function renderContact() {
     if (!askContact()) { if (contact) { contact.remove(); contact = null } return }
+    if (contact) return
     contact = el('form', 'c')
     contact.appendChild(el('span', '', W.reach))
     var name = el('input'); name.placeholder = W.name; name.setAttribute('aria-label', W.name); name.maxLength = 200
@@ -143,8 +146,8 @@ const CHAT_SCRIPT = String.raw`(function () {
         return call('POST', '/contact', { name: name.value, email: email.value, phone: phone.value })
       }).then(function (view) {
         state.chat = view.chat
-        contact.remove(); contact = null
         errorLine.textContent = ''
+        renderContact()
       }).catch(function () { errorLine.textContent = W.needContact })
     }
     panel.insertBefore(contact, form)
@@ -181,14 +184,30 @@ const CHAT_SCRIPT = String.raw`(function () {
     })
   }
 
+  // The chat is gone, deleted after its days or with its lead: the next words start a new one.
+  function forget() {
+    token = null
+    try { localStorage.removeItem(KEY) } catch (e) {}
+    state.chat = null
+    if (state.stream) state.stream.abort()
+  }
+
+  function say(text, again) {
+    return ensureChat().then(function () {
+      return call('POST', '/messages', { text: text })
+    }).catch(function (error) {
+      if (again || !error || error.status !== 404) throw error
+      forget()
+      return say(text, true)
+    })
+  }
+
   function send(input) {
     var text = input.value.trim()
     if (!text) return
     input.value = ''
     errorLine.textContent = ''
-    ensureChat().then(function () {
-      return call('POST', '/messages', { text: text })
-    }).then(function (answer) {
+    say(text, false).then(function (answer) {
       add(answer.message)
       renderContact()
     }).catch(function () {
@@ -224,8 +243,9 @@ const CHAT_SCRIPT = String.raw`(function () {
       })
       .catch(function () {})
       .then(function () {
-        state.stream = null
-        if (state.open) setTimeout(listen, 3000)
+        if (state.stream === controller) state.stream = null
+        // What was said while the stream was down comes with the refresh.
+        if (state.open && token) setTimeout(refresh, 3000)
       })
   }
 
@@ -248,21 +268,31 @@ const CHAT_SCRIPT = String.raw`(function () {
       if (state.stream) state.stream.abort()
       return
     }
-    if (token) {
-      call('GET', '').then(function (view) { render(view); listen() }).catch(function (error) {
-        if (error && error.status === 404) {
-          token = null
-          try { localStorage.removeItem(KEY) } catch (e) {}
-          state.chat = null
-        }
-        if (!state.chat) start()
-      })
-    } else start()
+    if (token) refresh()
+    else start()
+  }
+
+  function refresh() {
+    if (!state.open || !token || state.stream) return
+    call('GET', '').then(function (view) {
+      var last = view.messages[view.messages.length - 1]
+      // Nothing new: leave the list where the visitor scrolled it.
+      if (state.chat && (!last || state.seen[last.id])) { state.chat = view.chat; renderContact() }
+      else render(view)
+      listen()
+    }).catch(function (error) {
+      if (error && error.status === 404) forget()
+      else setTimeout(refresh, 10000)
+      if (!state.chat) start()
+    })
   }
 
   function start() {
-    // Nothing is created until the visitor writes; the greeting shows from settings once there is a chat.
+    // Nothing is created until the visitor writes.
     list.textContent = ''
+    state.messages = []
+    state.seen = {}
+    if (S.greeting) list.appendChild(el('div', 'g', S.greeting))
     renderContact()
   }
 
@@ -272,8 +302,13 @@ const CHAT_SCRIPT = String.raw`(function () {
 })()
 `
 
-/** The widget with its words filled in. */
-export function chatScript(t: Translate): string {
+/** JSON in a script: `<` is escaped so no word can close a tag around it. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll('<', '\\u003c')
+}
+
+/** The widget with its words and settings filled in. */
+export function chatScript(t: Translate, settings: { greeting: string; askContact: string }): string {
   const words = {
     chatWithUs: t('chat', 'chatWithUs'),
     chat: t('chat', 'chat'),
@@ -291,6 +326,7 @@ export function chatScript(t: Translate): string {
     notSent: t('chat', 'notSent'),
     typing: t('chat', 'typing'),
   }
-  // JSON in a script: escape `<` so no word can close a tag around it.
-  return CHAT_SCRIPT.replace('/*WORDS*/', `var W = ${JSON.stringify(words).replaceAll('<', '\\u003c')}`)
+  // A function, because `$` in replacement text has a meaning of its own.
+  const { greeting, askContact } = settings
+  return CHAT_SCRIPT.replace('/*WORDS*/', () => `var W = ${scriptJson(words)}, S = ${scriptJson({ greeting, askContact })}`)
 }

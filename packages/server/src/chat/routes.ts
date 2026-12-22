@@ -94,7 +94,8 @@ export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {
       return c.json({ message: { id: `m${result.value.id}`, status: result.value.status } }, 201)
     }
     const said = await staffSays(ctx, chat, body['text'], actorOf(c), new Date())
-    if (!said.ok) return c.json({ error: said.error }, 400)
+    if (!said.ok)
+      return c.json({ error: said.error }, said.error === 'attached' ? 409 : said.error === 'not_found' ? 404 : 400)
     await touchClaim(ctx.db, { kind: 'chat', id: chat.id }, currentUser(c).id)
     await pauseAi(ctx, chat.id)
     return c.json({ message: { ...said.value, status: 'sent' } }, 201)

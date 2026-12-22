@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, max, notInArray, sql, type SQL } from 'drizzle-orm'
 import { CHANNEL as WEBCHAT } from '../chat/service.ts'
 import type { Db } from '../db/index.ts'
 import type { Executor } from '../db/transaction.ts'
@@ -12,7 +12,7 @@ import {
   webChatMessages,
   webChats,
 } from '../db/schema.ts'
-import { findLead, getLead } from '../leads/service.ts'
+import { findLead } from '../leads/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { renderStep } from '../sequences/render.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -54,7 +54,7 @@ function preview(text: string): string {
 }
 
 /** Live claims, keyed `lead:<id>` / `chat:<id>`. */
-async function activeClaims(db: Db, now: Date): Promise<Map<string, DeskClaim>> {
+async function activeClaims(db: Db, now: Date, only?: SQL): Promise<Map<string, DeskClaim>> {
   const rows = await db
     .select({
       leadId: conversationClaims.leadId,
@@ -66,7 +66,7 @@ async function activeClaims(db: Db, now: Date): Promise<Map<string, DeskClaim>> 
     })
     .from(conversationClaims)
     .innerJoin(users, eq(users.id, conversationClaims.userId))
-    .where(gt(conversationClaims.lastAt, new Date(now.getTime() - CLAIM_LAPSE_MS)))
+    .where(and(gt(conversationClaims.lastAt, new Date(now.getTime() - CLAIM_LAPSE_MS)), only))
   const out = new Map<string, DeskClaim>()
   for (const row of rows) {
     const key = row.leadId !== null ? `lead:${row.leadId}` : `chat:${row.chatId}`
@@ -75,10 +75,63 @@ async function activeClaims(db: Db, now: Date): Promise<Map<string, DeskClaim>> 
   return out
 }
 
+/** Nothing the other side has seen: a lead with only a draft or a failed answer still waits. */
+const UNSENT = ['draft', 'failed'] as const
+
+interface LastWords {
+  direction: 'in' | 'out'
+  body: string
+}
+
+/** The newest message of each chat that has one, by the chat's public id. */
+async function lastWords(
+  db: Db,
+  chats: readonly { id: number; leadId: number | null; publicId: string }[],
+): Promise<Map<string, LastWords>> {
+  const out = new Map<string, LastWords>()
+  const anonymous = new Map(chats.filter((chat) => chat.leadId === null).map((chat) => [chat.id, chat.publicId]))
+  if (anonymous.size > 0) {
+    const newest = db
+      .select({ lastId: max(webChatMessages.id).as('last_id') })
+      .from(webChatMessages)
+      .where(inArray(webChatMessages.chatId, [...anonymous.keys()]))
+      .groupBy(webChatMessages.chatId)
+      .as('newest')
+    const rows = await db
+      .select({ chatId: webChatMessages.chatId, direction: webChatMessages.direction, body: webChatMessages.body })
+      .from(newest)
+      .innerJoin(webChatMessages, eq(webChatMessages.id, newest.lastId))
+    for (const row of rows) out.set(anonymous.get(row.chatId)!, row)
+  }
+  const joined = chats.filter((chat) => chat.leadId !== null)
+  if (joined.length > 0) {
+    // The visitor's side of a chat message is the chat's public id, whichever way it went.
+    const visitor = sql<string>`case when ${leadMessages.direction} = 'in' then ${leadMessages.fromAddr} else ${leadMessages.toAddr} end`
+    const newest = db
+      .select({ lastId: max(leadMessages.id).as('last_id') })
+      .from(leadMessages)
+      .where(
+        and(
+          inArray(leadMessages.leadId, [...new Set(joined.map((chat) => chat.leadId!))]),
+          eq(leadMessages.channel, WEBCHAT),
+          notInArray(leadMessages.status, [...UNSENT]),
+        ),
+      )
+      .groupBy(visitor)
+      .as('newest')
+    const rows = await db
+      .select({ publicId: visitor, direction: leadMessages.direction, body: leadMessages.bodyText })
+      .from(newest)
+      .innerJoin(leadMessages, eq(leadMessages.id, newest.lastId))
+    for (const row of rows) out.set(row.publicId, row)
+  }
+  return out
+}
+
 /**
  * Open conversations, newest activity first: leads whose latest message came
- * in and has no answer, and open website chats. A lead with an open chat shows
- * as the chat.
+ * in and has no answer, and open website chats. A lead waiting in an open chat
+ * shows as the chat; one waiting on another channel shows as itself.
  */
 export async function listDesk(ctx: PhiloTenantContext, now: Date = new Date()): Promise<DeskItem[]> {
   const db = ctx.db
@@ -98,30 +151,12 @@ export async function listDesk(ctx: PhiloTenantContext, now: Date = new Date()):
     .where(eq(webChats.status, 'open'))
     .orderBy(desc(webChats.lastAt), desc(webChats.id))
     .limit(DESK_LIMIT)
+  const said = await lastWords(db, chats)
   const chatLeads = new Set<number>()
   for (const chat of chats) {
-    if (chat.leadId !== null) chatLeads.add(chat.leadId)
-    const [last] =
-      chat.leadId === null
-        ? await db
-            .select({ direction: webChatMessages.direction, body: webChatMessages.body })
-            .from(webChatMessages)
-            .where(eq(webChatMessages.chatId, chat.id))
-            .orderBy(desc(webChatMessages.id))
-            .limit(1)
-        : await db
-            .select({ direction: leadMessages.direction, body: leadMessages.bodyText })
-            .from(leadMessages)
-            .where(
-              and(
-                eq(leadMessages.leadId, chat.leadId),
-                eq(leadMessages.channel, WEBCHAT),
-                sql`(${leadMessages.fromAddr} = ${chat.publicId} or ${leadMessages.toAddr} = ${chat.publicId})`,
-              ),
-            )
-            .orderBy(desc(leadMessages.id))
-            .limit(1)
+    const last = said.get(chat.publicId)
     if (last === undefined) continue
+    if (chat.leadId !== null) chatLeads.add(chat.leadId)
     items.push({
       key: `chat:${chat.id}`,
       kind: 'chat',
@@ -140,6 +175,7 @@ export async function listDesk(ctx: PhiloTenantContext, now: Date = new Date()):
   const newest = db
     .select({ leadId: leadMessages.leadId, lastId: max(leadMessages.id).as('last_id') })
     .from(leadMessages)
+    .where(notInArray(leadMessages.status, [...UNSENT]))
     .groupBy(leadMessages.leadId)
     .as('newest')
   const waiting = await db
@@ -157,7 +193,7 @@ export async function listDesk(ctx: PhiloTenantContext, now: Date = new Date()):
     .orderBy(desc(leadMessages.id))
     .limit(DESK_LIMIT)
   for (const row of waiting) {
-    if (chatLeads.has(row.leadId)) continue
+    if (row.channel === WEBCHAT && chatLeads.has(row.leadId)) continue
     items.push({
       key: `lead:${row.leadId}`,
       kind: 'lead',
@@ -224,7 +260,7 @@ export async function touchClaim(
 
 /** The claim on a conversation, if it is still live. */
 export async function claimOf(db: Db, target: DeskTarget, now: Date = new Date()): Promise<DeskClaim | null> {
-  return (await activeClaims(db, now)).get(`${target.kind}:${target.id}`) ?? null
+  return (await activeClaims(db, now, targetWhere(target))).get(`${target.kind}:${target.id}`) ?? null
 }
 
 // Saved replies.
@@ -317,7 +353,7 @@ export async function renderSavedReply(
   if (reply === undefined) return err('not_found')
   let lead
   if (leadId !== null) {
-    lead = await getLead(ctx.db, leadId)
+    lead = await findLead(ctx.db, leadId)
     if (lead === undefined) return err('not_found')
   } else {
     lead = {
@@ -332,12 +368,4 @@ export async function renderSavedReply(
   }
   const rendered = await renderStep(ctx, lead, { subject: '', body: reply.body }, leadId !== null)
   return rendered.ok ? ok(rendered.body) : err('render_failed')
-}
-
-/** Claims on chats that closed go with them. */
-export async function releaseClosedChats(db: Executor, chatIds: number[]): Promise<void> {
-  if (chatIds.length === 0) return
-  await db
-    .delete(conversationClaims)
-    .where(and(inArray(conversationClaims.chatId, chatIds), isNull(conversationClaims.leadId)))
 }

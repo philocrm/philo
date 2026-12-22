@@ -1,6 +1,7 @@
 /*
- * Chat alerts — ADR-0038, 17.2. A new website chat tells everyone, in the app
- * and by push. A visitor's later words in an anonymous chat that someone has
+ * Chat alerts — ADR-0038, 17.2. A new website chat, or one that was closed and
+ * goes on, tells everyone, in the app and by push. A visitor's later words in
+ * an anonymous chat that someone has
  * claimed tell that person by push. A chat joined to a lead uses the lead's
  * reply alerts like any other channel.
  */
@@ -33,22 +34,22 @@ function deskLink(ctx: PhiloTenantContext, chatId: number): string {
   return `${ctx.urls.appUrl.replace(/\/+$/, '')}/desk?chat=${chatId}`
 }
 
-/** Called once the visitor's words are stored. Never throws. */
+/** Called once the visitor's words are stored; `news` when nobody is looking after this chat yet. Never throws. */
 export async function alertVisitorMessage(
   ctx: PhiloTenantContext,
   chatId: number,
   text: string,
-  first: boolean,
+  news: boolean,
 ): Promise<void> {
   try {
     const notification = {
-      title: first ? 'New chat on your website' : 'New message in a website chat',
+      title: news ? 'New chat on your website' : 'New message in a website chat',
       body: excerpt(text),
       navigate: deskLink(ctx, chatId),
       tag: `philo-chat-${chatId}`,
     }
     const push = pushes.get(ctx)
-    if (first) {
+    if (news) {
       ctx.live.publish(notification)
       if (push === undefined) return
       const everyone = await ctx.db.select({ id: users.id }).from(users)

@@ -52,14 +52,16 @@ export interface ChatDeps {
 
 export function createChatScriptRoutes(deps: { tenant: PhiloTenantContext }): Hono {
   const app = new Hono()
-  app.get('/', async (c) =>
-    c.body(chatScript(translator((await readEmailSettings(deps.tenant.db)).leadLanguage)), 200, {
+  app.get('/', async (c) => {
+    const { db } = deps.tenant
+    const t = translator((await readEmailSettings(db)).leadLanguage)
+    return c.body(chatScript(t, await readChatSettings(db)), 200, {
       'Content-Type': 'text/javascript; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'cross-origin',
-    }),
-  )
+    })
+  })
   return app
 }
 
@@ -187,7 +189,7 @@ export function createChatRoutes(deps: ChatDeps): Hono {
     const chat = await chatOf(c, cors)
     if (chat === undefined) return c.json({ error: 'not_found' }, 404, cors)
     const said = await visitorSays(ctx, chat, (await body(c))?.['text'], deps.quota, now())
-    if (!said.ok) return c.json({ error: said.error }, 400, cors)
+    if (!said.ok) return c.json({ error: said.error }, said.error === 'not_found' ? 404 : 400, cors)
     if (deps.responder !== undefined) void answerVisitor(deps.responder, chat.id, said.value.body)
     return c.json({ message: said.value }, 201, cors)
   })
@@ -211,7 +213,7 @@ export function createChatRoutes(deps: ChatDeps): Hono {
     const input = (await body(c)) ?? {}
     const result = await submitContact(ctx, chat, input, deps.onLeadCreated, now())
     if (!result.ok) {
-      const status = result.error === 'no_stage' ? 503 : result.error === 'attached' ? 409 : 400
+      const status = result.error === 'no_stage' ? 503 : result.error === 'attached' ? 409 : result.error === 'not_found' ? 404 : 400
       return c.json({ error: result.error }, status, cors)
     }
     return c.json(await view(ctx, result.value), 200, cors)

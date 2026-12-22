@@ -12,6 +12,7 @@ import type { AttachmentQuota } from '../leads/attachments.ts'
 import { notifyLeadCreated, type LeadCreatedHook } from '../notify.ts'
 import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { joinVisitor, normalizeOrigin, readTrackingSettings, VISITOR_ID } from '../tracking/service.ts'
 import { chatHub } from './hub.ts'
@@ -225,16 +226,16 @@ export interface ChatMessage {
   at: string
 }
 
-/** What the visitor sees: this chat's messages, and nothing else of the lead's. Drafts never show. */
+/** What the visitor sees: this chat's newest messages in order, and nothing else of the lead's. Drafts never show. */
 export async function chatMessages(db: Db, chat: ChatRow, limit = 200): Promise<ChatMessage[]> {
   if (chat.leadId === null) {
     const rows = await db
       .select()
       .from(webChatMessages)
       .where(eq(webChatMessages.chatId, chat.id))
-      .orderBy(asc(webChatMessages.at), asc(webChatMessages.id))
+      .orderBy(desc(webChatMessages.at), desc(webChatMessages.id))
       .limit(limit)
-    return rows.map((row) => ({ id: `w${row.id}`, direction: row.direction, body: row.body, at: row.at.toISOString() }))
+    return rows.toReversed().map((row) => ({ id: `w${row.id}`, direction: row.direction, body: row.body, at: row.at.toISOString() }))
   }
   const rows = await db
     .select({
@@ -289,23 +290,29 @@ export async function visitorSays(
 ): Promise<Result<ChatMessage, ChatError>> {
   const text = cleanText(raw)
   if (text === undefined) return err('invalid_text')
-  const first =
-    (
-      await ctx.db
-        .select({ id: webChatMessages.id })
-        .from(webChatMessages)
-        .where(eq(webChatMessages.chatId, chat.id))
-        .limit(1)
-    ).length === 0
-  await ctx.db.update(webChats).set({ lastAt: now, status: 'open' }).where(eq(webChats.id, chat.id))
-  let message: ChatMessage
-  if (chat.leadId === null) {
-    const [row] = await ctx.db
+  // The chat as it is now, in the write that adds to it: it may have joined a
+  // lead since the request began, and that moved its messages.
+  const stored = await transaction(ctx, async (tx) => {
+    const current = await chatById(tx, chat.id)
+    if (current === undefined) return undefined
+    await tx.update(webChats).set({ lastAt: now, status: 'open' }).where(eq(webChats.id, chat.id))
+    if (current.leadId !== null) return { id: null, news: false }
+    const [earlier] = await tx
+      .select({ id: webChatMessages.id })
+      .from(webChatMessages)
+      .where(eq(webChatMessages.chatId, chat.id))
+      .limit(1)
+    const [row] = await tx
       .insert(webChatMessages)
       .values({ chatId: chat.id, direction: 'in', body: text, actor: 'visitor', at: now })
-      .returning()
-    message = { id: `w${row!.id}`, direction: 'in', body: text, at: now.toISOString() }
-    void alertVisitorMessage(ctx, chat.id, text, first)
+      .returning({ id: webChatMessages.id })
+    return { id: row!.id, news: earlier === undefined || current.status === 'closed' }
+  })
+  if (stored === undefined) return err('not_found')
+  let message: ChatMessage
+  if (stored.id !== null) {
+    message = { id: `w${stored.id}`, direction: 'in', body: text, at: now.toISOString() }
+    void alertVisitorMessage(ctx, chat.id, text, stored.news)
   } else {
     const filed = await fileChannelInbound(
       ctx,
@@ -329,25 +336,34 @@ export async function staffSays(
   actor: string,
   now: Date,
 ): Promise<Result<ChatMessage, ChatError>> {
-  if (chat.leadId !== null) return err('attached')
   const text = cleanText(raw)
-  if (text === undefined) return err('invalid_text')
-  const [row] = await ctx.db
-    .insert(webChatMessages)
-    .values({ chatId: chat.id, direction: 'out', body: text, actor, at: now })
-    .returning()
-  await ctx.db.update(webChats).set({ lastAt: now }).where(eq(webChats.id, chat.id))
-  const message: ChatMessage = { id: `w${row!.id}`, direction: 'out', body: text, at: now.toISOString() }
+  if (text === undefined) return err(chat.leadId === null ? 'invalid_text' : 'attached')
+  const stored = await transaction(ctx, async (tx) => {
+    const current = await chatById(tx, chat.id)
+    if (current === undefined) return 'not_found' as const
+    if (current.leadId !== null) return 'attached' as const
+    const [row] = await tx
+      .insert(webChatMessages)
+      .values({ chatId: chat.id, direction: 'out', body: text, actor, at: now })
+      .returning({ id: webChatMessages.id })
+    await tx.update(webChats).set({ lastAt: now }).where(eq(webChats.id, chat.id))
+    return row!.id
+  })
+  if (typeof stored === 'string') return err(stored)
+  const message: ChatMessage = { id: `w${stored}`, direction: 'out', body: text, at: now.toISOString() }
   chatHub(ctx).publish(chat.publicId, { type: 'message', message })
   return ok(message)
 }
 
 /**
  * Joins a chat to a lead — ADR-0038: the chat's address becomes the lead's
- * `webchat` identity, and what was said so far moves onto the lead.
+ * `webchat` identity, and what was said so far moves onto the lead. A chat
+ * that joined a lead in the meantime stays with that one.
  */
 export async function attachChat(ctx: PhiloTenantContext, chat: ChatRow, leadId: number, now: Date): Promise<ChatRow> {
   const moved = await transaction(ctx, async (tx) => {
+    const current = await chatById(tx, chat.id)
+    if (current === undefined || current.leadId !== null) return current
     await tx.update(webChats).set({ leadId }).where(eq(webChats.id, chat.id))
     await linkIdentity(tx, leadId, CHANNEL, chat.publicId)
     const said = await tx
@@ -392,11 +408,15 @@ export async function attachChat(ctx: PhiloTenantContext, chat: ChatRow, leadId:
     })
     return ids
   })
+  if (!Array.isArray(moved)) return moved ?? chat
   if (moved.length > 0) await ctx.feed.publishMessages(ctx.db, leadId, moved)
   const attached = { ...chat, leadId }
   chatHub(ctx).publish(chat.publicId, { type: 'attached' })
   return attached
 }
+
+/** Contact details being filed now, by chat, so a double click files one lead. */
+const filingOf = perTenantState(() => new Map<number, Promise<unknown>>())
 
 /** The visitor leaves contact details: a new lead in the default funnel, and the chat joins it. */
 export async function submitContact(
@@ -406,6 +426,26 @@ export async function submitContact(
   hook: LeadCreatedHook | undefined,
   now: Date,
 ): Promise<Result<ChatRow, ChatError>> {
+  const filing = filingOf(ctx)
+  while (filing.has(chat.id)) await filing.get(chat.id)!.catch(() => undefined)
+  const work = fileContact(ctx, chat.id, input, hook, now)
+  filing.set(chat.id, work)
+  try {
+    return await work
+  } finally {
+    filing.delete(chat.id)
+  }
+}
+
+async function fileContact(
+  ctx: PhiloTenantContext,
+  chatId: number,
+  input: { name?: unknown; email?: unknown; phone?: unknown },
+  hook: LeadCreatedHook | undefined,
+  now: Date,
+): Promise<Result<ChatRow, ChatError>> {
+  const chat = await chatById(ctx.db, chatId)
+  if (chat === undefined) return err('not_found')
   if (chat.leadId !== null) return err('attached')
   const created = await createLead(
     ctx,
@@ -415,9 +455,10 @@ export async function submitContact(
   if (!created.ok) return err(created.error === 'no_stage' ? 'no_stage' : 'invalid_contact')
   const leadId = created.value.id
   if (chat.visitorId !== null) await joinVisitor(ctx, chat.visitorId, leadId)
+  // Announced before the messages that move onto it.
+  await ctx.feed.publishLead(ctx.db, 'lead.created', leadId, 'system')
   const attached = await attachChat(ctx, chat, leadId, now)
   notifyLeadCreated(hook, { id: leadId, formId: null, isSpam: false })
-  await ctx.feed.publishLead(ctx.db, 'lead.created', leadId, 'system')
   return ok(attached)
 }
 

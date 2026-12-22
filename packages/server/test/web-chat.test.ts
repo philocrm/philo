@@ -1,7 +1,9 @@
+import { Script } from 'node:vm'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { leadEvents, leadMessages, leads, siteVisitors, webChatMessages, webChats } from '../src/db/schema.ts'
-import { pruneAnonymousChats } from '../src/chat/service.ts'
+import { attachChat, chatMessages, pruneAnonymousChats, staffSays, visitorSays } from '../src/chat/service.ts'
+import { DEFAULT_ATTACHMENT_QUOTA } from '../src/leads/attachments.ts'
 import { createLead } from '../src/leads/service.ts'
 import { cleanupTestApps, createTestApp, settle, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -112,6 +114,16 @@ describe('chat settings', () => {
     expect(response.headers.get('content-type')).toContain('text/javascript')
     expect(await response.text()).toContain('x-philo-chat')
   })
+
+  it('carries the greeting and when to ask for contact details, and stays valid script', async () => {
+    const testApp = await createTestApp()
+    const admin = await setupAdmin(testApp)
+    await turnOn(testApp, admin, { askContact: 'before', greeting: "Save $' now </script>" })
+    const script = await (await testApp.app.request('/chat.js')).text()
+    expect(script).toContain(`"greeting":"Save $' now \\u003c/script>","askContact":"before"`)
+    expect(script).not.toContain('</script>')
+    expect(() => new Script(script)).not.toThrow()
+  })
 })
 
 describe('the public chat routes', () => {
@@ -206,6 +218,65 @@ describe('a conversation', () => {
     expect(view.chat.attached).toBe(true)
     const [chat] = await testApp.db.select().from(webChats)
     expect(chat?.leadId).toBe(lead!.id)
+  })
+
+  it('files one lead when contact details arrive twice at once', async () => {
+    const testApp = await createTestApp()
+    await turnOn(testApp, await setupAdmin(testApp))
+    const chat = visitor(testApp, await started(testApp))
+    await chat.say('hello')
+    const details = { name: 'Robin', email: 'robin@example.com' }
+    const answers = await Promise.all([chat.contact(details), chat.contact(details)])
+    expect(answers.map((response) => response.status).toSorted()).toEqual([200, 409])
+    expect(await testApp.db.select().from(leads)).toHaveLength(1)
+  })
+
+  it('keeps words that arrive just after the chat joined a lead', async () => {
+    const testApp = await createTestApp()
+    await turnOn(testApp, await setupAdmin(testApp))
+    await visitor(testApp, await started(testApp)).say('first')
+    const created = await createLead(testApp.tenant, { name: 'Known', email: 'known@example.com' }, 'system')
+    if (!created.ok) throw new Error(created.error)
+    // The row as a request read it before the chat joined the lead.
+    const [stale] = await testApp.db.select().from(webChats)
+    const joined = await attachChat(testApp.tenant, stale!, created.value.id, new Date())
+    expect(joined.leadId).toBe(created.value.id)
+
+    expect((await visitorSays(testApp.tenant, stale!, 'second', DEFAULT_ATTACHMENT_QUOTA, new Date())).ok).toBe(true)
+    expect(await staffSays(testApp.tenant, stale!, 'too late', 'user:1', new Date())).toEqual({
+      ok: false,
+      error: 'attached',
+    })
+    expect(await testApp.db.select().from(webChatMessages)).toEqual([])
+    const filed = await testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, created.value.id))
+    expect(filed.map((m) => m.bodyText)).toEqual(['first', 'second'])
+  })
+
+  it('reads the newest messages of a long chat, oldest first', async () => {
+    const testApp = await createTestApp()
+    await turnOn(testApp, await setupAdmin(testApp))
+    await started(testApp)
+    const [chat] = await testApp.db.select().from(webChats)
+    for (let n = 1; n <= 5; n += 1) {
+      await visitorSays(testApp.tenant, chat!, `line ${n}`, DEFAULT_ATTACHMENT_QUOTA, new Date(Date.now() + n))
+    }
+    expect((await chatMessages(testApp.db, chat!, 3)).map((m) => m.body)).toEqual(['line 3', 'line 4', 'line 5'])
+  })
+
+  it('opens a closed chat again when the visitor writes', async () => {
+    const testApp = await createTestApp()
+    const admin = await setupAdmin(testApp)
+    await turnOn(testApp, admin)
+    const chat = visitor(testApp, await started(testApp))
+    await chat.say('hello')
+    const [listed] = await staff(testApp, admin).list()
+    await testApp.app.request(`/api/v1/chats/${listed!.id}/close`, {
+      method: 'POST',
+      headers: { authorization: admin },
+    })
+    expect(((await (await chat.read()).json()) as ChatView).chat.status).toBe('closed')
+    await chat.say('one more thing')
+    expect(((await (await chat.read()).json()) as ChatView).chat.status).toBe('open')
   })
 
   it('deletes anonymous chats past the retention period, and keeps attached ones', async () => {

@@ -145,6 +145,69 @@ describe('the desk', () => {
     expect(((await (await call(testApp, admin, 'GET', '/desk')).json()) as Desk).items).toEqual([])
   })
 
+  it('keeps a lead waiting while its only answer is a draft or failed', async () => {
+    const testApp = await createTestApp()
+    const admin = await setupAdmin(testApp)
+    const leadId = await leadWithReply(testApp, 'Casey', 'Any news?')
+    for (const status of ['draft', 'failed'] as const) {
+      await testApp.db.insert(leadMessages).values({
+        leadId,
+        direction: 'out',
+        status,
+        kind: 'composed',
+        channel: 'email',
+        fromAddr: 'hello@example.com',
+        toAddr: 'casey@example.com',
+        subject: 'Re: hello',
+        bodyText: 'Soon.',
+        messageId: `<${status}@example.com>`,
+        auto: false,
+        flags: '[]',
+        actor: 'user:1',
+        createdAt: new Date(),
+      })
+    }
+    const desk = (await (await call(testApp, admin, 'GET', '/desk')).json()) as Desk
+    expect(desk.items.map((item) => [item.key, item.preview])).toEqual([[`lead:${leadId}`, 'Any news?']])
+  })
+
+  it('shows a lead that waits by email beside its open chat, and one line for a lead waiting in the chat', async () => {
+    const testApp = await createTestApp()
+    const admin = await setupAdmin(testApp)
+    await chatOn(testApp, admin)
+    const token = await visitorWrites(testApp, 'Hello from the site')
+    const contact = await testApp.app.request('/api/chat/contact', {
+      method: 'POST',
+      headers: { origin: SITE, 'content-type': 'application/json', 'x-philo-chat': token },
+      body: JSON.stringify({ name: 'Drew', email: 'drew@example.com' }),
+    })
+    expect(contact.status).toBe(200)
+    const items = async () =>
+      ((await (await call(testApp, admin, 'GET', '/desk')).json()) as Desk).items.map((item) => [
+        item.kind,
+        item.name,
+        item.waiting,
+        item.preview,
+      ])
+    expect(await items()).toEqual([['chat', 'Drew', true, 'Hello from the site']])
+
+    const [first] = await testApp.db.select().from(leadMessages)
+    const { id: _id, ...row } = first!
+    await testApp.db.insert(leadMessages).values({
+      ...row,
+      channel: 'email',
+      fromAddr: 'drew@example.com',
+      toAddr: 'hello@example.com',
+      bodyText: 'And by email',
+      messageId: '<drew@example.com>',
+      createdAt: new Date(Date.now() + 1000),
+    })
+    expect(await items()).toEqual([
+      ['lead', 'Drew', true, 'And by email'],
+      ['chat', 'Drew', true, 'Hello from the site'],
+    ])
+  })
+
   it('knows who has the desk open', () => {
     const hub = new DeskHub()
     const seen: string[][] = []

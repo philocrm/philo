@@ -23,8 +23,7 @@ import { translator } from '../i18n/catalog.ts'
 export const AI_CHAT_ACTOR = 'ai:chat'
 /** It hands off after answering this many times in one chat. */
 export const AI_MAX_TURNS = 6
-/** What it tells the visitor when a person takes over. */
-/** The hand-off line in English; a visitor reads it in the business's lead language. */
+/** What it tells the visitor when a person takes over, in English; a visitor reads it in the business's lead language. */
 export const HANDOFF_TEXT = translator()('chat', 'handoff')
 const HISTORY = 30
 const MAX_REPLY = 1_000
@@ -149,7 +148,13 @@ async function repliesByAi(ctx: PhiloTenantContext, chat: ChatRow): Promise<numb
 
 /** Says `text` in the chat as the responder: straight to an anonymous visitor, through the queue on a lead. */
 async function say(ctx: PhiloTenantContext, chat: ChatRow, text: string, messages: MessageDeps): Promise<boolean> {
-  if (chat.leadId === null) return (await staffSays(ctx, chat, text, AI_CHAT_ACTOR, new Date())).ok
+  if (chat.leadId === null) {
+    const said = await staffSays(ctx, chat, text, AI_CHAT_ACTOR, new Date())
+    if (said.ok || said.error !== 'attached') return said.ok
+    // It joined a lead a moment ago: answer there.
+    const current = await chatById(ctx.db, chat.id)
+    return current !== undefined && current.leadId !== null && (await say(ctx, current, text, messages))
+  }
   const queued = await composeMessage(
     ctx,
     chat.leadId,
@@ -184,6 +189,12 @@ async function handOff(ctx: PhiloTenantContext, chat: ChatRow, messages: Message
   await sendPushToUsers(push, new Set(everyone.map((row) => row.id)), notification, `chat ${chat.id}`)
 }
 
+/** The chat's newest message, told apart by what stays the same when the chat joins a lead. */
+async function newestWords(ctx: PhiloTenantContext, chat: ChatRow): Promise<string> {
+  const [last] = await chatMessages(ctx.db, chat, 1)
+  return last === undefined ? '' : JSON.stringify([last.direction, last.at, last.body])
+}
+
 export interface ResponderDeps {
   ai: AiDeps
   messages: MessageDeps
@@ -206,6 +217,7 @@ export async function answerVisitor(deps: ResponderDeps, chatId: number, text: s
       await handOff(ctx, chat, deps.messages)
       return
     }
+    const asked = await newestWords(ctx, chat)
     const answer = await ask(deps.ai, chat, 'live', null)
     if (!answer.ok) {
       if (answer.error !== 'ai_off') console.error(`chat ${chat.id}: AI answer failed: ${answer.error}`)
@@ -214,6 +226,8 @@ export async function answerVisitor(deps: ResponderDeps, chatId: number, text: s
     // A person may have stepped in while the model thought.
     const now = await chatById(ctx.db, chatId)
     if (now === undefined || now.aiPaused || (await claimOf(ctx.db, { kind: 'chat', id: chatId })) !== null) return
+    // The visitor wrote again: that message gets the answer, with all of it read together.
+    if ((await newestWords(ctx, now)) !== asked) return
     if (answer.value.handoff) await handOff(ctx, now, deps.messages)
     else if (!(await say(ctx, now, answer.value.reply, deps.messages))) await handOff(ctx, now, deps.messages)
   } catch (error: unknown) {

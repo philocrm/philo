@@ -164,6 +164,29 @@ describe('the AI first responder', () => {
     expect(model.requests).toHaveLength(1)
   })
 
+  it('answers a burst of messages once, with all of it read', async () => {
+    const requests: ModelRequest[] = []
+    const waiting: (() => void)[] = []
+    const model: ModelProvider = {
+      model: 'slow-model',
+      complete: async (request) => {
+        requests.push(request)
+        const turn = requests.length
+        if (turn === 1) await new Promise<void>((resolve) => waiting.push(resolve))
+        return { ok: true, text: `{"reply": "Answer ${turn}", "handoff": false}`, inputTokens: 1, outputTokens: 1 }
+      },
+    }
+    const { testApp } = await setup(model, 'ai_live')
+    const chat = await startChat(testApp)
+    await chat.say('Hi')
+    await vi.waitFor(() => expect(waiting).toHaveLength(1))
+    await chat.say('Do you ship to Canada?')
+    waiting[0]!()
+    await vi.waitFor(async () => expect((await chat.said()).at(-1)?.body).toBe('Answer 2'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect((await chat.said()).filter((m) => m.direction === 'out').map((m) => m.body)).toEqual(['Answer 2'])
+  })
+
   it('suggests a reply at the desk without sending it', async () => {
     const model = provider(['{"reply": "Shipping takes a week.", "handoff": false}'])
     const { testApp, admin } = await setup(model, 'ai_draft')

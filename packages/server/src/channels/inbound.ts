@@ -2,7 +2,8 @@ import type { ChannelInbound } from '@philo/contracts'
 import { eq } from 'drizzle-orm'
 import { transaction } from '../db/transaction.ts'
 import { leadEvents, leadMessages, leads } from '../db/schema.ts'
-import { holdAttachments, MAX_INBOUND_BODY_LENGTH, type FileOutcome } from '../inbound/file.ts'
+import { holdAttachments, type FileOutcome } from '../inbound/file.ts'
+import { clip, MAX_INBOUND_BODY_LENGTH, withDroppedNotice } from '../inbound/mail.ts'
 import { sensitiveReasons, withSensitiveFlags } from '../inbound/sensitive.ts'
 import { isReplyToken, leadIdForToken } from '../inbound/tokens.ts'
 import { addAttachment, type AttachmentQuota } from '../leads/attachments.ts'
@@ -15,10 +16,6 @@ import { cleanAddress, identityByAddress, linkIdentity, optOut } from './identit
  */
 
 export type ChannelFileOutcome = FileOutcome | { status: 'opted_out'; leadId: number | null } | { status: 'ignored' }
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
-}
 
 export function channelMessageId(channel: string, externalId: string): string {
   return `<${channel}.${externalId.replace(/[<>\s@]/g, '_').slice(0, 200)}@philo.invalid>`
@@ -153,10 +150,9 @@ export async function fileChannelInbound(
     await ctx.feed.publishMessages(db, outcome.leadId, [outcome.id])
   }
   if (dropped.length > 0) {
-    const note = `${body}\n\n[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (over the size or storage limit): ${dropped.join(', ')}]`
     await db
       .update(leadMessages)
-      .set({ bodyText: clip(note, MAX_INBOUND_BODY_LENGTH) })
+      .set({ bodyText: withDroppedNotice(body, dropped) })
       .where(eq(leadMessages.id, outcome.id))
   }
   return outcome
