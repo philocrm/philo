@@ -1,4 +1,6 @@
 import { escapeHtml } from '../forms/page.ts'
+import { translator, type Translate } from '../i18n/catalog.ts'
+import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 
 /**
  * The booking page — ADR-0036. Plain HTML that works without JavaScript; one
@@ -14,6 +16,8 @@ export interface DaySlots {
 
 export interface BookingPageInput {
   nonce: string
+  /** The business's lead language — ADR-0040. */
+  language: Language
   businessName: string
   typeName: string
   durationMinutes: number
@@ -48,28 +52,35 @@ function query(keep: Record<string, string>, extra: Record<string, string> = {})
   return text === '' ? '' : `?${text}`
 }
 
-function shell(title: string, nonce: string, body: string, askZone: boolean): string {
+function shell(title: string, nonce: string, body: string, askZone: boolean, language: Language): string {
   // Once, when the link carries no zone: reload with the browser's own.
   const script = askZone
     ? `<script nonce="${nonce}">(()=>{try{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;const u=new URL(location.href);if(z&&!u.searchParams.has('tz')){u.searchParams.set('tz',z);location.replace(u.toString())}}catch{}})()</script>`
     : ''
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`
+  return `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`
 }
 
-function header(input: Pick<BookingPageInput, 'businessName' | 'typeName' | 'durationMinutes' | 'location'>): string {
-  const meta = [`${input.durationMinutes} minutes`, ...(input.location === '' ? [] : [input.location])].join(' · ')
+function header(
+  input: Pick<BookingPageInput, 'businessName' | 'typeName' | 'durationMinutes' | 'location'>,
+  t: Translate,
+): string {
+  const meta = [
+    t('bookings', 'minutes', { count: input.durationMinutes }),
+    ...(input.location === '' ? [] : [input.location]),
+  ].join(' · ')
   return `${input.businessName === '' ? '' : `<p class="business">${escapeHtml(input.businessName)}</p>`}<h1>${escapeHtml(input.typeName)}</h1><p class="meta">${escapeHtml(meta)}</p>`
 }
 
 export function renderBookingPage(input: BookingPageInput): string {
-  const zone = `<p class="tz">Times are in ${escapeHtml(input.timezone.replaceAll('_', ' '))}.</p>`
+  const t = translator(input.language)
+  const zone = `<p class="tz">${escapeHtml(t('bookings', 'timesIn', { zone: input.timezone.replaceAll('_', ' ') }))}</p>`
   const error = input.error === undefined ? '' : `<p class="error" role="alert">${escapeHtml(input.error)}</p>`
   let body: string
   if (input.day === undefined) {
     body =
       input.days.length === 0
-        ? '<p>No times are open right now. Please check back later.</p>'
-        : `<h2>Pick a day</h2><ul class="days">${input.days
+        ? `<p>${escapeHtml(t('bookings', 'noneOpen'))}</p>`
+        : `<h2>${escapeHtml(t('bookings', 'pickDay'))}</h2><ul class="days">${input.days
             .map(
               (day) =>
                 `<li><a href="${escapeHtml(query(input.keep, { day: day.day }))}">${escapeHtml(day.label)}</a></li>`,
@@ -78,29 +89,38 @@ export function renderBookingPage(input: BookingPageInput): string {
   } else {
     const values = input.values ?? {}
     const contact = input.askContact
-      ? `<label for="name">Your name</label><input type="text" id="name" name="name" required maxlength="200" autocomplete="name" value="${escapeHtml(values.name ?? '')}">
-<label for="email">Email</label><input type="email" id="email" name="email" required maxlength="320" autocomplete="email" value="${escapeHtml(values.email ?? '')}">
-<label for="phone">Phone (optional)</label><input type="tel" id="phone" name="phone" maxlength="200" autocomplete="tel" value="${escapeHtml(values.phone ?? '')}">`
+      ? `<label for="name">${escapeHtml(t('bookings', 'yourName'))}</label><input type="text" id="name" name="name" required maxlength="200" autocomplete="name" value="${escapeHtml(values.name ?? '')}">
+<label for="email">${escapeHtml(t('bookings', 'email'))}</label><input type="email" id="email" name="email" required maxlength="320" autocomplete="email" value="${escapeHtml(values.email ?? '')}">
+<label for="phone">${escapeHtml(t('bookings', 'phone'))}</label><input type="tel" id="phone" name="phone" maxlength="200" autocomplete="tel" value="${escapeHtml(values.phone ?? '')}">`
       : ''
     const hidden = Object.entries(input.keep)
       .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
       .join('')
-    body = `<p><a href="${escapeHtml(query(input.keep))}">Other days</a></p><h2>${escapeHtml(input.day.label)}</h2>${
+    body = `<p><a href="${escapeHtml(query(input.keep))}">${escapeHtml(t('bookings', 'otherDays'))}</a></p><h2>${escapeHtml(input.day.label)}</h2>${
       input.day.slots.length === 0
-        ? '<p>No times are open on this day.</p>'
-        : `<form method="post" action="${escapeHtml(input.action)}">${hidden}<input type="hidden" name="_t" value="${escapeHtml(input.formToken)}"><div class="hp" aria-hidden="true"><label for="_hp">Leave this empty</label><input type="text" id="_hp" name="_hp" tabindex="-1" autocomplete="off"></div><fieldset><legend>Time</legend><div class="slots">${input.day.slots
+        ? `<p>${escapeHtml(t('bookings', 'noneThisDay'))}</p>`
+        : `<form method="post" action="${escapeHtml(input.action)}">${hidden}<input type="hidden" name="_t" value="${escapeHtml(input.formToken)}"><div class="hp" aria-hidden="true"><label for="_hp">${escapeHtml(t('bookings', 'leaveEmpty'))}</label><input type="text" id="_hp" name="_hp" tabindex="-1" autocomplete="off"></div><fieldset><legend>${escapeHtml(t('bookings', 'time'))}</legend><div class="slots">${input.day.slots
             .map(
               (slot, index) =>
                 `<label class="slot"><input type="radio" name="start" value="${escapeHtml(slot.iso)}"${index === 0 ? ' required' : ''}>${escapeHtml(slot.label)}</label>`,
             )
-            .join('')}</div></fieldset>${contact}<button type="submit">Book</button></form>`
+            .join(
+              '',
+            )}</div></fieldset>${contact}<button type="submit">${escapeHtml(t('bookings', 'book'))}</button></form>`
     }`
   }
-  return shell(input.typeName, input.nonce, `${header(input)}${zone}${error}${body}`, input.keep['tz'] === undefined)
+  return shell(
+    input.typeName,
+    input.nonce,
+    `${header(input, t)}${zone}${error}${body}`,
+    input.keep['tz'] === undefined,
+    input.language,
+  )
 }
 
 export function renderBookedPage(input: {
   nonce: string
+  language: Language
   businessName: string
   typeName: string
   durationMinutes: number
@@ -109,14 +129,16 @@ export function renderBookedPage(input: {
   cancelUrl: string | undefined
   emailed: boolean
 }): string {
-  const body = `${header(input)}<p role="status">You're booked for ${escapeHtml(input.when)}.</p>${
-    input.emailed ? '<p>A confirmation with a calendar invite is on its way by email.</p>' : ''
-  }${input.cancelUrl === undefined ? '' : `<p><a href="${escapeHtml(input.cancelUrl)}">Cancel or pick another time</a></p>`}`
-  return shell(input.typeName, input.nonce, body, false)
+  const t = translator(input.language)
+  const body = `${header(input, t)}<p role="status">${escapeHtml(t('bookings', 'booked', { when: input.when }))}</p>${
+    input.emailed ? `<p>${escapeHtml(t('bookings', 'emailed'))}</p>` : ''
+  }${input.cancelUrl === undefined ? '' : `<p><a href="${escapeHtml(input.cancelUrl)}">${escapeHtml(t('bookings', 'cancelOrMove'))}</a></p>`}`
+  return shell(input.typeName, input.nonce, body, false, input.language)
 }
 
 export function renderCancelPage(input: {
   nonce: string
+  language: Language
   businessName: string
   typeName: string
   durationMinutes: number
@@ -126,19 +148,22 @@ export function renderCancelPage(input: {
   action: string
   rebookUrl: string
 }): string {
-  const rebook = `<p><a href="${escapeHtml(input.rebookUrl)}">Pick a new time</a></p>`
+  const t = translator(input.language)
+  const rebook = `<p><a href="${escapeHtml(input.rebookUrl)}">${escapeHtml(t('bookings', 'pickNew'))}</a></p>`
   const body =
     input.state === 'confirm'
-      ? `<p>Your booking: ${escapeHtml(input.when)}.</p><form method="post" action="${escapeHtml(input.action)}"><button type="submit">Cancel this booking</button></form>${rebook}`
-      : `<p role="status">${input.state === 'cancelled' ? 'Cancelled' : 'This booking was already cancelled'}: ${escapeHtml(input.when)}.</p>${rebook}`
-  return shell(input.typeName, input.nonce, `${header(input)}${body}`, false)
+      ? `<p>${escapeHtml(t('bookings', 'yourBooking', { when: input.when }))}</p><form method="post" action="${escapeHtml(input.action)}"><button type="submit">${escapeHtml(t('bookings', 'cancelThis'))}</button></form>${rebook}`
+      : `<p role="status">${escapeHtml(t('bookings', input.state === 'cancelled' ? 'cancelled' : 'alreadyCancelled', { when: input.when }))}</p>${rebook}`
+  return shell(input.typeName, input.nonce, `${header(input, t)}${body}`, false, input.language)
 }
 
-export function renderMissingPage(nonce: string): string {
+export function renderMissingPage(nonce: string, language: Language = DEFAULT_LANGUAGE): string {
+  const t = translator(language)
   return shell(
-    'Not found',
+    t('bookings', 'notFound'),
     nonce,
-    '<h1>This booking page does not exist</h1><p>Check the link you were sent.</p>',
+    `<h1>${escapeHtml(t('bookings', 'missing'))}</h1><p>${escapeHtml(t('bookings', 'checkLink'))}</p>`,
     false,
+    language,
   )
 }

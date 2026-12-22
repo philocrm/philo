@@ -25,6 +25,8 @@ import {
 } from './service.ts'
 import { eq } from 'drizzle-orm'
 import { bookings } from '../db/schema.ts'
+import { translator, type TranslationKey } from '../i18n/catalog.ts'
+import type { Language } from '../i18n/languages.ts'
 
 /** Public booking pages — ADR-0036. No credential, like a form page. */
 
@@ -54,14 +56,14 @@ function tokenKey(slug: string): string {
 }
 
 /** Groups open slots by day on the display clock. */
-function byDay(slots: Date[], timezone: string): DaySlots[] {
-  const dayLabel = new Intl.DateTimeFormat('en-US', {
+function byDay(slots: Date[], timezone: string, language: Language): DaySlots[] {
+  const dayLabel = new Intl.DateTimeFormat(language, {
     timeZone: timezone,
     weekday: 'short',
     month: 'short',
     day: 'numeric',
   })
-  const timeLabel = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
+  const timeLabel = new Intl.DateTimeFormat(language, { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
   const days = new Map<string, DaySlots>()
   for (const slot of slots) {
     const day = localClock(timezone, slot).today
@@ -79,31 +81,33 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
   const routes = new Hono()
   const bucket = new TokenBucket({ capacity: BURST, refillPerSecond: REFILL_PER_SECOND })
   const now = () => deps.now?.() ?? new Date()
+  const leadLanguage = async () => (await readEmailSettings(deps.tenant.db)).leadLanguage
 
   async function page(
     c: Context,
     slug: string,
-    state: { error?: string; values?: Record<string, string>; status?: 200 | 409 | 422 } = {},
+    state: { error?: TranslationKey<'bookings'>; values?: Record<string, string>; status?: 200 | 409 | 422 } = {},
   ) {
     const n = nonce()
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
     const type = await typeBySlug(deps.tenant.db, slug)
-    if (type === undefined || !type.enabled) return html(c, renderMissingPage(n), n, 404)
+    if (type === undefined || !type.enabled) return html(c, renderMissingPage(n, language), n, 404)
     const query = { ...c.req.query(), ...state.values }
     const { slots, timezone: business } = await slotsFor(deps.tenant, type, now(), deps.external)
     const timezone = isTimezone(query['tz']) ? query['tz'] : business
     const keep: Record<string, string> = {}
     if (typeof query['t'] === 'string' && isReplyToken(query['t'])) keep['t'] = query['t']
     if (isTimezone(query['tz'])) keep['tz'] = query['tz']
-    const days = byDay(slots, timezone)
+    const days = byDay(slots, timezone, language)
     const day = typeof query['day'] === 'string' ? days.find((entry) => entry.day === query['day']) : undefined
     const shown =
       day ??
       (typeof query['day'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query['day'])
         ? { day: query['day'], label: query['day'], slots: [] }
         : undefined)
-    const { businessName } = await readEmailSettings(deps.tenant.db)
     const body = renderBookingPage({
       nonce: n,
+      language,
       businessName,
       typeName: type.name,
       durationMinutes: type.durationMinutes,
@@ -115,7 +119,7 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
       keep,
       action: `${bookingPageUrl(deps.tenant, type.slug)}?day=${encodeURIComponent(shown?.day ?? '')}`,
       formToken: signFormToken(await tokenSecret(deps.tenant.db), tokenKey(type.slug), now()),
-      error: state.error,
+      error: state.error === undefined ? undefined : translator(language)('bookings', state.error),
       values: state.values,
     })
     return html(c, body, n, state.status ?? 200)
@@ -126,18 +130,19 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
     const token = c.req.param('token')
     const [row] = await deps.tenant.db.select().from(bookings).where(eq(bookings.cancelToken, token)).limit(1)
     const type = row === undefined ? undefined : await typeRow(deps.tenant.db, row.typeId)
-    if (row === undefined || type === undefined) return html(c, renderMissingPage(n), n, 404)
-    const { businessName } = await readEmailSettings(deps.tenant.db)
+    if (row === undefined || type === undefined) return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
     const timezone = (await slotsFor(deps.tenant, type, now())).timezone
     return html(
       c,
       renderCancelPage({
         nonce: n,
+        language,
         businessName,
         typeName: type.name,
         durationMinutes: type.durationMinutes,
         location: type.location,
-        when: formatMeetingTime(row.startsAt, timezone),
+        when: formatMeetingTime(row.startsAt, timezone, language),
         state: row.status === 'cancelled' ? 'already' : 'confirm',
         action: cancelUrl(deps.tenant, token),
         rebookUrl: bookingPageUrl(deps.tenant, type.slug),
@@ -150,10 +155,10 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
     const n = nonce()
     const token = c.req.param('token')
     const result = await cancelBooking(deps.tenant, { token }, 'lead', now())
-    if (!result.ok && result.error === 'not_found') return html(c, renderMissingPage(n), n, 404)
+    if (!result.ok && result.error === 'not_found') return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
     const [row] = await deps.tenant.db.select().from(bookings).where(eq(bookings.cancelToken, token)).limit(1)
     const type = row === undefined ? undefined : await typeRow(deps.tenant.db, row.typeId)
-    if (row === undefined || type === undefined) return html(c, renderMissingPage(n), n, 404)
+    if (row === undefined || type === undefined) return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
     if (result.ok) {
       await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', row.leadId, 'system')
       await sendBookingEmails(
@@ -165,17 +170,18 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
         deps.createSender,
       )
     }
-    const { businessName } = await readEmailSettings(deps.tenant.db)
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
     const timezone = (await slotsFor(deps.tenant, type, now())).timezone
     return html(
       c,
       renderCancelPage({
         nonce: n,
+        language,
         businessName,
         typeName: type.name,
         durationMinutes: type.durationMinutes,
         location: type.location,
-        when: formatMeetingTime(row.startsAt, timezone),
+        when: formatMeetingTime(row.startsAt, timezone, language),
         state: result.ok ? 'cancelled' : 'already',
         action: cancelUrl(deps.tenant, token),
         rebookUrl: bookingPageUrl(deps.tenant, type.slug),
@@ -191,7 +197,7 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
     const type = await typeBySlug(deps.tenant.db, slug)
     if (type === undefined || !type.enabled) {
       const n = nonce()
-      return html(c, renderMissingPage(n), n, 404)
+      return html(c, renderMissingPage(n, await leadLanguage()), n, 404)
     }
     const raw = await c.req.parseBody()
     const field = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '')
@@ -201,7 +207,7 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
 
     if (!bucket.take(clientKey(c, deps.trustProxy))) {
       return page(c, slug, {
-        error: 'Too many bookings from here. Please try again in a few minutes.',
+        error: 'tooMany',
         values,
         status: 409,
       })
@@ -210,54 +216,52 @@ export function createBookingPageRoutes(deps: BookingPageDeps): Hono {
     const check = checkFormToken(await tokenSecret(deps.tenant.db), tokenKey(slug), field('_t'), now())
     if (field('_hp') !== '' || check === 'too_fast') {
       const n = nonce()
-      const { businessName } = await readEmailSettings(deps.tenant.db)
+      const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
       return html(
         c,
         renderBookedPage({
           nonce: n,
+          language,
           businessName,
           typeName: type.name,
           durationMinutes: type.durationMinutes,
           location: type.location,
-          when: 'the time you picked',
+          when: translator(language)('bookings', 'timeYouPicked'),
           cancelUrl: undefined,
           emailed: false,
         }),
         n,
       )
     }
-    if (check !== 'ok')
-      return page(c, slug, { error: 'This page expired. Please pick a time again.', values, status: 422 })
+    if (check !== 'ok') return page(c, slug, { error: 'expired', values, status: 422 })
 
     const start = new Date(field('start'))
-    if (Number.isNaN(start.getTime())) return page(c, slug, { error: 'Pick a time.', values, status: 422 })
+    if (Number.isNaN(start.getTime())) return page(c, slug, { error: 'pickTime', values, status: 422 })
     const token = field('t')
     const booker: Booker = isReplyToken(token)
       ? { token }
       : { name: field('name'), email: field('email'), phone: field('phone') }
     const result = await book(deps.tenant, type, start, booker, now(), deps.external)
     if (!result.ok) {
-      const message =
-        result.error === 'slot_unavailable'
-          ? 'That time was just taken. Please pick another.'
-          : 'Please give your name and a valid email address.'
+      const message = result.error === 'slot_unavailable' ? ('taken' as const) : ('needContact' as const)
       return page(c, slug, { error: message, values, status: result.error === 'slot_unavailable' ? 409 : 422 })
     }
     const { booking, timezone } = result.value
     await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', booking.leadId, 'system')
     await sendBookingEmails(deps.tenant, 'booked', booking, type, timezone, deps.createSender)
     const n = nonce()
-    const { businessName } = await readEmailSettings(deps.tenant.db)
+    const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
     const display = isTimezone(values['tz']) ? values['tz'] : timezone
     return html(
       c,
       renderBookedPage({
         nonce: n,
+        language,
         businessName,
         typeName: type.name,
         durationMinutes: type.durationMinutes,
         location: type.location,
-        when: formatMeetingTime(booking.startsAt, display),
+        when: formatMeetingTime(booking.startsAt, display, language),
         cancelUrl: cancelUrl(deps.tenant, booking.cancelToken),
         emailed: true,
       }),

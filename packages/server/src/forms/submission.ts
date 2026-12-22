@@ -2,6 +2,7 @@ import { MAX_ATTACHMENT_BYTES } from '../leads/attachments.ts'
 import type { FieldDefinition } from '../fields/service.ts'
 import { visibleQuestions, type FormDefinition } from './definition.ts'
 import { fileTypeAllowed } from './page.ts'
+import { translator, type Translate } from '../i18n/catalog.ts'
 
 /**
  * A post to a form Philo serves, read against its definition — ADR-0032. The
@@ -44,6 +45,7 @@ export async function readSubmission(
   definition: FormDefinition,
   fields: Pick<FieldDefinition, 'key' | 'type' | 'options'>[],
   raw: Raw,
+  t: Translate = translator(),
 ): Promise<ReadSubmission> {
   const values: Record<string, string[]> = {}
   for (const [key, value] of Object.entries(raw)) {
@@ -69,17 +71,16 @@ export async function readSubmission(
     if (question.kind === 'file') {
       const chosen = list(raw[question.id]).filter(isRealFile)
       if (chosen.length === 0) {
-        if (question.required) errors[question.id] = 'Please add a file.'
+        if (question.required) errors[question.id] = t('forms', 'addFile')
         continue
       }
       if (chosen.length > question.maxFiles) {
-        errors[question.id] = `Please add at most ${question.maxFiles} ${question.maxFiles === 1 ? 'file' : 'files'}.`
+        errors[question.id] = t('forms', 'maxFiles', { count: question.maxFiles })
         continue
       }
       for (const file of chosen) {
-        if (file.size > MAX_ATTACHMENT_BYTES) errors[question.id] = 'Each file must be 10 MB or smaller.'
-        else if (!fileTypeAllowed(question.accept, file.type))
-          errors[question.id] = 'That kind of file is not accepted here.'
+        if (file.size > MAX_ATTACHMENT_BYTES) errors[question.id] = t('forms', 'fileTooLarge')
+        else if (!fileTypeAllowed(question.accept, file.type)) errors[question.id] = t('forms', 'fileType')
       }
       if (errors[question.id] !== undefined) continue
       for (const file of chosen) {
@@ -94,7 +95,7 @@ export async function readSubmission(
     }
     if (given.length === 0) {
       if (question.required)
-        errors[question.id] = question.kind === 'consent' ? 'Please tick this box.' : 'Please answer this question.'
+        errors[question.id] = question.kind === 'consent' ? t('forms', 'tickBox') : t('forms', 'answer')
       continue
     }
     if (question.kind === 'contact') {

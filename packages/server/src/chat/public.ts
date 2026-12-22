@@ -8,7 +8,9 @@ import { openKeyedEventStream, StreamSlots, type LiveTuning } from '../sse.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { answerVisitor, type ResponderDeps } from './ai.ts'
 import { chatHub } from './hub.ts'
-import { CHAT_SCRIPT } from './script.ts'
+import { chatScript } from './script.ts'
+import { readEmailSettings } from '../email/settings.ts'
+import { translator } from '../i18n/catalog.ts'
 import {
   chatByToken,
   chatMessages,
@@ -46,10 +48,10 @@ export interface ChatDeps {
   now?: () => Date
 }
 
-export function createChatScriptRoutes(): Hono {
+export function createChatScriptRoutes(deps: { tenant: PhiloTenantContext }): Hono {
   const app = new Hono()
-  app.get('/', (c) =>
-    c.body(CHAT_SCRIPT, 200, {
+  app.get('/', async (c) =>
+    c.body(chatScript(translator((await readEmailSettings(deps.tenant.db)).leadLanguage)), 200, {
       'Content-Type': 'text/javascript; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff',

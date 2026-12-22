@@ -10,6 +10,7 @@ import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { chatPushDeps } from './alerts.ts'
 import { CHANNEL, chatById, chatMessages, readChatSettings, staffSays, type ChatRow } from './service.ts'
+import { translator } from '../i18n/catalog.ts'
 
 /*
  * The AI first responder — ADR-0038, roadmap 17.3. It answers only from what
@@ -23,7 +24,8 @@ export const AI_CHAT_ACTOR = 'ai:chat'
 /** It hands off after answering this many times in one chat. */
 export const AI_MAX_TURNS = 6
 /** What it tells the visitor when a person takes over. */
-export const HANDOFF_TEXT = 'Thanks! I have passed this to our team, and someone will reply here soon.'
+/** The hand-off line in English; a visitor reads it in the business's lead language. */
+export const HANDOFF_TEXT = translator()('chat', 'handoff')
 const HISTORY = 30
 const MAX_REPLY = 1_000
 
@@ -167,7 +169,8 @@ export async function pauseAi(ctx: PhiloTenantContext, chatId: number): Promise<
 
 async function handOff(ctx: PhiloTenantContext, chat: ChatRow, messages: MessageDeps): Promise<void> {
   await pauseAi(ctx, chat.id)
-  await say(ctx, chat, HANDOFF_TEXT, messages)
+  const { leadLanguage } = await readEmailSettings(ctx.db)
+  await say(ctx, chat, translator(leadLanguage)('chat', 'handoff'), messages)
   const notification = {
     title: 'A website chat needs a person',
     body: 'The AI handed a chat over. Someone should answer it.',

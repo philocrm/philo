@@ -16,6 +16,8 @@ import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { joinVisitor, normalizeOrigin, readTrackingSettings, VISITOR_ID } from '../tracking/service.ts'
 import { chatHub } from './hub.ts'
 import { alertVisitorMessage } from './alerts.ts'
+import { translator } from '../i18n/catalog.ts'
+import { readEmailSettings } from '../email/settings.ts'
 
 // Live chat — ADR-0038, roadmap 17.1.
 
@@ -82,7 +84,7 @@ export async function readChatSettings(db: Db): Promise<ChatSettings> {
   return {
     enabled: stored.get(KEYS.enabled) === 'true',
     origins,
-    greeting: stored.get(KEYS.greeting) ?? 'Hi! How can we help?',
+    greeting: stored.get(KEYS.greeting) ?? translator((await readEmailSettings(db)).leadLanguage)('chat', 'greeting'),
     askContact: (ASK_CONTACT as readonly string[]).includes(ask ?? '') ? (ask as AskContact) : 'after_first',
     retentionDays: Number.isInteger(days) && days >= 1 && days <= 90 ? days : DEFAULT_CHAT_RETENTION_DAYS,
     answerPolicy: (ANSWER_POLICIES as readonly string[]).includes(stored.get(KEYS.answerPolicy) ?? '')

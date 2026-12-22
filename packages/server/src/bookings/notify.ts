@@ -7,6 +7,8 @@ import { isEmailConfigured, normalizeEmailAddress } from '../email/settings.ts'
 import { smtpSender, type EmailSenderFactory } from '../email/transport.ts'
 import { icsEvent } from './ics.ts'
 import { cancelUrl } from './service.ts'
+import { translator } from '../i18n/catalog.ts'
+import { DEFAULT_LANGUAGE, isLanguage, type Language } from '../i18n/languages.ts'
 
 /**
  * The confirmation and cancellation emails — ADR-0036: to the lead and the
@@ -14,8 +16,8 @@ import { cancelUrl } from './service.ts'
  * email fails, as an acknowledgment does.
  */
 
-export function formatMeetingTime(at: Date, timezone: string): string {
-  const when = new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' }).format(
+export function formatMeetingTime(at: Date, timezone: string, language: Language = DEFAULT_LANGUAGE): string {
+  const when = new Intl.DateTimeFormat(language, { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' }).format(
     at,
   )
   return `${when} (${timezone.replaceAll('_', ' ')})`
@@ -39,13 +41,12 @@ export async function sendBookingEmails(
       type.hostUserId === null
         ? []
         : await ctx.db
-            .select({ name: users.name, email: users.email })
+            .select({ name: users.name, email: users.email, language: users.language })
             .from(users)
             .where(eq(users.id, type.hostUserId))
             .limit(1)
     const leadEmail = lead.email === null ? undefined : normalizeEmailAddress(lead.email)
-    const leadName = lead.name ?? leadEmail ?? 'Lead'
-    const when = formatMeetingTime(booking.startsAt, timezone)
+    const leadName = lead.name ?? leadEmail ?? translator(config.leadLanguage)('bookings', 'lead')
     const organizer = {
       name: config.fromName === '' ? config.businessName : config.fromName,
       email: config.fromAddress,
@@ -60,24 +61,32 @@ export async function sendBookingEmails(
       sequence: kind === 'booked' ? 0 : 1,
       start: booking.startsAt,
       end: booking.endsAt,
-      summary: config.businessName === '' ? type.name : `${type.name} with ${config.businessName}`,
+      summary:
+        config.businessName === ''
+          ? type.name
+          : translator(config.leadLanguage)('bookings', 'summary', { type: type.name, business: config.businessName }),
       location: type.location,
       description: '',
       organizer,
       attendees,
     })
     const icalEvent = { method: kind === 'booked' ? ('REQUEST' as const) : ('CANCEL' as const), content: ics }
-    const where = type.location === '' ? '' : `\nWhere: ${type.location}`
     const sign = config.businessName === '' ? '' : `\n\n${config.businessName}`
+    const where = (language: Language) =>
+      type.location === '' ? '' : `\n${translator(language)('bookings', 'where', { where: type.location })}`
 
     if (leadEmail !== undefined) {
+      const language = config.leadLanguage
+      const t = translator(language)
+      const when = formatMeetingTime(booking.startsAt, timezone, language)
+      const values = { name: leadName, type: type.name, when }
       const text =
         kind === 'booked'
-          ? `Hi ${leadName},\n\nYou're booked: ${type.name}, ${when}.${where}\n\nTo cancel or pick another time: ${cancelUrl(ctx, booking.cancelToken)}${sign}`
-          : `Hi ${leadName},\n\nYour ${type.name} on ${when} is cancelled.${sign}`
+          ? `${t('bookings', 'leadBooked', values)}${where(language)}\n\n${t('bookings', 'toCancel', { url: cancelUrl(ctx, booking.cancelToken) })}${sign}`
+          : `${t('bookings', 'leadCancelled', values)}${sign}`
       await send({
         to: [leadEmail],
-        subject: kind === 'booked' ? `Booked: ${type.name}, ${when}` : `Cancelled: ${type.name}, ${when}`,
+        subject: t('bookings', kind === 'booked' ? 'leadBookedSubject' : 'cancelledSubject', values),
         text,
         html: htmlOfText(text),
         icalEvent,
@@ -85,13 +94,21 @@ export async function sendBookingEmails(
     }
     if (host !== undefined) {
       const link = `${ctx.urls.appUrl.replace(/\/+$/, '')}/leads/${lead.id}`
+      // The host reads in their own language — ADR-0040.
+      const language = isLanguage(host.language) ? host.language : DEFAULT_LANGUAGE
+      const t = translator(language)
+      const when = formatMeetingTime(booking.startsAt, timezone, language)
+      const values = { name: leadName, type: type.name, when }
       const text =
         kind === 'booked'
-          ? `${leadName} booked ${type.name}, ${when}.${where}\n\n${link}`
-          : `${leadName}'s ${type.name} on ${when} is cancelled.\n\n${link}`
+          ? `${t('bookings', 'hostBooked', values)}${where(language)}\n\n${link}`
+          : `${t('bookings', 'hostCancelled', values)}\n\n${link}`
       await send({
         to: [host.email],
-        subject: kind === 'booked' ? `New booking: ${leadName}, ${when}` : `Cancelled: ${leadName}, ${when}`,
+        subject: t('bookings', kind === 'booked' ? 'hostBookedSubject' : 'cancelledSubject', {
+          ...values,
+          type: leadName,
+        }),
         text,
         html: htmlOfText(text),
         icalEvent,

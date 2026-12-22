@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { intakeForms, leadAttachments, leads, pipelines } from '../src/db/schema.ts'
+import { intakeForms, leadAttachments, leads, pipelines, settings } from '../src/db/schema.ts'
+import { perTenant } from '../src/db/dialect.ts'
 import { signFormToken, tokenSecret } from '../src/forms/token.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -203,5 +204,43 @@ describe('the form page', () => {
     const script = await res.text()
     expect(script).toContain(`/f/${formKey}`)
     expect(script).toContain("createElement('iframe')")
+  })
+})
+
+/** The business's lead language, as Settings would store it. */
+async function speakSpanish(testApp: TestApp) {
+  await testApp.db
+    .insert(settings)
+    .values({ key: 'business.lead_language', value: 'es' })
+    .onConflictDoUpdate({ target: perTenant(settings, settings.key), set: { value: 'es' } })
+}
+
+describe('the lead language — ADR-0040', () => {
+  it('serves the page and its refusals in the business’s lead language', async () => {
+    const { testApp, formKey } = await setup()
+    await speakSpanish(testApp)
+    const page = await (await testApp.app.request(`/f/${formKey}`)).text()
+    expect(page).toContain('<html lang="es">')
+    expect(page).toMatch(/>\s*Sí\s*</)
+    // What the operator wrote stays as written.
+    expect(page).toContain('Do you hold a CDL?')
+
+    const res = await post(
+      testApp,
+      formKey,
+      await pageForm(testApp, formKey, { your_email: 'dana@example.com', has_cdl: 'yes' }),
+    )
+    const html = await res.text()
+    expect(html).toContain('Revisa las 2 respuestas marcadas abajo.')
+    expect(html).toContain('Marca esta casilla.')
+  })
+
+  it('gives the chat widget its words in the lead language', async () => {
+    const testApp = await createTestApp()
+    expect(await (await testApp.app.request('/chat.js')).text()).toContain('"chatWithUs":"Chat with us"')
+    await speakSpanish(testApp)
+    const script = await (await testApp.app.request('/chat.js')).text()
+    expect(script).toContain('"chatWithUs":"Chatea con nosotros"')
+    expect(script).not.toContain('/*WORDS*/')
   })
 })

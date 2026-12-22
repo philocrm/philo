@@ -1,10 +1,14 @@
+import type { Translate } from '../i18n/catalog.ts'
+
 /**
  * The chat widget — ADR-0038. Plain JavaScript in a shadow root, no
  * framework. Written with `String.raw` and without template literals inside,
  * so nothing in it is an escape or an interpolation on the server's side.
+ * Its words come in as `W`, in the business's lead language — ADR-0040.
  */
-export const CHAT_SCRIPT = String.raw`(function () {
+const CHAT_SCRIPT = String.raw`(function () {
   'use strict'
+  /*WORDS*/
   if (window.__philoChat) return
   window.__philoChat = true
   var me = document.currentScript
@@ -43,7 +47,7 @@ export const CHAT_SCRIPT = String.raw`(function () {
   var box = el('div', 'b')
   var toggle = el('button', 't')
   toggle.type = 'button'
-  toggle.setAttribute('aria-label', 'Chat with us')
+  toggle.setAttribute('aria-label', W.chatWithUs)
   toggle.textContent = '\u{1F4AC}'
   box.appendChild(toggle)
   root.appendChild(box)
@@ -76,12 +80,12 @@ export const CHAT_SCRIPT = String.raw`(function () {
   function build() {
     panel = el('div', 'p')
     panel.setAttribute('role', 'dialog')
-    panel.setAttribute('aria-label', 'Chat')
+    panel.setAttribute('aria-label', W.chat)
     var head = el('div', 'h')
-    head.appendChild(el('span', '', 'Chat with us'))
+    head.appendChild(el('span', '', W.chatWithUs))
     var close = el('button', '', '\u00D7')
     close.type = 'button'
-    close.setAttribute('aria-label', 'Close chat')
+    close.setAttribute('aria-label', W.close)
     close.onclick = function () { show(false) }
     head.appendChild(close)
     panel.appendChild(head)
@@ -94,8 +98,8 @@ export const CHAT_SCRIPT = String.raw`(function () {
     panel.appendChild(errorLine)
     form = el('form')
     var text = el('textarea')
-    text.setAttribute('aria-label', 'Your message')
-    text.placeholder = 'Write a message'
+    text.setAttribute('aria-label', W.yourMessage)
+    text.placeholder = W.write
     text.maxLength = 4000
     text.onkeydown = function (event) {
       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(text) }
@@ -104,7 +108,7 @@ export const CHAT_SCRIPT = String.raw`(function () {
         call('POST', '/typing').catch(function () {})
       }
     }
-    var go = el('button', '', 'Send')
+    var go = el('button', '', W.send)
     go.type = 'submit'
     form.onsubmit = function (event) { event.preventDefault(); send(text) }
     form.appendChild(text)
@@ -123,11 +127,11 @@ export const CHAT_SCRIPT = String.raw`(function () {
   function renderContact() {
     if (!askContact()) { if (contact) { contact.remove(); contact = null } return }
     contact = el('form', 'c')
-    contact.appendChild(el('span', '', 'How can we reach you?'))
-    var name = el('input'); name.placeholder = 'Name'; name.setAttribute('aria-label', 'Name'); name.maxLength = 200
-    var email = el('input'); email.type = 'email'; email.placeholder = 'Email'; email.setAttribute('aria-label', 'Email'); email.maxLength = 320
-    var phone = el('input'); phone.type = 'tel'; phone.placeholder = 'Phone (optional)'; phone.setAttribute('aria-label', 'Phone'); phone.maxLength = 200
-    var go = el('button', '', 'Save')
+    contact.appendChild(el('span', '', W.reach))
+    var name = el('input'); name.placeholder = W.name; name.setAttribute('aria-label', W.name); name.maxLength = 200
+    var email = el('input'); email.type = 'email'; email.placeholder = W.email; email.setAttribute('aria-label', W.email); email.maxLength = 320
+    var phone = el('input'); phone.type = 'tel'; phone.placeholder = W.phoneOptional; phone.setAttribute('aria-label', W.phone); phone.maxLength = 200
+    var go = el('button', '', W.save)
     go.type = 'submit'
     contact.appendChild(name); contact.appendChild(email); contact.appendChild(phone); contact.appendChild(go)
     contact.onsubmit = function (event) {
@@ -138,7 +142,7 @@ export const CHAT_SCRIPT = String.raw`(function () {
         state.chat = view.chat
         contact.remove(); contact = null
         errorLine.textContent = ''
-      }).catch(function () { errorLine.textContent = 'Please give an email or phone number.' })
+      }).catch(function () { errorLine.textContent = W.needContact })
     }
     panel.insertBefore(contact, form)
   }
@@ -185,7 +189,7 @@ export const CHAT_SCRIPT = String.raw`(function () {
       renderContact()
     }).catch(function () {
       input.value = text
-      errorLine.textContent = 'Not sent. Try again in a moment.'
+      errorLine.textContent = W.notSent
     })
   }
 
@@ -225,7 +229,7 @@ export const CHAT_SCRIPT = String.raw`(function () {
   function handle(event) {
     if (event.type === 'message') { add(event.message); typing.textContent = '' }
     else if (event.type === 'typing' && event.who === 'staff') {
-      typing.textContent = 'Typing\u2026'
+      typing.textContent = W.typing
       clearTimeout(typingTimer)
       typingTimer = setTimeout(function () { typing.textContent = '' }, 4000)
     } else if (event.type === 'attached' && state.chat) { state.chat.attached = true; renderContact() }
@@ -263,3 +267,26 @@ export const CHAT_SCRIPT = String.raw`(function () {
   else document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(host) })
 })()
 `
+
+/** The widget with its words filled in. */
+export function chatScript(t: Translate): string {
+  const words = {
+    chatWithUs: t('chat', 'chatWithUs'),
+    chat: t('chat', 'chat'),
+    close: t('chat', 'close'),
+    yourMessage: t('chat', 'yourMessage'),
+    write: t('chat', 'write'),
+    send: t('chat', 'send'),
+    reach: t('chat', 'reach'),
+    name: t('chat', 'name'),
+    email: t('chat', 'email'),
+    phoneOptional: t('chat', 'phoneOptional'),
+    phone: t('chat', 'phone'),
+    save: t('chat', 'save'),
+    needContact: t('chat', 'needContact'),
+    notSent: t('chat', 'notSent'),
+    typing: t('chat', 'typing'),
+  }
+  // JSON in a script: escape `<` so no word can close a tag around it.
+  return CHAT_SCRIPT.replace('/*WORDS*/', `var W = ${JSON.stringify(words).replaceAll('<', '\\u003c')}`)
+}

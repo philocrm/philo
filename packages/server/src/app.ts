@@ -545,7 +545,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // Website activity — ADR-0037. The script is public; page views only from listed sites.
   app.route('/t.js', createTrackingScriptRoutes())
   app.route('/api/t', createTrackingRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))
-  app.route('/chat.js', createChatScriptRoutes())
+  app.route('/chat.js', createChatScriptRoutes({ tenant: options.tenant }))
   app.route(
     '/api/chat',
     createChatRoutes({

@@ -68,11 +68,12 @@ export async function answerWithPage(
   const nonce = randomBytes(16).toString('base64')
   const funnelId = form.pipelineId ?? (await defaultFunnelId(ctx.db))
   const fields = funnelId === undefined ? [] : await fieldsOf(ctx.db, funnelId)
-  const { businessName } = await readEmailSettings(ctx.db)
+  const { businessName, leadLanguage } = await readEmailSettings(ctx.db)
   const html = renderFormPage({
     definition: form.definition,
     fields,
     businessName,
+    language: leadLanguage,
     action: `${trimTrailingSlashes(ctx.urls.publicBaseUrl)}/api/intake/${form.formKey}`,
     token: signFormToken(await tokenSecret(ctx.db), form.formKey),
     nonce,
@@ -100,8 +101,8 @@ export async function answerWithThanks(
     return c.redirect(form.definition.redirectUrl, 303)
   }
   const nonce = randomBytes(16).toString('base64')
-  const { businessName } = await readEmailSettings(ctx.db)
-  const html = renderThanksPage({ definition: form.definition, nonce, embedded, businessName })
+  const { businessName, leadLanguage } = await readEmailSettings(ctx.db)
+  const html = renderThanksPage({ definition: form.definition, nonce, embedded, businessName, language: leadLanguage })
   return c.body(html, 200, pageHeaders({ nonce, origins: origins(form.allowedOrigins), redirectUrl: null }))
 }
 
@@ -128,7 +129,7 @@ export function createFormPageRoutes(deps: { tenant: PhiloTenantContext }): Hono
     const form = await findPublicForm(deps.tenant, c.req.param('formKey'))
     if (form?.definition === undefined || form.definition === null) return notFound(c)
     const pageUrl = `${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/f/${form.formKey}`
-    return c.body(embedScript(pageUrl), 200, {
+    return c.body(embedScript(pageUrl, form.definition.title), 200, {
       'Content-Type': 'text/javascript; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
       'X-Content-Type-Options': 'nosniff',

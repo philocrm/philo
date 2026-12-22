@@ -1,5 +1,7 @@
 import type { FieldDefinition } from '../fields/service.ts'
 import type { FileAccept, FormDefinition, FormQuestion } from './definition.ts'
+import { translator, type Translate } from '../i18n/catalog.ts'
+import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 
 /**
  * The page Philo serves for a form — ADR-0032. Plain HTML that works with
@@ -64,6 +66,11 @@ export function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
+/** The page's own words, in the business's lead language. */
+function wordsOf(input: { language?: Language | undefined }): Translate {
+  return translator(input.language ?? DEFAULT_LANGUAGE)
+}
+
 export interface PageInput {
   definition: FormDefinition
   fields: Fields
@@ -78,6 +85,8 @@ export interface PageInput {
   values?: Record<string, string[]> | undefined
   /** Question ids and what is wrong with each. */
   errors?: Record<string, string> | undefined
+  /** The business's lead language — ADR-0040. English when left out. */
+  language?: Language | undefined
   /** Inside the embed's iframe: no outer margin, and the height is reported. */
   embedded?: boolean | undefined
 }
@@ -120,6 +129,7 @@ function control(
   fields: Fields,
   given: string[],
   describedBy: string | undefined,
+  t: Translate,
 ): string | undefined {
   const value = given[0] ?? ''
   const base = { name: question.id, id: question.id, required: question.required, 'aria-describedby': describedBy }
@@ -155,8 +165,8 @@ function control(
             question,
             'radio',
             [
-              { value: 'yes', label: 'Yes' },
-              { value: 'no', label: 'No' },
+              { value: 'yes', label: t('forms', 'yes') },
+              { value: 'no', label: t('forms', 'no') },
             ],
             given,
             describedBy,
@@ -178,7 +188,7 @@ function questionHtml(question: FormQuestion, input: PageInput): string {
   const helpId = question.help === null ? undefined : `${question.id}-help`
   const errorId = error === undefined ? undefined : `${question.id}-error`
   const describedBy = [helpId, errorId].filter((id) => id !== undefined).join(' ') || undefined
-  const body = control(question, input.fields, given, describedBy)
+  const body = control(question, input.fields, given, describedBy, wordsOf(input))
   if (body === undefined) return ''
   const condition =
     question.showIf === null ? undefined : JSON.stringify({ q: question.showIf.question, a: question.showIf.answers })
@@ -216,19 +226,20 @@ ${embedded ? 'new ResizeObserver(update).observe(document.body);' : ''}})()`
 
 function documentHtml(
   title: string,
-  input: Pick<PageInput, 'nonce' | 'embedded' | 'definition'>,
+  input: Pick<PageInput, 'nonce' | 'embedded' | 'definition' | 'language'>,
   body: string,
   withScript: boolean,
 ): string {
   const accent = input.definition.accent ?? DEFAULT_ACCENT
   const embedded = input.embedded === true
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${input.nonce}">${styles(accent, embedded)}</style></head><body><main>${body}</main>${
+  return `<!DOCTYPE html><html lang="${input.language ?? DEFAULT_LANGUAGE}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${input.nonce}">${styles(accent, embedded)}</style></head><body><main>${body}</main>${
     withScript ? `<script nonce="${input.nonce}">${script(embedded)}</script>` : ''
   }</body></html>`
 }
 
 export function renderFormPage(input: PageInput): string {
   const { definition } = input
+  const t = wordsOf(input)
   const errors = input.errors === undefined ? 0 : Object.keys(input.errors).length
   const hidden = [
     `<input type="hidden" name="_t" value="${escapeHtml(input.token)}">`,
@@ -240,13 +251,15 @@ export function renderFormPage(input: PageInput): string {
   ].join('')
   const body = `${input.businessName === '' ? '' : `<p class="business">${escapeHtml(input.businessName)}</p>`}<h1>${escapeHtml(definition.title)}</h1>${
     definition.intro === null ? '' : `<p class="intro">${escapeHtml(definition.intro)}</p>`
-  }${errors === 0 ? '' : `<p class="summary" role="alert">Please check the ${errors === 1 ? 'answer' : `${errors} answers`} marked below.</p>`}<form method="post" action="${escapeHtml(input.action)}" enctype="multipart/form-data" novalidate>${hidden}<div class="hp" aria-hidden="true"><label for="_hp">Leave this empty</label><input type="text" id="_hp" name="_hp" tabindex="-1" autocomplete="off"></div>${definition.questions
+  }${errors === 0 ? '' : `<p class="summary" role="alert">${escapeHtml(t('forms', 'checkAnswers', { count: errors }))}</p>`}<form method="post" action="${escapeHtml(input.action)}" enctype="multipart/form-data" novalidate>${hidden}<div class="hp" aria-hidden="true"><label for="_hp">${escapeHtml(t('forms', 'leaveEmpty'))}</label><input type="text" id="_hp" name="_hp" tabindex="-1" autocomplete="off"></div>${definition.questions
     .map((question) => questionHtml(question, input))
     .join('')}<button type="submit">${escapeHtml(definition.submitLabel)}</button></form>`
   return documentHtml(definition.title, input, body, true)
 }
 
-export function renderThanksPage(input: Pick<PageInput, 'definition' | 'nonce' | 'embedded' | 'businessName'>): string {
+export function renderThanksPage(
+  input: Pick<PageInput, 'definition' | 'nonce' | 'embedded' | 'businessName' | 'language'>,
+): string {
   const body = `${input.businessName === '' ? '' : `<p class="business">${escapeHtml(input.businessName)}</p>`}<h1>${escapeHtml(input.definition.title)}</h1><p class="intro" role="status">${escapeHtml(input.definition.successMessage)}</p>`
   return documentHtml(input.definition.title, input, body, input.embedded === true)
 }
@@ -256,13 +269,14 @@ export function renderThanksPage(input: Pick<PageInput, 'definition' | 'nonce' |
  * iframe after itself, carrying the host page's attribution keys and referrer,
  * and sizes the iframe to the form.
  */
-export function embedScript(pageUrl: string): string {
+/** `title` names the iframe for screen readers: the form's own title. */
+export function embedScript(pageUrl: string, title: string): string {
   const keys = JSON.stringify(PAGE_ATTRIBUTION_KEYS.filter((key) => !key.startsWith('_')))
   return `(()=>{const me=document.currentScript;const u=new URL(${JSON.stringify(pageUrl)});
 const q=new URLSearchParams(location.search);for(const k of ${keys}){const v=q.get(k);if(v)u.searchParams.set(k,v)}
 if(document.referrer)u.searchParams.set('_referrer',document.referrer);u.searchParams.set('_landing_page',location.pathname);u.searchParams.set('embed','1');
 try{const v=localStorage.getItem('philo_vid');if(v&&/^[A-Za-z0-9_-]{22,32}$/.test(v))u.searchParams.set('_vid',v)}catch(e){}
-const f=document.createElement('iframe');f.src=u.toString();f.title='Form';f.style.cssText='width:100%;border:0;min-height:480px';f.loading='lazy';
+const f=document.createElement('iframe');f.src=u.toString();f.title=${JSON.stringify(title)};f.style.cssText='width:100%;border:0;min-height:480px';f.loading='lazy';
 window.addEventListener('message',(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.philoForm&&typeof e.data.height==='number')f.style.height=Math.ceil(e.data.height)+'px'});
 me.parentNode.insertBefore(f,me.nextSibling)})()`
 }

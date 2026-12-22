@@ -17,6 +17,8 @@ import { MAX_FORM_FILES, type FormDefinition } from '../forms/definition.ts'
 import { answerWithPage, answerWithThanks, carriedFrom } from '../forms/public.ts'
 import { readDefinition } from '../forms/service.ts'
 import { readSubmission, type UploadedFile } from '../forms/submission.ts'
+import { readEmailSettings } from '../email/settings.ts'
+import { translator } from '../i18n/catalog.ts'
 import { checkFormToken, tokenSecret } from '../forms/token.ts'
 import { addAttachment, MAX_ATTACHMENT_BYTES, type AttachmentQuota } from '../leads/attachments.ts'
 import { DedupeWindow } from './dedupe.ts'
@@ -418,7 +420,8 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
       embedded = raw['_embed'] !== undefined
       const funnelId = form.pipelineId ?? (await defaultFunnelId(deps.tenant.db))
       const fields = funnelId === undefined ? [] : await fieldsOf(deps.tenant.db, funnelId)
-      const read = await readSubmission(definition, fields, raw)
+      const { leadLanguage } = await readEmailSettings(deps.tenant.db)
+      const read = await readSubmission(definition, fields, raw, translator(leadLanguage))
       if (Object.keys(read.errors).length > 0) {
         if (fromPage) {
           const carried = carriedFrom(
