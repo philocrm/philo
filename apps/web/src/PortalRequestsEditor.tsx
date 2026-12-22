@@ -1,5 +1,6 @@
 import type { PortalFileRequest } from '@philo/sdk'
-import type { FieldDefinition, PortalRequests } from './api.ts'
+import { useEffect, useState } from 'react'
+import { fetchBookingTypes, type BookingType, type FieldDefinition, type PortalRequests } from './api.ts'
 import { translate } from './i18n/index.ts'
 
 /*
@@ -36,6 +37,19 @@ export function PortalRequestsEditor({
   onChange: (next: PortalRequests) => void
 }) {
   const chosen = new Set(value.fields)
+  const [types, setTypes] = useState<BookingType[]>([])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    // Meeting types are optional here: without them the section just does not show.
+    fetchBookingTypes(controller.signal).then(setTypes, () => setTypes([]))
+    return () => controller.abort()
+  }, [])
+
+  function toggleMeeting(id: number, on: boolean) {
+    const ids = on ? [...value.meetings, id] : value.meetings.filter((candidate) => candidate !== id)
+    onChange({ ...value, meetings: ids })
+  }
 
   function toggleField(key: string, on: boolean) {
     const keys = on ? [...value.fields, key] : value.fields.filter((candidate) => candidate !== key)
@@ -65,6 +79,21 @@ export function PortalRequestsEditor({
                 onChange={(event) => toggleField(field.key, event.target.checked)}
               />
               {field.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {types.length > 0 && (
+        <fieldset className="field">
+          <legend className="field-label">{translate('portal', 'offerMeetings')}</legend>
+          {types.map((type) => (
+            <label key={type.id} className="choice">
+              <input
+                type="checkbox"
+                checked={value.meetings.includes(type.id)}
+                onChange={(event) => toggleMeeting(type.id, event.target.checked)}
+              />
+              {type.name}
             </label>
           ))}
         </fieldset>

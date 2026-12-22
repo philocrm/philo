@@ -1913,6 +1913,7 @@ export const es: PartialCatalog = {
     stageMessage: 'Nota para el prospecto (opcional)',
     askFields: 'Pedir al prospecto estas respuestas',
     askFiles: 'Pedir al prospecto estos archivos',
+    offerMeetings: 'Ofrecer estas citas para reservar',
     fileDefault: 'Documento',
     fileLabel: 'Qué enviar',
     fileAccept: 'Tipo de archivo',

@@ -14,7 +14,9 @@ const CHAT_SCRIPT = String.raw`(function () {
   var me = document.currentScript
   if (!me || !me.src) return
   var base = me.src.replace(/\/chat\.js(?:\?.*)?$/, '')
-  var KEY = 'philo_chat'
+  // On the lead portal the page names the lead: its chat is theirs from the start.
+  var portal = me.getAttribute('data-portal')
+  var KEY = portal ? 'philo_chat_p' + portal.slice(0, 12) : 'philo_chat'
   var token = null
   try { token = localStorage.getItem(KEY) } catch (e) {}
   var state = { open: false, chat: null, messages: [], seen: {}, stream: null, typingAt: 0 }
@@ -23,6 +25,7 @@ const CHAT_SCRIPT = String.raw`(function () {
   host.setAttribute('data-philo-chat', '')
   var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host
   var style = document.createElement('style')
+  if (me.nonce) style.nonce = me.nonce
   style.textContent = [
     ':host{all:initial}',
     '.b{position:fixed;right:20px;bottom:20px;z-index:2147483000;font:15px/1.4 system-ui,sans-serif}',
@@ -169,7 +172,8 @@ const CHAT_SCRIPT = String.raw`(function () {
     if (token && state.chat) return Promise.resolve()
     var visitorId = null
     try { visitorId = localStorage.getItem('philo_vid') } catch (e) {}
-    return call('POST', '', visitorId ? { visitorId: visitorId } : {}).then(function (view) {
+    var start = portal ? { portal: portal } : visitorId ? { visitorId: visitorId } : {}
+    return call('POST', '', start).then(function (view) {
       token = view.token
       try { localStorage.setItem(KEY, token) } catch (e) {}
       render(view)

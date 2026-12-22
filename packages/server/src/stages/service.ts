@@ -3,11 +3,11 @@ import { asNumber } from '../db/dialect.ts'
 import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
-import { emailTemplates, funnelFields, leads, stages } from '../db/schema.ts'
+import { bookingTypes, emailTemplates, funnelFields, leads, stages } from '../db/schema.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
 import { err, ok, type Result } from '../result.ts'
 import { rulesNamingStage } from '../rules/service.ts'
-import { parsePortalRequests, readPortalRequests, type PortalRequests } from '../portal/requests.ts'
+import { isEmptyRequests, parsePortalRequests, readPortalRequests, type PortalRequests } from '../portal/requests.ts'
 import { fieldsOf } from '../fields/service.ts'
 
 export const MAX_STAGE_NAME_LENGTH = 80
@@ -217,11 +217,11 @@ export async function updateStage(
     let portalRequests: string | null | undefined
     if (patch.portalRequests === null) portalRequests = null
     else if (patch.portalRequests !== undefined) {
-      const keys = new Set((await fieldsOf(tx, pipelineId)).map((field) => field.key))
-      const parsed = parsePortalRequests(patch.portalRequests, keys)
+      const fieldKeys = new Set((await fieldsOf(tx, pipelineId)).map((field) => field.key))
+      const meetingIds = new Set((await tx.select({ id: bookingTypes.id }).from(bookingTypes)).map((row) => row.id))
+      const parsed = parsePortalRequests(patch.portalRequests, { fieldKeys, meetingIds })
       if (!parsed.ok) return 'invalid_portal_requests' as const
-      const empty = parsed.value.fields.length === 0 && parsed.value.files.length === 0
-      portalRequests = empty ? null : JSON.stringify(parsed.value)
+      portalRequests = isEmptyRequests(parsed.value) ? null : JSON.stringify(parsed.value)
     }
     const [stage] = await tx
       .select({ id: stages.id })

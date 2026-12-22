@@ -11,7 +11,9 @@ import { chatHub } from './hub.ts'
 import { chatScript } from './script.ts'
 import { readEmailSettings } from '../email/settings.ts'
 import { translator } from '../i18n/catalog.ts'
+import { openPortal } from '../portal/service.ts'
 import {
+  attachChat,
   chatByToken,
   chatMessages,
   chatOrigins,
@@ -93,11 +95,23 @@ export function createChatRoutes(deps: ChatDeps): Hono {
   const now = deps.now ?? (() => new Date())
   const ctx = deps.tenant
 
+  /** Philo's own public origin: the lead portal's chat — ADR-0041, 19.1c. */
+  function ownOrigin(): string | undefined {
+    try {
+      return new URL(ctx.urls.publicBaseUrl).origin
+    } catch {
+      return undefined
+    }
+  }
+
   async function allowed(c: Context): Promise<Record<string, string> | undefined> {
-    const origin = c.req.header('origin')
+    // A same-origin GET carries no Origin; the browser's own fetch metadata says where it came from.
+    const origin =
+      c.req.header('origin') ?? (c.req.header('sec-fetch-site') === 'same-origin' ? ownOrigin() : undefined)
     if (origin === undefined) return undefined
     const sites = await chatOrigins(ctx.db)
-    if (!sites.enabled || !sites.origins.includes(origin)) return undefined
+    if (!sites.enabled) return undefined
+    if (!sites.origins.includes(origin) && origin !== ownOrigin()) return undefined
     return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }
   }
 
@@ -128,8 +142,17 @@ export function createChatRoutes(deps: ChatDeps): Hono {
     if (cors === undefined) return c.body(null, 403)
     if (!starts.take(clientKey(c, deps.trustProxy))) return c.json({ error: 'too_many_requests' }, 429, cors)
     const input = (await body(c)) ?? {}
+    const origin = cors['Access-Control-Allow-Origin']!
+    if (origin === ownOrigin()) {
+      // Philo's own pages start a chat only from the portal, for the lead its link names.
+      const visit = typeof input['portal'] === 'string' ? await openPortal(ctx.db, input['portal'], now()) : undefined
+      if (visit === undefined) return c.json({ error: 'not_found' }, 404, cors)
+      const started = await startChat(ctx, { origin }, now())
+      const chat = await attachChat(ctx, started.chat, visit.leadId, now())
+      return c.json({ token: started.token, ...(await view(ctx, chat)) }, 201, cors)
+    }
     const visitorId = typeof input['visitorId'] === 'string' ? input['visitorId'] : undefined
-    const started = await startChat(ctx, { origin: cors['Access-Control-Allow-Origin']!, visitorId }, now())
+    const started = await startChat(ctx, { origin, visitorId }, now())
     return c.json({ token: started.token, ...(await view(ctx, started.chat)) }, 201, cors)
   })
 

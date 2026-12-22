@@ -17,9 +17,12 @@ export interface PortalRequests {
   /** Field keys of the stage's own funnel. */
   fields: string[]
   files: FileRequest[]
+  /** Meeting types offered as "Book a time" — 19.1c. */
+  meetings: number[]
 }
 
-export const EMPTY_REQUESTS: PortalRequests = { fields: [], files: [] }
+export const EMPTY_REQUESTS: PortalRequests = { fields: [], files: [], meetings: [] }
+export const MAX_OFFERED_MEETINGS = 10
 export const MAX_REQUESTED_FIELDS = 20
 export const MAX_REQUESTED_FILES = 10
 export const MAX_FILES_PER_REQUEST = 5
@@ -46,13 +49,19 @@ function text(raw: unknown, max: number): string | null | undefined {
   return value === '' ? null : value
 }
 
+/** Nothing asked and nothing offered. */
+export function isEmptyRequests(requests: PortalRequests): boolean {
+  return requests.fields.length === 0 && requests.files.length === 0 && requests.meetings.length === 0
+}
+
 /**
- * Validates what an admin sends. With `fieldKeys`, every requested field must
- * be one of them (the stage's own funnel); without, keys are kept as stored.
+ * Validates what an admin sends. With `known`, every requested field must be
+ * one of the stage funnel's keys and every meeting an existing meeting type;
+ * without, what is stored is kept as it is.
  */
 export function parsePortalRequests(
   raw: unknown,
-  fieldKeys: ReadonlySet<string> | undefined,
+  known: { fieldKeys: ReadonlySet<string>; meetingIds: ReadonlySet<number> } | undefined,
 ): { ok: true; value: PortalRequests } | { ok: false } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { ok: false }
   const input = raw as Record<string, unknown>
@@ -64,7 +73,7 @@ export function parsePortalRequests(
   const fields: string[] = []
   for (const key of rawFields) {
     if (typeof key !== 'string' || fields.includes(key)) return { ok: false }
-    if (fieldKeys !== undefined && !fieldKeys.has(key)) return { ok: false }
+    if (known !== undefined && !known.fieldKeys.has(key)) return { ok: false }
     fields.push(key)
   }
 
@@ -81,7 +90,15 @@ export function parsePortalRequests(
     if (typeof accept !== 'string' || !(FILE_ACCEPTS as readonly string[]).includes(accept)) return { ok: false }
     files.push({ id, label, help, accept: accept as FileAccept })
   }
-  return { ok: true, value: { fields, files } }
+  const rawMeetings = input['meetings'] ?? []
+  if (!Array.isArray(rawMeetings) || rawMeetings.length > MAX_OFFERED_MEETINGS) return { ok: false }
+  const meetings: number[] = []
+  for (const id of rawMeetings) {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || meetings.includes(id)) return { ok: false }
+    if (known !== undefined && !known.meetingIds.has(id)) return { ok: false }
+    meetings.push(id)
+  }
+  return { ok: true, value: { fields, files, meetings } }
 }
 
 /** The question id a requested field is answered under. */

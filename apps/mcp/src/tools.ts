@@ -1005,6 +1005,11 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
               )
               .max(10)
               .describe('Named files to ask the lead to upload.'),
+            meetings: z
+              .array(z.number().int().positive())
+              .max(10)
+              .default([])
+              .describe('Meeting type ids the portal offers as "Book a time".'),
           })
           .nullable()
           .optional()

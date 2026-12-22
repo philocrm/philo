@@ -157,6 +157,12 @@ export const es: PartialCatalog = {
     andMore: '{names} y {count} más',
   },
   portal: {
+    meetingsHeading: 'Tus citas',
+    cancelMeeting: 'Cancelar',
+    otherTime: 'Reservar otra hora',
+    bookType: 'Reservar una hora: {name}',
+    messageHeading: 'Escríbenos',
+    messageBody: 'Usa el botón de chat al pie de esta página. Te respondemos ahí mismo.',
     neededHeading: 'Lo que aún necesitamos',
     neededIntro: 'Lo que puedas enviar ahora nos ahorra ir y venir. Deja en blanco lo que aún no tengas.',
     send: 'Enviar',

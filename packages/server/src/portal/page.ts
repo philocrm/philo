@@ -3,6 +3,7 @@ import type { FormQuestion } from '../forms/definition.ts'
 import { escapeHtml, formStyles, questionsHtml } from '../forms/page.ts'
 import { translator } from '../i18n/catalog.ts'
 import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
+import type { PortalMeetings } from './meetings.ts'
 import type { PortalStatus } from './service.ts'
 
 /*
@@ -13,7 +14,7 @@ import type { PortalStatus } from './service.ts'
 const STYLE = `${formStyles()}
 h2{font-size:1.1rem;margin:1.5rem 0 .5rem}.business{margin:0 0 1rem;color:#5b6170;font-size:.9rem}
 .status{border-left:4px solid #2457d6;padding:.25rem 0 .25rem 1rem;margin:0 0 1rem}.status strong{display:block;font-size:1.1rem}
-.status p{margin:.25rem 0 0;white-space:pre-line}a{color:#2457d6}.sent{color:#1d6b35;font-weight:600}`
+.status p{margin:.25rem 0 0;white-space:pre-line}a{color:#2457d6}.sent{color:#1d6b35;font-weight:600}.meetings,.offers{padding:0;list-style:none}.meetings li,.offers li{margin:0 0 .75rem}`
 
 function shell(title: string, nonce: string, body: string, language: Language): string {
   return `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main></body></html>`
@@ -26,6 +27,34 @@ export interface PortalPageInput {
   status: PortalStatus
   /** The stage's open requests, if any — 19.1b. */
   needed?: PortalNeeded | undefined
+  /** Upcoming bookings and meeting types to book — 19.1c. */
+  meetings?: PortalMeetings | undefined
+  /** When the chat widget is on: it starts a chat already tied to this lead. */
+  chat?: { token: string; scriptUrl: string } | undefined
+}
+
+function meetingsHtml(meetings: PortalMeetings, language: Language): string {
+  if (meetings.upcoming.length === 0 && meetings.offers.length === 0) return ''
+  const t = translator(language)
+  const upcoming = meetings.upcoming
+    .map(
+      (meeting) =>
+        `<li><strong>${escapeHtml(meeting.name)}</strong><br>${escapeHtml(meeting.when)}<br><a href="${escapeHtml(meeting.cancelUrl)}">${escapeHtml(t('portal', 'cancelMeeting'))}</a>${
+          meeting.rebookUrl === null
+            ? ''
+            : ` · <a href="${escapeHtml(meeting.rebookUrl)}">${escapeHtml(t('portal', 'otherTime'))}</a>`
+        }</li>`,
+    )
+    .join('')
+  const offers = meetings.offers
+    .map(
+      (offer) =>
+        `<li><a href="${escapeHtml(offer.url)}">${escapeHtml(t('portal', 'bookType', { name: offer.name }))}</a></li>`,
+    )
+    .join('')
+  return `<h2>${escapeHtml(t('portal', 'meetingsHeading'))}</h2>${
+    upcoming === '' ? '' : `<ul class="meetings">${upcoming}</ul>`
+  }${offers === '' ? '' : `<ul class="offers">${offers}</ul>`}`
 }
 
 export interface PortalNeeded {
@@ -72,6 +101,10 @@ export function renderPortalPage(input: PortalPageInput): string {
     input.nonce,
     `${business}<h1>${escapeHtml(t('portal', 'title'))}</h1>${hello}<h2>${escapeHtml(t('portal', 'statusHeading'))}</h2>${status}${
       input.needed === undefined ? '' : neededHtml(input.needed, input.language)
+    }${input.meetings === undefined ? '' : meetingsHtml(input.meetings, input.language)}${
+      input.chat === undefined
+        ? ''
+        : `<h2>${escapeHtml(t('portal', 'messageHeading'))}</h2><p>${escapeHtml(t('portal', 'messageBody'))}</p><script nonce="${input.nonce}" src="${escapeHtml(input.chat.scriptUrl)}" data-portal="${escapeHtml(input.chat.token)}" async></script>`
     }`,
     input.language,
   )

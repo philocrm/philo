@@ -9,7 +9,10 @@ import { TokenBucket } from '../intake/rate-limit.ts'
 import { MAX_PAGE_BODY_BYTES } from '../intake/routes.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { renderPortalBusy, renderPortalGone, renderPortalPage } from './page.ts'
+import { readChatSettings } from '../chat/service.ts'
+import type { Language } from '../i18n/languages.ts'
 import { portalForm, submitPortalAnswers } from './answers.ts'
+import { portalMeetings } from './meetings.ts'
 import { openPortal, portalStatus } from './service.ts'
 
 /*
@@ -33,8 +36,16 @@ function nonce(): string {
   return randomBytes(16).toString('base64')
 }
 
-function html(c: Context, body: string, nonceValue: string, status: 200 | 400 | 404 | 413 | 429 = 200) {
+function html(
+  c: Context,
+  body: string,
+  nonceValue: string,
+  status: 200 | 400 | 404 | 413 | 429 = 200,
+  chat = false,
+) {
   const headers = pageHeaders({ nonce: nonceValue, origins: [], redirectUrl: null })
+  // The chat widget talks to Philo's own chat API — ADR-0041, 19.1c.
+  if (chat) headers['Content-Security-Policy'] = `${headers['Content-Security-Policy']}; connect-src 'self'`
   // The token is in the address: no other site may frame the page.
   headers['Content-Security-Policy'] = (headers['Content-Security-Policy'] ?? '').replace(
     /frame-ancestors [^;]*/,
@@ -48,6 +59,14 @@ export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
   const bucket = new TokenBucket({ capacity: BURST, refillPerSecond: REFILL_PER_SECOND })
   const now = () => deps.now?.() ?? new Date()
 
+  /** Meetings, and the chat widget when chat is on. */
+  async function pageExtras(leadId: number, token: string, language: Language) {
+    const meetings = await portalMeetings(deps.tenant, leadId, language, now())
+    const chatOn = (await readChatSettings(deps.tenant.db)).enabled
+    const scriptUrl = `${deps.tenant.urls.publicBaseUrl.replace(/\/+$/, '')}/chat.js`
+    return { meetings, chat: chatOn ? { token, scriptUrl } : undefined }
+  }
+
   routes.get('/:token', async (c) => {
     const n = nonce()
     const { businessName, leadLanguage: language } = await readEmailSettings(deps.tenant.db)
@@ -57,7 +76,8 @@ export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
     if (status === undefined) return html(c, renderPortalGone(n, language), n, 404)
     const form = await portalForm(deps.tenant.db, visit!.leadId)
     const needed = { action: c.req.path, questions: form.questions, fields: form.fields, sent: c.req.query('sent') === '1' }
-    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed }), n)
+    const extras = await pageExtras(visit!.leadId, c.req.param('token'), language)
+    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed, ...extras }), n, 200, !!extras.chat)
   })
 
   const limit = bodyLimit({
@@ -88,7 +108,8 @@ export function createPortalPageRoutes(deps: PortalPageDeps): Hono {
       values: result.values,
       errors: result.errors,
     }
-    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed }), n, 400)
+    const extras = await pageExtras(visit!.leadId, c.req.param('token'), language)
+    return html(c, renderPortalPage({ nonce: n, language, businessName, status, needed, ...extras }), n, 400, !!extras.chat)
   })
 
   return routes

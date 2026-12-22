@@ -464,10 +464,12 @@ export interface PortalFileRequest {
   accept: 'documents' | 'images' | 'any'
 }
 
-/** Field keys of the stage's own funnel, and named files. */
+/** Field keys of the stage's own funnel, named files, and meeting types to offer. */
 export interface PortalRequests {
   fields: string[]
   files: PortalFileRequest[]
+  /** Meeting type ids offered as "Book a time" on the portal. */
+  meetings: number[]
 }
 
 /** A lead's portal link — ADR-0041. */

@@ -263,7 +263,8 @@ export function StageColumn({
                 portalLabel !== '' ||
                 portalMessage !== '' ||
                 portalRequests.fields.length > 0 ||
-                portalRequests.files.length > 0
+                portalRequests.files.length > 0 ||
+                portalRequests.meetings.length > 0
               }>
               <summary>{translate('portal', 'stageSection')}</summary>
               <label className="field">

@@ -17,7 +17,7 @@ const funnel = (id: number, name: string, forms: string[] = []): FunnelRecord =>
   forms: forms.map((form, index) => ({ id: id * 10 + index, name: form, formKey: `k${id}${index}`, intakeUrl: '', hasPage: false, pageUrl: null })),
 })
 
-const stage = (id: number, name: string): StageRecord => ({ id, name, position: id, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, portalRequests: { fields: [], files: [] }, leadCount: 0 })
+const stage = (id: number, name: string): StageRecord => ({ id, name, position: id, isTerminal: false, askFieldId: null, portalLabel: null, portalMessage: null, portalRequests: { fields: [], files: [], meetings: [] }, leadCount: 0 })
 
 const field = (key: string, label: string, type: FieldDefinition['type'] = 'text'): FieldDefinition => ({
   id: 1,

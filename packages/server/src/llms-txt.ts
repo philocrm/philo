@@ -432,7 +432,8 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   it alive. Stages take \`portalLabel\` and \`portalMessage\` (PATCH
   /stages/{id}): what a lead sees as their status; empty shows a neutral line.
   \`portalRequests\` \`{ fields: [fieldKey], files: [{ id, label, help,
-  accept: documents|images|any }] }\` asks the lead for what is still missing;
+  accept: documents|images|any }], meetings: [bookingTypeId] }\` asks the lead
+  for what is still missing and offers those meeting types to book;
   answers land in the lead's fields and attachments, with a
   \`portal_answered\` timeline event (keys only; actor \`lead\`).
   Admins configure it at GET/PATCH /settings/portal: \`{ enabled, linkDays }\`.

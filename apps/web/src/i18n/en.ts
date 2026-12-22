@@ -1886,6 +1886,7 @@ export const en = {
     stageMessage: 'Note for the lead (optional)',
     askFields: 'Ask the lead for these answers',
     askFiles: 'Ask the lead for these files',
+    offerMeetings: 'Offer these meetings to book',
     fileDefault: 'Document',
     fileLabel: 'What to send',
     fileAccept: 'Kind of file',

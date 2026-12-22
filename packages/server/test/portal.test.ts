@@ -1,9 +1,19 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { leadAttachments, leadEvents, leads, portalLinks, settings, stages } from '../src/db/schema.ts'
+import {
+  bookings,
+  bookingTypes,
+  leadAttachments,
+  leadEvents,
+  leads,
+  portalLinks,
+  settings,
+  stages,
+  webChats,
+} from '../src/db/schema.ts'
 import { perTenant } from '../src/db/dialect.ts'
 import { openPortal, portalLinkContext, portalLinkForMessage } from '../src/portal/service.ts'
-import { cleanupTestApps, createTestApp, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
+import { cleanupTestApps, createTestApp, jsonPost, setupAdmin, TEST_PUBLIC_BASE_URL, type TestApp } from './support/app.ts'
 
 // The lead portal — ADR-0041.
 
@@ -185,7 +195,7 @@ describe('the lead portal', () => {
       )
       expect(patch.status).toBe(200)
       const { stage: saved } = (await patch.json()) as { stage: { portalRequests: unknown } }
-      expect(saved.portalRequests).toEqual(requests)
+      expect(saved.portalRequests).toEqual({ ...requests, meetings: [] })
       return stageId
     }
 
@@ -271,6 +281,88 @@ describe('the lead portal', () => {
       expect(await empty.text()).toContain('Fill in at least one answer or add a file.')
       const gone = await testApp.app.request(`/p/${'x'.repeat(43)}`, multipart([['field__years', '3']]))
       expect(gone.status).toBe(404)
+    })
+  })
+
+  describe('meetings and messages', () => {
+    async function meetingType(testApp: TestApp, leadId: number, slug: string, name: string): Promise<number> {
+      const stageId = await stageOf(testApp, leadId)
+      const [stage] = await testApp.db.select({ funnelId: stages.pipelineId }).from(stages).where(eq(stages.id, stageId))
+      const [type] = await testApp.db
+        .insert(bookingTypes)
+        .values({ pipelineId: stage!.funnelId, slug, name, durationMinutes: 30, availability: '{}' })
+        .returning({ id: bookingTypes.id })
+      return type!.id
+    }
+
+    it('lists upcoming meetings and offers the stage’s meeting types', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      const call = await meetingType(testApp, leadId, 'intro-call', 'Intro call')
+      const tour = await meetingType(testApp, leadId, 'site-tour', 'Site tour')
+      const startsAt = new Date(Date.now() + 3 * 86_400_000)
+      await testApp.db.insert(bookings).values({
+        typeId: call,
+        leadId,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 30 * 60_000),
+        status: 'booked',
+        uid: 'u1@philo',
+        cancelToken: 'cancel-token-1',
+        createdAt: new Date(),
+      })
+      const stageId = await stageOf(testApp, leadId)
+      const refused = await testApp.app.request(
+        `/api/v1/stages/${stageId}`,
+        send('PATCH', { portalRequests: { fields: [], files: [], meetings: [9999] } }, authorization),
+      )
+      expect(refused.status).toBe(400)
+      const patch = await testApp.app.request(
+        `/api/v1/stages/${stageId}`,
+        send('PATCH', { portalRequests: { fields: [], files: [], meetings: [tour] } }, authorization),
+      )
+      expect(patch.status).toBe(200)
+
+      const page = await (await testApp.app.request(await issue(testApp, authorization, leadId))).text()
+      expect(page).toContain('Your meetings')
+      expect(page).toContain('Intro call')
+      expect(page).toContain('/b/cancel/cancel-token-1')
+      expect(page).toMatch(/href="[^"]*\/b\/intro-call\?t=[^"]+">Book another time/)
+      expect(page).toMatch(/href="[^"]*\/b\/site-tour\?t=[^"]+">Book a time: Site tour/)
+      expect(page).not.toContain('Message us')
+    })
+
+    it('opens a chat already tied to the lead when chat is on', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      const on = await testApp.app.request('/api/v1/settings/chat', send('PATCH', { enabled: true }, authorization))
+      expect(on.status).toBe(200)
+      const path = await issue(testApp, authorization, leadId)
+      const token = path.split('/').at(-1)!
+      const res = await testApp.app.request(path)
+      const page = await res.text()
+      expect(page).toContain('Message us')
+      expect(page).toContain(`data-portal="${token}"`)
+      expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'")
+
+      const own = new URL(TEST_PUBLIC_BASE_URL).origin
+      const start = (body: unknown) =>
+        testApp.app.request('/api/chat', {
+          method: 'POST',
+          headers: { origin: own, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      expect((await start({})).status).toBe(404)
+      expect((await start({ portal: 'x'.repeat(43) })).status).toBe(404)
+      const started = await start({ portal: token })
+      expect(started.status).toBe(201)
+      const { token: chatToken } = (await started.json()) as { token: string }
+      const chats = await testApp.db.select({ leadId: webChats.leadId, origin: webChats.origin }).from(webChats)
+      expect(chats).toEqual([{ leadId, origin: own }])
+
+      // The widget's later reads come same-origin, without an Origin header.
+      const read = await testApp.app.request('/api/chat', {
+        headers: { 'sec-fetch-site': 'same-origin', 'x-philo-chat': chatToken },
+      })
+      expect(read.status).toBe(200)
     })
   })
 })

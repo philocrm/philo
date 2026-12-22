@@ -157,6 +157,12 @@ export const en = {
     andMore: '{names} and {count} more',
   },
   portal: {
+    meetingsHeading: 'Your meetings',
+    cancelMeeting: 'Cancel',
+    otherTime: 'Book another time',
+    bookType: 'Book a time: {name}',
+    messageHeading: 'Message us',
+    messageBody: 'Use the chat button at the bottom of this page. We reply right there.',
     neededHeading: 'What we still need',
     neededIntro: 'Anything you can send now saves a back-and-forth. Leave out what you do not have yet.',
     send: 'Send',
