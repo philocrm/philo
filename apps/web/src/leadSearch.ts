@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import {
   CHECKLIST_RESULTS,
   CHECKLIST_STATUSES,
@@ -134,25 +135,26 @@ const SLOT: Partial<Record<Kind, string>> = {
 }
 
 /** The operators the help list and the suggestions offer, in reading order. */
-export const OPERATOR_HELP: readonly { op: string; example: string; meaning: string; spam?: boolean }[] = [
-  { op: 'stage:', example: 'stage:"Phone screen"', meaning: 'A stage of the funnel in view' },
-  { op: 'funnel:', example: 'funnel:all', meaning: 'Another funnel, or all of them' },
-  { op: 'form:', example: 'form:Website', meaning: 'The form the lead came through' },
-  { op: 'next:', example: 'next:overdue', meaning: 'Next step: due, overdue, set or none' },
-  { op: 'no-contact:', example: 'no-contact:2d', meaning: 'No contact for a span: 48h, 2d, 1w' },
-  { op: 'no-reply:', example: 'no-reply:7d', meaning: 'No email reply for a span' },
-  { op: 'in-stage:', example: 'in-stage:1w', meaning: 'In the current stage for over a span' },
-  { op: 'source:', example: 'source:facebook', meaning: 'Ad source (utm_source)' },
-  { op: 'campaign:', example: 'campaign:winter', meaning: 'Ad campaign (utm_campaign)' },
-  { op: 'medium:', example: 'medium:cpc', meaning: 'Ad medium (utm_medium)' },
-  { op: 'after:', example: 'after:2026-11-01', meaning: 'Received on or after a date', spam: true },
-  { op: 'before:', example: 'before:2026-11-30', meaning: 'Received on or before a date', spam: true },
-  { op: 'newer:', example: 'newer:7d', meaning: 'Received within a span', spam: true },
-  { op: 'older:', example: 'older:30d', meaning: 'Received longer ago than a span', spam: true },
-  { op: 'checklist:', example: 'checklist:flag', meaning: 'Checklist: pass, flag, pending or none' },
-  { op: 'check.', example: 'check.cdl:pass', meaning: 'One checklist item: pass, flag or unknown' },
-  { op: 'f.', example: 'f.years:>=2', meaning: 'A field: f.key:value, a,b, >=, <=' },
-  { op: 'has:', example: 'has:issues', meaning: 'has:f.key, no:f.key, has:issues' },
+type OperatorHelp = { op: string; example: string; meaning: TranslationKey<'search'>; spam?: boolean }
+export const OPERATOR_HELP: readonly OperatorHelp[] = [
+  { op: 'stage:', example: 'stage:"Phone screen"', meaning: 'opStage' },
+  { op: 'funnel:', example: 'funnel:all', meaning: 'opFunnel' },
+  { op: 'form:', example: 'form:Website', meaning: 'opForm' },
+  { op: 'next:', example: 'next:overdue', meaning: 'opNext' },
+  { op: 'no-contact:', example: 'no-contact:2d', meaning: 'opNoContact' },
+  { op: 'no-reply:', example: 'no-reply:7d', meaning: 'opNoReply' },
+  { op: 'in-stage:', example: 'in-stage:1w', meaning: 'opInStage' },
+  { op: 'source:', example: 'source:facebook', meaning: 'opSource' },
+  { op: 'campaign:', example: 'campaign:winter', meaning: 'opCampaign' },
+  { op: 'medium:', example: 'medium:cpc', meaning: 'opMedium' },
+  { op: 'after:', example: 'after:2026-11-01', meaning: 'opAfter', spam: true },
+  { op: 'before:', example: 'before:2026-11-30', meaning: 'opBefore', spam: true },
+  { op: 'newer:', example: 'newer:7d', meaning: 'opNewer', spam: true },
+  { op: 'older:', example: 'older:30d', meaning: 'opOlder', spam: true },
+  { op: 'checklist:', example: 'checklist:flag', meaning: 'opChecklist' },
+  { op: 'check.', example: 'check.cdl:pass', meaning: 'opCheck' },
+  { op: 'f.', example: 'f.years:>=2', meaning: 'opField' },
+  { op: 'has:', example: 'has:issues', meaning: 'opHas' },
 ]
 
 /** What the list knows when it reads the box. `undefined` means still loading. */
@@ -226,14 +228,15 @@ function isCalendarDay(value: string): boolean {
 }
 
 /** What a field of each type takes, finishing a sentence that starts with its label. */
-const TYPE_NEEDS: Record<FieldDefinition['type'], string> = {
-  text: 'takes text.',
-  select: 'takes one of its choices.',
-  multi_select: 'takes one of its choices.',
-  number: 'is a number field, so it takes a number such as 3 or 2.5.',
-  date: 'is a date field, so it takes a date as YYYY-MM-DD.',
-  boolean: 'is a yes/no field, so it takes true or false.',
+const TYPE_NEED_KEYS: Record<FieldDefinition['type'], TranslationKey<'search'>> = {
+  text: 'needTextType',
+  select: 'needChoice',
+  multi_select: 'needChoice',
+  number: 'needNumber',
+  date: 'needDate',
+  boolean: 'needBool',
 }
+const typeNeeds = (type: FieldDefinition['type']) => translate('search', TYPE_NEED_KEYS[type])
 
 /**
  * A field value as the server reads it for the field's type
@@ -270,9 +273,9 @@ function offersChoice(definition: FieldDefinition, value: string): boolean {
 function boundMistake(definition: FieldDefinition | null, label: string, bound: string): string | undefined {
   if (definition === null) return undefined
   if (definition.type !== 'number' && definition.type !== 'date') {
-    return `${label} is not a number or date field, so it takes no >= or <=.`
+    return translate('search', 'noBound', { label })
   }
-  return valueOfType(definition.type, bound) === undefined ? `${label} ${TYPE_NEEDS[definition.type]}` : undefined
+  return valueOfType(definition.type, bound) === undefined ? `${label} ${typeNeeds(definition.type)}` : undefined
 }
 
 function sameName(a: string, b: string): boolean {
@@ -292,7 +295,9 @@ export function funnelInView(tokens: readonly SearchToken[], context: SearchCont
   if (sameName(token.value, 'all')) return { funnelId: undefined, token }
   if (context.funnels === undefined) return { funnelId: fallback, token }
   const funnel = context.funnels.find((candidate) => sameName(candidate.name, token.value))
-  if (funnel === undefined) return { funnelId: fallback, token, error: `No funnel is named “${token.value}”.` }
+  if (funnel === undefined) {
+    return { funnelId: fallback, token, error: translate('search', 'noFunnel', { value: token.value }) }
+  }
   return { funnelId: multi ? funnel.id : undefined, token }
 }
 
@@ -318,7 +323,8 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
   const inView = funnelInView(tokens, context)
   const oneFunnel = context.isSpam ? false : inView.funnelId !== undefined || (context.funnels?.length ?? 0) <= 1
   const funnelName =
-    context.funnels?.find((funnel) => funnel.id === inView.funnelId)?.name ?? context.funnels?.[0]?.name ?? 'this funnel'
+    context.funnels?.find((funnel) => funnel.id === inView.funnelId)?.name ?? context.funnels?.[0]?.name ??
+    translate('search', 'thisFunnel')
 
   function chip(token: SearchToken, label: string, error?: string) {
     chips.push({ start: token.start, end: token.end, label, error })
@@ -327,7 +333,7 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
 
   function needsOneFunnel(token: SearchToken, what: string): boolean {
     if (oneFunnel) return true
-    chip(token, what, `${what} needs one funnel. Add funnel:<name>, or pick one in the top bar.`)
+    chip(token, what, translate('search', 'needsOneFunnel', { what }))
     return false
   }
 
@@ -338,7 +344,7 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       return undefined
     }
     const found = context.fields.find((candidate) => candidate.key === key)
-    if (found === undefined) chip(token, `f.${key}`, `${funnelName} has no field “${key}”.`)
+    if (found === undefined) chip(token, `f.${key}`, translate('search', 'noFieldKey', { funnel: funnelName, key }))
     return found
   }
 
@@ -358,21 +364,21 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       const isField = op.startsWith('f.')
       const key = op.slice(isField ? 2 : 6)
       if (context.isSpam) {
-        chip(token, display, `${display} is not available in Spam.`)
+        chip(token, display, translate('search', 'notInSpam', { display }))
         continue
       }
       if (!FIELD_KEY_PATTERN.test(key)) {
-        chip(token, display, `“${key}” is not a ${isField ? 'field' : 'checklist'} key.`)
+        chip(token, display, translate('search', isField ? 'notFieldKey' : 'notChecklistKey', { key }))
         continue
       }
       if (!needsOneFunnel(token, display)) continue
       if (value === '') {
-        chip(token, display, `${display} needs a value.`)
+        chip(token, display, translate('search', 'needsValue', { display }))
         continue
       }
       if (!isField) {
         if (token.cmp !== ':' || !(CHECKLIST_RESULTS as readonly string[]).includes(value.toLowerCase())) {
-          chip(token, display, `A checklist item is pass, flag or unknown.`)
+          chip(token, display, translate('search', 'checkResult'))
           continue
         }
         if (context.checklist === undefined) {
@@ -381,16 +387,16 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
         }
         const item = context.checklist?.find((candidate) => candidate.key === key)
         if (context.checklist !== null && item === undefined) {
-          chip(token, display, `${funnelName}’s checklist has no item “${key}”.`)
+          chip(token, display, translate('search', 'noCheckItem', { funnel: funnelName, key }))
           continue
         }
         if (checks.some((check) => check.key === key)) {
-          chip(token, display, `check.${key} is given twice.`)
+          chip(token, display, translate('search', 'checkTwice', { key }))
           continue
         }
         const result = value.toLowerCase() as (typeof CHECKLIST_RESULTS)[number]
         checks.push({ key, result })
-        chip(token, `Check ${key}: ${result}`)
+        chip(token, translate('search', 'checkChip', { key, result }))
         continue
       }
       const definition = field(token, key)
@@ -420,20 +426,20 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
           .map((option) => option.trim())
           .filter((option) => option !== '')
         if (definition !== null && definition.type !== 'select' && definition.type !== 'multi_select') {
-          chip(token, display, `${label} takes one value. To match a comma, put the value in quotes.`)
+          chip(token, display, translate('search', 'oneValue', { label }))
           continue
         }
         const unknown = definition === null ? undefined : options.find((option) => !offersChoice(definition, option))
         if (unknown !== undefined) {
-          chip(token, display, `${label} has no choice named ${unknown}.`)
+          chip(token, display, translate('search', 'noChoice', { label, value: unknown }))
           continue
         }
         filter = { key, in: options }
-        described = `${label} is ${options.join(' or ')}`
+        described = translate('search', 'isOneOf', { label, options: options.join(translate('search', 'or')) })
       } else {
         const typed = definition === null ? value : valueOfType(definition.type, value)
         if (typed === undefined) {
-          chip(token, display, `${label} ${TYPE_NEEDS[definition!.type]}`)
+          chip(token, display, `${label} ${typeNeeds(definition!.type)}`)
           continue
         }
         if (definition !== null && (definition.type === 'select' || definition.type === 'multi_select') && !offersChoice(definition, value)) {
@@ -444,7 +450,7 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
         described = `${label}: ${value}`
       }
       if (fieldSlots.has(slot)) {
-        chip(token, display, `f.${key} is given twice.`)
+        chip(token, display, translate('search', 'fieldTwice', { key }))
         continue
       }
       fieldSlots.add(slot)
@@ -459,28 +465,31 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       chip(
         token,
         display,
-        `There is no ${op}: filter.${near === undefined ? '' : ` Did you mean ${near}:?`} To search for the text, put it in quotes.`,
+        translate('search', 'noFilter', {
+          op,
+          near: near === undefined ? '' : translate('search', 'didYouMean', { near }),
+        }),
       )
       continue
     }
     if (token.cmp !== ':') {
-      chip(token, display, `${op} takes ${op}:value.`)
+      chip(token, display, translate('search', 'takesForm', { op }))
       continue
     }
     if (value === '') {
-      chip(token, display, `${op}: needs a value.`)
+      chip(token, display, translate('search', 'opNeedsValue', { op }))
       continue
     }
     const datesOnly = ['after', 'before', 'newer', 'older'].includes(kind)
     if (context.isSpam && !datesOnly) {
-      chip(token, display, `${op}: is not available in Spam, which takes words and dates.`)
+      chip(token, display, translate('search', 'spamOnlyDates', { op }))
       continue
     }
     const slot = SLOT[kind]
     if (slot !== undefined) {
       const earlier = filled.get(slot)
       if (earlier !== undefined) {
-        chip(token, display, `${earlier}: and ${op}: cannot both be used. Keep one.`)
+        chip(token, display, translate('search', 'keepOne', { earlier, op }))
         continue
       }
       filled.set(slot, op)
@@ -490,7 +499,10 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       case 'funnel': {
         if (inView.error !== undefined) chip(token, display, inView.error)
         else if (context.funnels === undefined) pending = true
-        else chip(token, inView.funnelId === undefined && sameName(value, 'all') ? 'All funnels' : `Funnel: ${value}`)
+        else {
+          const all = inView.funnelId === undefined && sameName(value, 'all')
+          chip(token, all ? translate('search', 'allFunnels') : translate('search', 'funnelChip', { value }))
+        }
         break
       }
       case 'stage': {
@@ -501,11 +513,11 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
         }
         const stage = context.stages.find((candidate) => sameName(candidate.name, value))
         if (stage === undefined) {
-          chip(token, display, `${funnelName} has no stage named “${value}”.`)
+          chip(token, display, translate('search', 'noStage', { funnel: funnelName, value }))
           break
         }
         query.stageId = stage.id
-        chip(token, `Stage: ${stage.name}`)
+        chip(token, translate('search', 'stageChip', { name: stage.name }))
         break
       }
       case 'form': {
@@ -517,11 +529,11 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
           .filter((funnel) => inView.funnelId === undefined || funnel.id === inView.funnelId)
           .flatMap((funnel) => funnel.forms)
           .filter((form) => sameName(form.name, value))
-        if (forms.length === 0) chip(token, display, `No form is named “${value}”.`)
-        else if (forms.length > 1) chip(token, display, `Several funnels have a form named “${value}”. Add funnel:<name>.`)
+        if (forms.length === 0) chip(token, display, translate('search', 'noForm', { value }))
+        else if (forms.length > 1) chip(token, display, translate('search', 'severalForms', { value }))
         else {
           query.formId = forms[0]!.id
-          chip(token, `Form: ${forms[0]!.name}`)
+          chip(token, translate('search', 'formChip', { name: forms[0]!.name }))
         }
         break
       }
@@ -529,23 +541,24 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       case 'utmMedium':
       case 'utmCampaign': {
         if (value.length > MAX_UTM_LENGTH) {
-          chip(token, display, `${op}: takes at most ${MAX_UTM_LENGTH} characters.`)
+          chip(token, display, translate('search', 'utmMax', { op, max: MAX_UTM_LENGTH }))
           break
         }
         query[kind] = value
-        const name = { utmSource: 'Ad source', utmMedium: 'Ad medium', utmCampaign: 'Campaign' }[kind]
-        chip(token, `${name}: ${value}`)
+        const nameKey = ({ utmSource: 'adSource', utmMedium: 'adMedium', utmCampaign: 'campaign' } as const)[kind]
+        const name = translate('search', nameKey)
+        chip(token, translate('search', 'utmChip', { name, value }))
         break
       }
       case 'after':
       case 'before': {
         if (!isCalendarDay(value)) {
-          chip(token, display, `${op}: takes a date as YYYY-MM-DD.`)
+          chip(token, display, translate('search', 'dateForm', { op }))
           break
         }
         if (kind === 'after') query.createdAfter = value
         else query.createdBefore = value
-        chip(token, `Received on or ${kind} ${value}`)
+        chip(token, translate('search', kind === 'after' ? 'afterChip' : 'beforeChip', { value }))
         break
       }
       case 'newer':
@@ -555,51 +568,49 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
       case 'noReply': {
         const hours = parseSpan(value)
         if (hours === undefined) {
-          chip(token, display, `${op}: takes a span like 48h, 2d or 1w, up to a year.`)
+          chip(token, display, translate('search', 'spanForm', { op }))
           break
         }
         const span = spanWords(value)
         if (kind === 'newer') {
           query.createdAfter = new Date(now.getTime() - hours * 3_600_000).toISOString()
-          chip(token, `Received in the last ${span}`)
+          chip(token, translate('search', 'newerChip', { span }))
         } else if (kind === 'older') {
           query.createdBefore = new Date(now.getTime() - hours * 3_600_000).toISOString()
-          chip(token, `Received over ${span} ago`)
+          chip(token, translate('search', 'olderChip', { span }))
         } else if (kind === 'inStage') {
           query.inStageOver = hours
-          chip(token, `In stage over ${span}`)
+          chip(token, translate('search', 'inStageChip', { span }))
         } else if (kind === 'noContact') {
           query.noContactOver = hours
-          chip(token, `No contact for ${span}`)
+          chip(token, translate('search', 'noContactChip', { span }))
         } else {
           query.noReplyOver = hours
-          chip(token, `No reply for ${span}`)
+          chip(token, translate('search', 'noReplyChip', { span }))
         }
         break
       }
       case 'next': {
         const next = value.toLowerCase()
         if (!(NEXT_STEP_FILTERS as readonly string[]).includes(next)) {
-          chip(token, display, 'next: is due, overdue, set or none.')
+          chip(token, display, translate('search', 'nextForm'))
           break
         }
         query.nextStep = next as LeadQuery['nextStep']
         chip(
           token,
-          { due: 'Next step due or overdue', overdue: 'Next step overdue', set: 'Has a next step', none: 'No next step' }[
-            next as 'due'
-          ],
+          translate('search', NEXT_CHIPS[next as keyof typeof NEXT_CHIPS]),
         )
         break
       }
       case 'checklist': {
         const status = value.toLowerCase()
         if (!(CHECKLIST_STATUSES as readonly string[]).includes(status)) {
-          chip(token, display, 'checklist: is pass, flag, pending or none.')
+          chip(token, display, translate('search', 'checklistForm'))
           break
         }
         query.checklist = status as LeadQuery['checklist']
-        chip(token, `Checklist: ${status}`)
+        chip(token, translate('search', 'checklistChip', { status }))
         break
       }
       case 'has':
@@ -607,33 +618,34 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
         const target = value.toLowerCase()
         if (target === 'issues') {
           if (filled.has('issues')) {
-            chip(token, display, 'has:issues is given twice.')
+            chip(token, display, translate('search', 'issuesTwice'))
             break
           }
           filled.set('issues', op)
           query.fieldIssues = kind === 'has'
-          chip(token, kind === 'has' ? 'Answers that did not fit a field' : 'No answers that did not fit')
+          chip(token, translate('search', kind === 'has' ? 'issuesHas' : 'issuesNo'))
           break
         }
         if (!target.startsWith('f.')) {
-          chip(token, display, `${op}: takes f.<key> or issues.`)
+          chip(token, display, translate('search', 'hasForm', { op }))
           break
         }
         const key = target.slice(2)
         if (!FIELD_KEY_PATTERN.test(key)) {
-          chip(token, display, `“${key}” is not a field key.`)
+          chip(token, display, translate('search', 'notFieldKey', { key }))
           break
         }
         if (!needsOneFunnel(token, display)) break
         const definition = field(token, key)
         if (definition === undefined) break
         if (fieldSlots.has(`${key}?`)) {
-          chip(token, display, `has:/no: f.${key} is given twice.`)
+          chip(token, display, translate('search', 'hasTwice', { key }))
           break
         }
         fieldSlots.add(`${key}?`)
         fieldFilters.push({ key, empty: kind === 'no' })
-        chip(token, `${definition?.label ?? key} is ${kind === 'has' ? 'filled' : 'empty'}`)
+        const label = definition?.label ?? key
+        chip(token, translate('search', kind === 'has' ? 'filledChip' : 'emptyChip', { label }))
         break
       }
     }
@@ -661,12 +673,14 @@ export interface SuggestionList {
   items: Suggestion[]
 }
 
-const VALUES: Record<string, readonly { value: string; hint: string }[]> = {
+const NEXT_CHIPS = { due: 'nextDue', overdue: 'nextOverdue', set: 'nextSet', none: 'nextNone' } as const
+
+const VALUES: Record<string, readonly { value: string; hint: TranslationKey<'search'> | '' }[]> = {
   next: [
-    { value: 'due', hint: 'Due today or overdue' },
-    { value: 'overdue', hint: 'Overdue' },
-    { value: 'set', hint: 'Has a next step' },
-    { value: 'none', hint: 'No next step' },
+    { value: 'due', hint: 'hDue' },
+    { value: 'overdue', hint: 'hOverdue' },
+    { value: 'set', hint: 'hSet' },
+    { value: 'none', hint: 'hNone' },
   ],
   checklist: CHECKLIST_STATUSES.map((value) => ({ value, hint: '' })),
   'no-contact': [
@@ -715,7 +729,7 @@ export function suggest(text: string, caret: number, context: SearchContext): Su
     const ops = OPERATOR_HELP.filter((entry) => !context.isSpam || entry.spam === true)
     for (const entry of ops) {
       if (entry.op.startsWith(lower) && entry.op !== lower) {
-        items.push({ insert: entry.op, label: entry.op, hint: entry.meaning })
+        items.push({ insert: entry.op, label: entry.op, hint: translate('search', entry.meaning) })
       }
     }
     if (!context.isSpam && lower.startsWith('f.')) {
@@ -741,7 +755,7 @@ export function suggest(text: string, caret: number, context: SearchContext): Su
   }
   const op = token.op
   if (op === 'funnel') {
-    add('all', 'Every funnel')
+    add('all', translate('search', 'everyFunnel'))
     for (const funnel of context.funnels ?? []) add(funnel.name)
   } else if (op === 'stage') {
     for (const stage of context.stages ?? []) add(stage.name)
@@ -751,7 +765,7 @@ export function suggest(text: string, caret: number, context: SearchContext): Su
       if (inView === undefined || funnel.id === inView) for (const form of funnel.forms) add(form.name)
     }
   } else if (op === 'has' || op === 'no') {
-    if (op === 'has') add('issues', 'An answer did not fit a field')
+    if (op === 'has') add('issues', translate('search', 'issueHint'))
     for (const definition of fieldKeys) add(`f.${definition.key}`, definition.label)
   } else if (op.startsWith('check.')) {
     for (const result of CHECKLIST_RESULTS) add(result)
@@ -763,7 +777,9 @@ export function suggest(text: string, caret: number, context: SearchContext): Su
     }
     for (const option of definition?.options ?? []) add(option.value, option.label)
   } else {
-    for (const entry of VALUES[op] ?? []) add(entry.value, entry.hint || undefined)
+    for (const entry of VALUES[op] ?? []) {
+      add(entry.value, entry.hint === '' ? undefined : translate('search', entry.hint))
+    }
   }
   return items.length === 0 ? undefined : { start: token.start, end: token.end, items: items.slice(0, MAX_SUGGESTIONS) }
 }

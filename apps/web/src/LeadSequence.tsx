@@ -1,28 +1,31 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchLeadSequence, sequenceErrorMessage, stopLeadSequence, type LeadSequenceRun } from './api.ts'
 import { formatDateTime } from './format.ts'
 import { useResource } from './useResource.ts'
 
 /** Why a run ended, in words — ADR-0035. */
-const STOP_REASONS: Record<string, string> = {
-  stage_changed: 'the lead moved to another stage',
-  replied: 'the lead replied',
-  unreachable: 'the lead cannot be reached on the step’s channel',
-  spam: 'the lead was marked as spam',
-  render_failed: 'a step could not be filled in',
-  stopped_by_person: 'someone stopped it',
-  sequence_off: 'the sequence was turned off',
+const STOP_REASONS: Record<string, TranslationKey<'sequence'>> = {
+  stage_changed: 'rStage',
+  replied: 'rReplied',
+  unreachable: 'rUnreachable',
+  spam: 'rSpam',
+  render_failed: 'rRender',
+  stopped_by_person: 'rPerson',
+  sequence_off: 'rOff',
 }
 
 export function runSummary(run: LeadSequenceRun): string {
-  const taken = `${run.stepsTaken} of ${run.steps} ${run.steps === 1 ? 'step' : 'steps'} done`
+  // The plural follows the total: "1 of 3 steps done".
+  const taken = translate('sequence', 'taken', { count: run.steps, done: run.stepsTaken })
   if (run.status === 'active') {
     return run.nextAt === null
-      ? `${taken}. The next step is being prepared.`
-      : `${taken}. Next step ${formatDateTime(run.nextAt)}.`
+      ? translate('sequence', 'preparing', { taken })
+      : translate('sequence', 'nextAt', { taken, when: formatDateTime(run.nextAt) })
   }
-  if (run.status === 'done') return `Finished: ${taken}.`
-  return `Stopped because ${STOP_REASONS[run.stopReason ?? ''] ?? 'it was stopped'}. ${taken}.`
+  if (run.status === 'done') return translate('sequence', 'finished', { taken })
+  const reason = STOP_REASONS[run.stopReason ?? '']
+  return translate('sequence', 'stopped', { reason: translate('sequence', reason ?? 'rDefault'), taken })
 }
 
 export interface LeadSequencePanelProps {
@@ -60,7 +63,7 @@ export function LeadSequencePanel({ leadId, version }: LeadSequencePanelProps) {
 
   return (
     <div className="panel lead-sequence">
-      <h2>Follow-ups</h2>
+      <h2>{translate('sequence', 'title')}</h2>
       <p role="status">{runSummary(current)}</p>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -70,7 +73,7 @@ export function LeadSequencePanel({ leadId, version }: LeadSequencePanelProps) {
       {current.status === 'active' && (
         <div className="row-actions">
           <button type="button" disabled={busy} onClick={() => void handleStop()}>
-            Stop follow-ups
+            {translate('sequence', 'stop')}
           </button>
         </div>
       )}

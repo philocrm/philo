@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -73,7 +74,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
     try {
       const stored = await sendLeadChat(leadId, channel.channel, body)
       setBody('')
-      if (stored.status === 'draft') setNotice('Saved as a draft: it goes once someone approves it below.')
+      if (stored.status === 'draft') setNotice(translate('chats', 'savedDraft'))
       onSent()
     } catch (caught) {
       setError(caught)
@@ -115,21 +116,18 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
         <h3>{title}</h3>
         {channel.capabilities.firstContact === 'lead_first' ? (
           <>
-            <p className="hint">
-              The lead has to start the chat. Send them this link, by email or text; their chat is filed here once they
-              tap it.
-            </p>
+            <p className="hint">{translate('chats', 'startHint')}</p>
             {link === undefined ? (
               channel.channel === 'telegram' && (
                 <button type="button" className="secondary" disabled={busy} onClick={() => void handleLink()}>
-                  Get a start link
+                  {translate('chats', 'startLink')}
                 </button>
               )
             ) : (
               <p className="chat-link">
                 <code>{link}</code>{' '}
                 <button type="button" className="link-button" onClick={() => void navigator.clipboard?.writeText(link)}>
-                  Copy
+                  {translate('chats', 'copy')}
                 </button>
               </p>
             )}
@@ -137,7 +135,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
         ) : (
           <form
             className="chat-address"
-            aria-label={`Address on ${name}`}
+            aria-label={translate('chats', 'addressOn', { name })}
             onSubmit={(event) => {
               event.preventDefault()
               void handleAddress()
@@ -153,7 +151,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
               />
             </label>
             <button type="submit" className="secondary" disabled={busy || address.trim() === ''}>
-              Save
+              {translate('chats', 'save')}
             </button>
           </form>
         )}
@@ -165,9 +163,9 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
   return (
     <section className="lead-chat" aria-label={name}>
       <h3>{title}</h3>
-      <form className="message-form" aria-label={`Write on ${name}`} onSubmit={handleSend}>
+      <form className="message-form" aria-label={translate('chats', 'writeOn', { name })} onSubmit={handleSend}>
         <label className="field">
-          <span className="field-label">Message</span>
+          <span className="field-label">{translate('chats', 'message')}</span>
           <textarea
             value={body}
             rows={3}
@@ -183,7 +181,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy || body.trim() === ''}>
-            {busy ? 'Sending…' : `Send on ${name}`}
+            {busy ? translate('chats', 'sending') : translate('chats', 'sendOn', { name })}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bookingErrorMessage, cancelBooking, fetchLeadBookingLinks, fetchLeadBookings, type Booking } from './api.ts'
 import { formatDateTime } from './format.ts'
@@ -32,7 +33,7 @@ export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
   async function handleCancel(booking: Booking) {
     if (
       !globalThis.confirm(
-        `Cancel the ${booking.typeName} on ${formatDateTime(booking.startsAt)}? The lead gets an email that removes it from their calendar.`,
+        translate('bookings', 'cancelConfirm', { type: booking.typeName, when: formatDateTime(booking.startsAt) }),
       )
     )
       return
@@ -60,7 +61,7 @@ export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
   const now = Date.now()
   return (
     <div className="panel lead-bookings">
-      <h2>Meetings</h2>
+      <h2>{translate('bookings', 'title')}</h2>
       {meetings.length > 0 && (
         <ul className="lead-bookings-list">
           {meetings.map((booking) => {
@@ -73,7 +74,7 @@ export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
                 </span>
                 {upcoming && (
                   <button type="button" disabled={busy !== undefined} onClick={() => void handleCancel(booking)}>
-                    Cancel meeting
+                    {translate('bookings', 'cancel')}
                   </button>
                 )}
               </li>
@@ -88,13 +89,15 @@ export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
       )}
       {own.length > 0 && (
         <>
-          <p className="hint">The lead's own links book as them, without asking for their details.</p>
+          <p className="hint">{translate('bookings', 'ownLinks')}</p>
           <ul className="lead-bookings-links">
             {own.map((link) => (
               <li key={link.typeId}>
                 <span>{link.name}</span>
                 <button type="button" onClick={() => void handleCopy(link.typeId, link.url)}>
-                  {copied === link.typeId ? 'Copied' : `Copy ${link.name} link`}
+                  {copied === link.typeId
+                    ? translate('bookings', 'copied')
+                    : translate('bookings', 'copyLink', { name: link.name })}
                 </button>
               </li>
             ))}

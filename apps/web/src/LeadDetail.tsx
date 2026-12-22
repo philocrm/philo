@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { saveBlob } from './saveBlob.ts'
 import {
@@ -85,11 +86,11 @@ function usePeopleNames(): ReadonlyMap<number, string> | undefined {
   )
 }
 
-const CONTACT_KIND_LABELS: Record<ContactKind, string> = {
-  call: 'Call',
-  email: 'Email',
-  text: 'Text',
-  meeting: 'Meeting',
+const CONTACT_KIND_LABELS: Record<ContactKind, TranslationKey<'lead'>> = {
+  call: 'kindCall',
+  email: 'kindEmail',
+  text: 'kindText',
+  meeting: 'kindMeeting',
 }
 
 /** `<input type="datetime-local">` speaks the reader's own zone with no offset; the API wants one. */
@@ -216,14 +217,16 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
             {apiErrorMessage(lead.error)}
           </p>
           <p>
-            <Link to={missing ? '/' : `/leads/${leadId}`}>{missing ? 'Back to leads' : 'Try again'}</Link>
+            <Link to={missing ? '/' : `/leads/${leadId}`}>
+              {missing ? translate('lead', 'backToLeads') : translate('lead', 'tryAgain')}
+            </Link>
           </p>
         </section>
       )
     }
     return (
       <section className="screen">
-        <p className="empty">Loading…</p>
+        <p className="empty">{translate('lead', 'loading')}</p>
       </section>
     )
   }
@@ -232,10 +235,10 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
     return (
       <section className="screen">
         <p className="notice notice-error" role="alert">
-          This lead was just deleted.
+          {translate('lead', 'justDeleted')}
         </p>
         <p>
-          <Link to="/">Back to leads</Link>
+          <Link to="/">{translate('lead', 'backToLeads')}</Link>
         </p>
       </section>
     )
@@ -248,14 +251,16 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
   return (
     <section className="screen">
       <p className="breadcrumb">
-        <Link to={record.isSpam ? '/spam' : '/'}>← {record.isSpam ? 'Spam' : 'Leads'}</Link>
+        <Link to={record.isSpam ? '/spam' : '/'}>
+          ← {record.isSpam ? translate('shell', 'spam') : translate('shell', 'leads')}
+        </Link>
       </p>
 
       <header className="screen-head">
         <h1>{leadTitle(record)}</h1>
         {!record.isSpam && (funnels.data?.length ?? 0) > 1 && (
           <label className="field">
-            <span className="field-label">Funnel</span>
+            <span className="field-label">{translate('lead', 'funnel')}</span>
             <select
               value={String(record.funnelId)}
               disabled={busy}
@@ -271,7 +276,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
         )}
         {!record.isSpam && (
           <label className="field">
-            <span className="field-label">Stage</span>
+            <span className="field-label">{translate('lead', 'stage')}</span>
             <select
               value={String(record.stageId)}
               disabled={busy}
@@ -280,7 +285,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
                 // An option that is not a stage yet, picked before the funnel loaded.
                 if (!Number.isSafeInteger(stageId) || stageId <= 0) return
                 const target = stages.data?.find((stage) => stage.id === stageId)
-                const stageName = target?.name ?? 'stage'
+                const stageName = target?.name ?? translate('lead', 'stageWord')
                 // Cancelled at the email prompt: nothing moved, and the select
                 // snaps back to the stage the record still names.
                 void run(async () => (await stageMover.move(leadId, stageId, stageName, target?.askFieldId)) ?? fetchLead(leadId))
@@ -303,9 +308,9 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
 
       {record.isSpam && (
         <div className="notice notice-warn">
-          <p>Quarantined as spam. Nothing was emailed and nobody was notified.</p>
+          <p>{translate('lead', 'quarantined')}</p>
           <button type="button" disabled={busy} onClick={() => void run(() => promoteLead(leadId))}>
-            Not spam
+            {translate('lead', 'notSpam')}
           </button>
         </div>
       )}
@@ -323,37 +328,39 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
 
       <div className="panels">
         <div className="panel">
-          <h2>Contact</h2>
+          <h2>{translate('lead', 'contact')}</h2>
           <dl className="pairs">
-            <dt>Email</dt>
+            <dt>{translate('lead', 'email')}</dt>
             <dd>{record.email === null ? '—' : <a href={`mailto:${record.email}`}>{record.email}</a>}</dd>
-            <dt>Phone</dt>
+            <dt>{translate('lead', 'phone')}</dt>
             <dd>{record.phone === null ? '—' : <a href={`tel:${record.phone}`}>{record.phone}</a>}</dd>
-            <dt>Source</dt>
+            <dt>{translate('lead', 'source')}</dt>
             <dd>{record.source ?? '—'}</dd>
-            <dt>Received</dt>
+            <dt>{translate('lead', 'received')}</dt>
             <dd className="numeric">{formatDateTime(record.createdAt)}</dd>
             {!record.isSpam && (
               <>
-                <dt>In stage</dt>
+                <dt>{translate('lead', 'inStage')}</dt>
                 <dd className="numeric" title={formatDateTime(record.stageEnteredAt)}>
                   {formatElapsed(record.stageEnteredAt)}
                 </dd>
-                <dt>Last contact</dt>
+                <dt>{translate('lead', 'lastContact')}</dt>
                 <dd className="numeric" title={record.lastContactAt === null ? undefined : formatDateTime(record.lastContactAt)}>
-                  {record.lastContactAt === null ? 'None logged' : `${formatElapsed(record.lastContactAt)} ago`}
+                  {record.lastContactAt === null
+                    ? translate('lead', 'noneLogged')
+                    : translate('leads', 'ago', { time: formatElapsed(record.lastContactAt) })}
                 </dd>
               </>
             )}
-            <dt>Updated</dt>
+            <dt>{translate('lead', 'updated')}</dt>
             <dd className="numeric">{formatDateTime(record.updatedAt)}</dd>
           </dl>
         </div>
 
         <div className="panel">
-          <h2>Submitted answers</h2>
+          <h2>{translate('lead', 'answers')}</h2>
           {fieldEntries.length === 0 ? (
-            <p className="empty">The form sent nothing beyond the contact details.</p>
+            <p className="empty">{translate('lead', 'noAnswers')}</p>
           ) : (
             <dl className="pairs">
               {fieldEntries.map(([key, value]) => (
@@ -435,36 +442,36 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
       />
 
       <div className="panel">
-        <h2>Timeline</h2>
+        <h2>{translate('lead', 'timeline')}</h2>
         <form className="note-form" onSubmit={handleNote}>
           <label className="field">
-            <span className="field-label">Add a note</span>
+            <span className="field-label">{translate('lead', 'addANote')}</span>
             <textarea
               value={note}
               rows={3}
               maxLength={MAX_NOTE_LENGTH}
-              placeholder="What happened on the call?"
+              placeholder={translate('lead', 'notePlaceholder')}
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
           <div className="note-contact">
             <label className="field">
-              <span className="field-label">Contact</span>
+              <span className="field-label">{translate('lead', 'contact')}</span>
               <select
                 value={contactKind}
                 onChange={(event) => setContactKind(event.target.value as ContactKind | '')}
               >
-                <option value="">Not a contact</option>
+                <option value="">{translate('lead', 'notAContact')}</option>
                 {CONTACT_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
-                    {CONTACT_KIND_LABELS[kind]}
+                    {translate('lead', CONTACT_KIND_LABELS[kind])}
                   </option>
                 ))}
               </select>
             </label>
             {contactKind !== '' && (
               <label className="field">
-                <span className="field-label">When (blank for now)</span>
+                <span className="field-label">{translate('lead', 'when')}</span>
                 <input
                   type="datetime-local"
                   value={contactedAt}
@@ -478,7 +485,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
             <NoteNextStepFields current={record.nextStep} state={noteStep} onChange={setNoteStep} />
           )}
           <button type="submit" disabled={busy || note.trim() === ''}>
-            {busy ? 'Saving…' : 'Add note'}
+            {busy ? translate('lead', 'saving') : translate('lead', 'addNote')}
           </button>
         </form>
 
@@ -547,17 +554,15 @@ function AdOptOutPanel({ leadId }: { leadId: number }) {
 
   return (
     <div className="panel">
-      <h2>Ad platforms</h2>
+      <h2>{translate('lead', 'adPlatforms')}</h2>
       {done ? (
         <p className="notice notice-ok" role="status">
-          This person&rsquo;s email and phone are on the opt-out list. Nothing more about them goes to ad platforms,
-          even if they apply again.
+          {translate('lead', 'optedOut')}
         </p>
       ) : (
         <>
           <p className="muted">
-            If this person asked not to be shared with ad platforms, put their email and phone on the opt-out list.
-            It stays after the lead is deleted.
+            {translate('lead', 'optOutHint')}
           </p>
           {error !== undefined && (
             <p className="notice notice-error" role="alert">
@@ -565,7 +570,7 @@ function AdOptOutPanel({ leadId }: { leadId: number }) {
             </p>
           )}
           <button type="button" className="secondary" disabled={busy} onClick={() => void optOut()}>
-            {busy ? 'Adding…' : 'Don’t share with ad platforms'}
+            {busy ? translate('lead', 'adding') : translate('lead', 'dontShare')}
           </button>
         </>
       )}
@@ -587,10 +592,10 @@ function DeletePanel({ busy, onDelete }: { busy: boolean; onDelete: () => Promis
   if (!open) {
     return (
       <div className="panel">
-        <h2>Delete lead</h2>
-        <p className="muted">Erases this lead and everything held about it. To close it out instead, move it to a final stage.</p>
+        <h2>{translate('lead', 'deleteLead')}</h2>
+        <p className="muted">{translate('lead', 'deleteHint')}</p>
         <button type="button" className="danger" disabled={busy} onClick={() => setOpen(true)}>
-          Delete lead…
+          {translate('lead', 'deleteLeadEllipsis')}
         </button>
       </div>
     )
@@ -604,13 +609,12 @@ function DeletePanel({ busy, onDelete }: { busy: boolean; onDelete: () => Promis
         if (typed.trim().toLowerCase() === DELETE_CONFIRMATION) void onDelete()
       }}
     >
-      <h2>Delete lead</h2>
+      <h2>{translate('lead', 'deleteLead')}</h2>
       <p className="notice notice-error">
-        This erases the contact details, answers, details, timeline and files for good. It cannot be undone,
-        and backups taken before now still hold them.
+        {translate('lead', 'deleteWarning')}
       </p>
       <label className="field">
-        <span className="field-label">Type {DELETE_CONFIRMATION} to confirm</span>
+        <span className="field-label">{translate('lead', 'typeToConfirm', { word: DELETE_CONFIRMATION })}</span>
         <input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
       </label>
       <div className="delete-actions">
@@ -619,7 +623,7 @@ function DeletePanel({ busy, onDelete }: { busy: boolean; onDelete: () => Promis
           className="danger"
           disabled={busy || typed.trim().toLowerCase() !== DELETE_CONFIRMATION}
         >
-          {busy ? 'Deleting…' : 'Delete for good'}
+          {busy ? translate('lead', 'deleting') : translate('lead', 'deleteForGood')}
         </button>
         <button
           type="button"
@@ -629,7 +633,7 @@ function DeletePanel({ busy, onDelete }: { busy: boolean; onDelete: () => Promis
             setTyped('')
           }}
         >
-          Cancel
+          {translate('lead', 'cancel')}
         </button>
       </div>
     </form>
@@ -662,9 +666,9 @@ function DetailsPanel({ details, busy, onChange }: DetailsPanelProps) {
 
   return (
     <div className="panel">
-      <h2>Details</h2>
+      <h2>{translate('lead', 'details')}</h2>
       {entries.length === 0 ? (
-        <p className="empty">Nothing added since the lead came in.</p>
+        <p className="empty">{translate('lead', 'noDetails')}</p>
       ) : (
         <dl className="pairs">
           {entries.map(([name, stored]) => (
@@ -676,10 +680,10 @@ function DetailsPanel({ details, busy, onChange }: DetailsPanelProps) {
                   type="button"
                   className="link-button"
                   disabled={busy}
-                  aria-label={`Remove ${humanizeKey(name)}`}
+                  aria-label={translate('lead', 'removeNamed', { name: humanizeKey(name) })}
                   onClick={() => void onChange({ [name]: null })}
                 >
-                  Remove
+                  {translate('lead', 'remove')}
                 </button>
               </dd>
             </div>
@@ -688,7 +692,7 @@ function DetailsPanel({ details, busy, onChange }: DetailsPanelProps) {
       )}
       <form className="detail-form" onSubmit={handleAdd}>
         <label className="field">
-          <span className="field-label">Name</span>
+          <span className="field-label">{translate('lead', 'name')}</span>
           <input
             value={key}
             maxLength={MAX_DETAIL_KEY_LENGTH}
@@ -697,11 +701,11 @@ function DetailsPanel({ details, busy, onChange }: DetailsPanelProps) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Value</span>
+          <span className="field-label">{translate('lead', 'value')}</span>
           <input value={value} onChange={(event) => setValue(event.target.value)} />
         </label>
         <button type="submit" disabled={busy || key.trim() === '' || value.trim() === ''}>
-          Save detail
+          {translate('lead', 'saveDetail')}
         </button>
       </form>
     </div>
@@ -733,14 +737,15 @@ function AttachmentsPanel({ attachments, busy, onUpload, onDownload, onRemove, o
 
   function handleRemove(attachment: LeadAttachmentRecord) {
     // Removal deletes the bytes for good, so it asks first.
-    if (window.confirm(`Remove ${attachment.filename}? The file cannot be recovered.`)) void onRemove(attachment)
+    const question = translate('lead', 'removeFileConfirm', { name: attachment.filename })
+    if (window.confirm(question)) void onRemove(attachment)
   }
 
   return (
     <div className="panel">
-      <h2>Files</h2>
+      <h2>{translate('lead', 'files')}</h2>
       {attachments.length === 0 ? (
-        <p className="empty">No files attached.</p>
+        <p className="empty">{translate('lead', 'noFiles')}</p>
       ) : (
         <ul className="attachments">
           {attachments.map((attachment) => (
@@ -753,17 +758,17 @@ function AttachmentsPanel({ attachments, busy, onUpload, onDownload, onRemove, o
                 type="button"
                 className="link-button"
                 disabled={busy}
-                aria-label={`Remove ${attachment.filename}`}
+                aria-label={translate('lead', 'removeNamed', { name: attachment.filename })}
                 onClick={() => handleRemove(attachment)}
               >
-                Remove
+                {translate('lead', 'remove')}
               </button>
             </li>
           ))}
         </ul>
       )}
       <label className="field">
-        <span className="field-label">Attach a file</span>
+        <span className="field-label">{translate('lead', 'attachFile')}</span>
         <input type="file" disabled={busy} onChange={handleFile} />
       </label>
     </div>
@@ -771,20 +776,20 @@ function AttachmentsPanel({ attachments, busy, onUpload, onDownload, onRemove, o
 }
 
 /** What each captured attribution key is called on the lead page, in reading order — ADR-0018. */
-const ATTRIBUTION_LABELS: ReadonlyArray<[keyof Attribution, string]> = [
-  ['utmSource', 'Source'],
-  ['utmMedium', 'Medium'],
-  ['utmCampaign', 'Campaign'],
-  ['utmTerm', 'Term'],
-  ['utmContent', 'Content'],
-  ['referrerHost', 'Referred by'],
-  ['landingPath', 'Landing page'],
-  ['fbclid', 'Meta ad click'],
-  ['gclid', 'Google ad click'],
-  ['gbraid', 'Google ad click (iOS app)'],
-  ['wbraid', 'Google ad click (iOS web)'],
-  ['ttclid', 'TikTok ad click'],
-  ['liFatId', 'LinkedIn ad click'],
+const ATTRIBUTION_LABELS: ReadonlyArray<[keyof Attribution, TranslationKey<'lead'>]> = [
+  ['utmSource', 'attrSource'],
+  ['utmMedium', 'attrMedium'],
+  ['utmCampaign', 'attrCampaign'],
+  ['utmTerm', 'attrTerm'],
+  ['utmContent', 'attrContent'],
+  ['referrerHost', 'attrReferrer'],
+  ['landingPath', 'attrLanding'],
+  ['fbclid', 'attrFbclid'],
+  ['gclid', 'attrGclid'],
+  ['gbraid', 'attrGbraid'],
+  ['wbraid', 'attrWbraid'],
+  ['ttclid', 'attrTtclid'],
+  ['liFatId', 'attrLiFatId'],
 ]
 
 /**
@@ -797,20 +802,20 @@ function AttributionPanel({ attribution }: { attribution: Attribution }) {
   if (rows.length === 0) return null
   return (
     <div className="panel">
-      <h2>Where they came from</h2>
+      <h2>{translate('lead', 'whereFrom')}</h2>
       <dl className="pairs">
         {rows.map(([key, label]) => {
           const value = attribution[key]!
           const isClickId = key !== 'landingPath' && key !== 'referrerHost' && !key.startsWith('utm')
           return (
             <div key={key} className="pair">
-              <dt>{label}</dt>
-              <dd title={isClickId ? value : undefined}>{isClickId ? 'Captured' : value}</dd>
+              <dt>{translate('lead', label)}</dt>
+              <dd title={isClickId ? value : undefined}>{isClickId ? translate('lead', 'captured') : value}</dd>
             </div>
           )
         })}
       </dl>
-      <p className="hint">The first page of the visit that ended in the form. Recorded once, at intake.</p>
+      <p className="hint">{translate('lead', 'landingHint')}</p>
     </div>
   )
 }
@@ -824,13 +829,18 @@ export function RelatedLeadsNotice({ related }: { related: RelatedLead[] }) {
   return (
     <div className="notice notice-ok related-leads" role="note">
       <p>
-        {related.length === 1 ? 'Another lead has' : `${related.length} other leads have`} the same contact details:
+        {translate('lead', 'related', { count: related.length })}
       </p>
       <ul>
         {related.map((other) => (
           <li key={other.id}>
-            <Link to={`/leads/${other.id}`}>{other.name ?? `Lead #${other.id}`}</Link>
-            {` — ${other.funnelName}, ${other.stageName}, ${formatDay(other.createdAt)} (same ${other.matchedOn.join(' and ')})`}
+            <Link to={`/leads/${other.id}`}>{other.name ?? translate('lead', 'leadHash', { id: other.id })}</Link>
+            {translate('lead', 'relatedLine', {
+              funnel: other.funnelName,
+              stage: other.stageName,
+              day: formatDay(other.createdAt),
+              matched: other.matchedOn.join(translate('lead', 'and')),
+            })}
           </li>
         ))}
       </ul>

@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useState, type FormEvent } from 'react'
 import { MAX_FIELD_TEXT_LENGTH, type FieldDefinition, type FieldSuggestion, type FieldValue } from './api.ts'
 import { aiRequestMessage } from './LeadBrief.tsx'
@@ -144,11 +145,11 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
 
   return (
     <div className="panel">
-      <h2>Fields</h2>
+      <h2>{translate('fields', 'title')}</h2>
       {suggest !== undefined && fields.length > 0 && (
         <div className="field-suggestions">
           <button type="button" className="secondary" disabled={suggesting || busy} onClick={() => void askForSuggestions()}>
-            {suggesting ? 'Reading…' : 'Suggest from messages'}
+            {suggesting ? translate('fields', 'reading') : translate('fields', 'suggest')}
           </button>
           {suggestError !== undefined && (
             <p className="notice notice-error" role="alert">
@@ -157,11 +158,11 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
           )}
           {suggestions !== undefined && suggestions.length === 0 && (
             <p className="hint" role="status">
-              Nothing to suggest: no empty field is stated plainly in what this lead wrote.
+              {translate('fields', 'nothing')}
             </p>
           )}
           {suggestions !== undefined && suggestions.length > 0 && (
-            <ul className="suggestion-list" aria-label="AI suggestions">
+            <ul className="suggestion-list" aria-label={translate('fields', 'aiSuggestions')}>
               {suggestions.map((suggestion) => (
                 <li key={suggestion.field}>
                   <span>
@@ -170,14 +171,14 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
                   </span>
                   <span className="row-actions">
                     <button type="button" onClick={() => applySuggestion(suggestion)}>
-                      Use
+                      {translate('fields', 'use')}
                     </button>
                     <button
                       type="button"
                       className="link-button"
                       onClick={() => setSuggestions((current) => current?.filter((entry) => entry !== suggestion))}
                     >
-                      Dismiss
+                      {translate('fields', 'dismiss')}
                     </button>
                   </span>
                 </li>
@@ -187,7 +188,7 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
         </div>
       )}
       {fields.length > 0 && (
-        <form className="fields fields-2" aria-label="Fields" onSubmit={handleSubmit}>
+        <form className="fields fields-2" aria-label={translate('fields', 'title')} onSubmit={handleSubmit}>
           {fields.map((field) => (
             <FieldInput
               key={field.id}
@@ -205,15 +206,15 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
           )}
           <div className="form-footer">
             <button type="submit" disabled={busy || (!changed && unsendable === undefined)}>
-              Save fields
+              {translate('fields', 'save')}
             </button>
           </div>
         </form>
       )}
       {extras.length > 0 && (
         <>
-          <h3>Other values</h3>
-          <p className="hint">Kept from a field that was removed or changed. They no longer fit this funnel's fields.</p>
+          <h3>{translate('fields', 'other')}</h3>
+          <p className="hint">{translate('fields', 'otherHint')}</p>
           <dl className="pairs">
             {extras.map(([key, value]) => (
               <div key={key} className="pair">
@@ -224,10 +225,12 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
                     type="button"
                     className="link-button"
                     disabled={busy}
-                    aria-label={`Clear ${defined.get(key)?.label ?? humanizeKey(key)}`}
+                    aria-label={translate('fields', 'clearNamed', {
+                      name: defined.get(key)?.label ?? humanizeKey(key),
+                    })}
                     onClick={() => void onSave({ [key]: null })}
                   >
-                    Clear
+                    {translate('fields', 'clear')}
                   </button>
                 </dd>
               </div>
@@ -249,7 +252,7 @@ export interface FieldInputProps {
 
 export function FieldInput({ field, draft, stored, issue, onChange }: FieldInputProps) {
   const note = issue ? (
-    <span className="hint field-issue">The form answer did not fit this field; it is kept under Submitted answers.</span>
+    <span className="hint field-issue">{translate('fields', 'noFit')}</span>
   ) : undefined
 
   if (field.type === 'multi_select') {
@@ -282,8 +285,8 @@ export function FieldInput({ field, draft, stored, issue, onChange }: FieldInput
   let input
   if (field.type === 'select' || field.type === 'boolean') {
     const options = field.type === 'boolean' ? [
-      { value: 'yes', label: 'Yes' },
-      { value: 'no', label: 'No' },
+      { value: 'yes', label: translate('common', 'yes') },
+      { value: 'no', label: translate('common', 'no') },
     ] : field.options
     input = (
       <select value={text} onChange={(event) => onChange(event.target.value)}>

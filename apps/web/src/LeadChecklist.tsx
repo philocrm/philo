@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useState, type FormEvent } from 'react'
 import {
   CHECKLIST_RESULTS,
@@ -10,18 +11,19 @@ import {
 } from './api.ts'
 import { actorLabel, formatDateTime, humanizeKey } from './format.ts'
 
-export const RESULT_LABELS: Record<ChecklistResult, string> = {
-  pass: 'Pass',
-  flag: 'Flag',
-  unknown: 'Not sure',
+const RESULT_KEYS: Record<ChecklistResult, TranslationKey<'checklist'>> = {
+  pass: 'rPass',
+  flag: 'rFlag',
+  unknown: 'rUnknown',
 }
-
-export const STATUS_LABELS: Record<ChecklistStatus, string> = {
-  pass: 'Passed',
-  flag: 'Flagged',
-  pending: 'In progress',
-  none: 'No checklist',
+const STATUS_KEYS: Record<ChecklistStatus, TranslationKey<'checklist'>> = {
+  pass: 'sPass',
+  flag: 'sFlag',
+  pending: 'sPending',
+  none: 'sNone',
 }
+const resultLabel = (result: ChecklistResult) => translate('checklist', RESULT_KEYS[result])
+const statusLabel = (status: ChecklistStatus) => translate('checklist', STATUS_KEYS[status])
 
 interface Draft {
   result: ChecklistResult | ''
@@ -90,10 +92,10 @@ export function LeadChecklistPanel({ items, checklist, status, busy, currentUser
     <div className="panel">
       <h2>
         Screening checklist{' '}
-        {items.length > 0 && <span className={`tag checklist-${status}`}>{STATUS_LABELS[status]}</span>}
+        {items.length > 0 && <span className={`tag checklist-${status}`}>{statusLabel(status)}</span>}
       </h2>
       {items.length > 0 && (
-        <form className="checklist" aria-label="Screening checklist" onSubmit={handleSubmit}>
+        <form className="checklist" aria-label={translate('checklist', 'title')} onSubmit={handleSubmit}>
           {items.map((item) => {
             const draft = draftOf(item.key)
             const stored = checklist[item.key]
@@ -109,19 +111,19 @@ export function LeadChecklistPanel({ items, checklist, status, busy, currentUser
                         checked={draft.result === result}
                         onChange={() => setDraft(item.key, { result })}
                       />
-                      {RESULT_LABELS[result]}
+                      {resultLabel(result)}
                     </label>
                   ))}
                   {draft.result !== '' && (
                     <button type="button" className="link-button" onClick={() => setDraft(item.key, { result: '', answer: '' })}>
-                      Clear
+                      {translate('checklist', 'clear')}
                     </button>
                   )}
                 </div>
                 {draft.result !== '' && (
                   <input
-                    aria-label={`What you found: ${item.question}`}
-                    placeholder="What you found (optional)"
+                    aria-label={translate('checklist', 'whatFoundNamed', { question: item.question })}
+                    placeholder={translate('checklist', 'whatFound')}
                     value={draft.answer}
                     maxLength={MAX_CHECKLIST_TEXT_LENGTH}
                     onChange={(event) => setDraft(item.key, { answer: event.target.value })}
@@ -129,7 +131,7 @@ export function LeadChecklistPanel({ items, checklist, status, busy, currentUser
                 )}
                 {stored !== undefined && (
                   <span className="hint">
-                    {RESULT_LABELS[stored.result]} · {actorLabel(stored.by, currentUserId, people)}
+                    {resultLabel(stored.result)} · {actorLabel(stored.by, currentUserId, people)}
                     {stored.at === '' ? '' : `, ${formatDateTime(stored.at)}`}
                   </span>
                 )}
@@ -138,32 +140,32 @@ export function LeadChecklistPanel({ items, checklist, status, busy, currentUser
           })}
           <div className="form-footer">
             <button type="submit" disabled={busy || !changed}>
-              Save checklist
+              {translate('checklist', 'save')}
             </button>
           </div>
         </form>
       )}
       {stale.length > 0 && (
         <>
-          <h3>Removed items</h3>
-          <p className="hint">Results kept from items no longer on this funnel's checklist. They do not count.</p>
+          <h3>{translate('checklist', 'removed')}</h3>
+          <p className="hint">{translate('checklist', 'removedHint')}</p>
           <dl className="pairs">
             {stale.map(([key, entry]) => (
               <div key={key} className="pair">
                 <dt>{humanizeKey(key)}</dt>
                 <dd className="pair-value">
                   <span>
-                    {RESULT_LABELS[entry.result]}
+                    {resultLabel(entry.result)}
                     {entry.answer === null ? '' : ` · ${entry.answer}`}
                   </span>
                   <button
                     type="button"
                     className="link-button"
                     disabled={busy}
-                    aria-label={`Remove ${humanizeKey(key)}`}
+                    aria-label={translate('lead', 'removeNamed', { name: humanizeKey(key) })}
                     onClick={() => void onSave({ [key]: null })}
                   >
-                    Remove
+                    {translate('checklist', 'remove')}
                   </button>
                 </dd>
               </div>

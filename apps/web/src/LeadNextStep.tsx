@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useState, type FormEvent } from 'react'
 import { MAX_NEXT_STEP_NOTE_LENGTH, type NextStep, type NextStepPatch, type NextStepSuggestion } from './api.ts'
 import { aiRequestMessage } from './LeadBrief.tsx'
@@ -17,8 +18,8 @@ export function joinAt(date: string, time: string): string | undefined {
 
 /** The badge a next step wears in the list and on the lead. */
 export function NextStepBadge({ nextStep }: { nextStep: NextStep }) {
-  if (nextStep.overdue) return <span className="tag tag-overdue">Overdue</span>
-  if (nextStep.due) return <span className="tag tag-due">Today</span>
+  if (nextStep.overdue) return <span className="tag tag-overdue">{translate('nextStep', 'overdue')}</span>
+  if (nextStep.due) return <span className="tag tag-due">{translate('nextStep', 'today')}</span>
   return null
 }
 
@@ -53,7 +54,11 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
       setDate(found.at.slice(0, 10))
       setTime(found.at.slice(11, 16))
       setNote(found.note ?? '')
-      setReason(found.reason === '' ? 'Suggested by AI.' : `Suggested by AI: ${found.reason}`)
+      setReason(
+        found.reason === ''
+          ? translate('nextStep', 'suggestedBy')
+          : translate('nextStep', 'suggestedReason', { reason: found.reason }),
+      )
       setEditing(true)
     } catch (caught) {
       setSuggestError(caught)
@@ -64,13 +69,13 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
 
   const suggestButton = suggest !== undefined && (
     <button type="button" className="secondary" disabled={busy || suggesting} onClick={() => void handleSuggest()}>
-      {suggesting ? 'Thinking…' : 'Suggest with AI'}
+      {suggesting ? translate('nextStep', 'thinking') : translate('nextStep', 'suggest')}
     </button>
   )
   const suggestNotice =
     suggestError === 'nothing' ? (
       <p className="hint" role="status">
-        AI sees nothing owed to this lead right now.
+        {translate('nextStep', 'nothingOwed')}
       </p>
     ) : suggestError !== undefined ? (
       <p className="notice notice-error" role="alert">
@@ -95,7 +100,7 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
 
   return (
     <div className="panel next-step">
-      <h2>Next step</h2>
+      <h2>{translate('nextStep', 'title')}</h2>
       {editing ? (
         <form className="next-step-form" onSubmit={handleSave}>
           {reason !== undefined && (
@@ -104,29 +109,29 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
             </p>
           )}
           <label className="field">
-            <span className="field-label">Date</span>
+            <span className="field-label">{translate('nextStep', 'date')}</span>
             <input type="date" required value={date} onChange={(event) => setDate(event.target.value)} />
           </label>
           <label className="field">
-            <span className="field-label">Time (optional)</span>
+            <span className="field-label">{translate('nextStep', 'time')}</span>
             <input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
           </label>
           <label className="field">
-            <span className="field-label">What is owed</span>
+            <span className="field-label">{translate('nextStep', 'owed')}</span>
             <input
               type="text"
               value={note}
               maxLength={MAX_NEXT_STEP_NOTE_LENGTH}
-              placeholder="Call back about start date"
+              placeholder={translate('nextStep', 'placeholder')}
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
           <div className="row-actions">
             <button type="submit" disabled={busy || date === ''}>
-              {busy ? 'Saving…' : 'Save'}
+              {busy ? translate('nextStep', 'saving') : translate('nextStep', 'save')}
             </button>
             <button type="button" disabled={busy} onClick={() => setEditing(false)}>
-              Cancel
+              {translate('nextStep', 'cancel')}
             </button>
             {suggestButton}
           </div>
@@ -134,9 +139,9 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
         </form>
       ) : nextStep === null ? (
         <>
-          <p className="empty">Nothing promised yet.</p>
+          <p className="empty">{translate('nextStep', 'nothing')}</p>
           <button type="button" disabled={busy} onClick={startEditing}>
-            Set a next step
+            {translate('nextStep', 'set')}
           </button>
           {suggestButton}
           {suggestNotice}
@@ -149,10 +154,10 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
           {nextStep.note !== null && <p>{nextStep.note}</p>}
           <div className="row-actions">
             <button type="button" disabled={busy} onClick={() => void onSave(null)}>
-              Done, clear it
+              {translate('nextStep', 'clear')}
             </button>
             <button type="button" disabled={busy} onClick={startEditing}>
-              Change
+              {translate('nextStep', 'change')}
             </button>
             {suggestButton}
           </div>
@@ -196,7 +201,7 @@ export function NoteNextStepFields({ current, state, onChange }: NoteNextStepFie
   const replacing = state.date !== ''
   return (
     <fieldset className="note-next-step">
-      <legend>Next step</legend>
+      <legend>{translate('nextStep', 'title')}</legend>
       {current !== null && (
         <label className="check">
           <input
@@ -212,17 +217,19 @@ export function NoteNextStepFields({ current, state, onChange }: NoteNextStepFie
       )}
       <div className="note-next-step-fields">
         <label className="field">
-          <span className="field-label">{current === null ? 'Set one (optional)' : 'Or set the next one'}</span>
+          <span className="field-label">
+            {current === null ? translate('nextStep', 'setOptional') : translate('nextStep', 'orNext')}
+          </span>
           <input type="date" value={state.date} onChange={(event) => onChange({ ...state, date: event.target.value })} />
         </label>
         {replacing && (
           <>
             <label className="field">
-              <span className="field-label">Time (optional)</span>
+              <span className="field-label">{translate('nextStep', 'time')}</span>
               <input type="time" value={state.time} onChange={(event) => onChange({ ...state, time: event.target.value })} />
             </label>
             <label className="field">
-              <span className="field-label">What is owed</span>
+              <span className="field-label">{translate('nextStep', 'owed')}</span>
               <input
                 type="text"
                 value={state.note}

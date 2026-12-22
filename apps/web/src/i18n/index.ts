@@ -12,6 +12,8 @@ import { en, type Catalog, type Message } from './en.ts'
 export type { Language }
 export type Area = keyof Catalog
 type Values = Record<string, string | number>
+/** A key of one area, for tables of labels kept outside a component. */
+export type TranslationKey<A extends Area> = keyof Catalog[A] & string
 /** A catalog in another language: any area, any key, may be missing. */
 export type PartialCatalog = { [A in Area]?: { [K in keyof Catalog[A]]?: Message } }
 

@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useRef, useState, type FormEvent } from 'react'
 import {
   createLead,
@@ -166,17 +167,20 @@ export function FunnelBoard({ canConfigure, onSessionExpired }: FunnelBoardProps
     <section className="screen screen-wide">
       <header className="screen-head">
         <div className="screen-title">
-          <h1>{funnel?.name ?? 'Board'}</h1>
+          <h1>{funnel?.name ?? translate('shell', 'board')}</h1>
           <p className="count" aria-live="polite">
             {board.loading && board.data === undefined
-              ? 'Loading…'
-              : `${leadTotal} ${leadTotal === 1 ? 'lead' : 'leads'} in ${stages.length} ${stages.length === 1 ? 'stage' : 'stages'}`}
+              ? translate('common', 'loading')
+              : translate('board', 'inStages', {
+                  leads: translate('leads', 'count', { count: leadTotal }),
+                  stages: translate('board', 'stages', { count: stages.length }),
+                })}
           </p>
         </div>
         {canConfigure && (
           <Link to="/funnel" className="button-link button-quiet">
             <SettingsIcon />
-            <span>Funnel settings</span>
+            <span>{translate('board', 'funnelSettings')}</span>
           </Link>
         )}
       </header>
@@ -218,15 +222,15 @@ export function FunnelBoard({ canConfigure, onSessionExpired }: FunnelBoardProps
             stage will land rather than somewhere in the page furniture.
             Stages are configuration — ADR-0012. */}
         {canConfigure && (
-          <section className="board-column board-add" aria-label="Add a stage">
+          <section className="board-column board-add" aria-label={translate('board', 'addAStage')}>
             {addingStage ? (
               <form className="stage-form" onSubmit={(event) => void handleCreateStage(event)}>
                 <label className="field">
-                  <span className="field-label">New stage</span>
+                  <span className="field-label">{translate('board', 'newStage')}</span>
                   <input
                     value={newName}
                     autoFocus
-                    placeholder="Stage name"
+                    placeholder={translate('board', 'stageName')}
                     maxLength={MAX_STAGE_NAME_LENGTH}
                     onChange={(event) => setNewName(event.target.value)}
                   />
@@ -237,21 +241,21 @@ export function FunnelBoard({ canConfigure, onSessionExpired }: FunnelBoardProps
                     checked={newTerminal}
                     onChange={(event) => setNewTerminal(event.target.checked)}
                   />
-                  <span>Terminal stage — where leads finish</span>
+                  <span>{translate('board', 'terminalHint')}</span>
                 </label>
                 <div className="stage-form-actions">
                   <button type="submit" disabled={busy || newName.trim() === ''}>
-                    Add stage
+                    {translate('board', 'addStage')}
                   </button>
                   <button type="button" disabled={busy} onClick={() => setAddingStage(false)}>
-                    Cancel
+                    {translate('board', 'cancel')}
                   </button>
                 </div>
               </form>
             ) : (
               <button type="button" className="board-add-button" disabled={busy} onClick={() => setAddingStage(true)}>
                 <PlusIcon />
-                <span>New stage</span>
+                <span>{translate('board', 'newStage')}</span>
               </button>
             )}
           </section>

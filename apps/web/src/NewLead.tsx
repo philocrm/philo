@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -79,9 +80,9 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
         <Link to="/">← Leads</Link>
       </p>
       <header className="screen-head">
-        <h1>New lead</h1>
+        <h1>{translate('newLead', 'title')}</h1>
       </header>
-      <p className="hint">For someone who got in touch some other way. No email is sent to them or to you.</p>
+      <p className="hint">{translate('newLead', 'hint')}</p>
 
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -90,15 +91,19 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
       )}
       {missingContact && (
         <p className="notice notice-error" role="alert">
-          Add an email address or a phone number, so there is a way to reach them.
+          {translate('newLead', 'needContact')}
         </p>
       )}
 
-      <form className="panel settings-cards new-lead-form" aria-label="New lead" onSubmit={(event) => void handleSubmit(event)}>
+      <form
+        className="panel settings-cards new-lead-form"
+        aria-label={translate('newLead', 'title')}
+        onSubmit={(event) => void handleSubmit(event)}
+      >
         <div className="fields fields-2">
           <FunnelPicker funnels={funnels.data ?? []} selected={funnelId} onChange={selectFunnel} disabled={busy} />
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">{translate('newLead', 'name')}</span>
             <input
               value={name}
               autoComplete="off"
@@ -107,7 +112,7 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">Email</span>
+            <span className="field-label">{translate('newLead', 'email')}</span>
             <input
               type="email"
               value={email}
@@ -117,7 +122,7 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">Phone</span>
+            <span className="field-label">{translate('newLead', 'phone')}</span>
             <input
               type="tel"
               value={phone}
@@ -127,16 +132,16 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">Source</span>
+            <span className="field-label">{translate('newLead', 'source')}</span>
             <input
               value={source}
-              placeholder="Phone call, referral…"
+              placeholder={translate('newLead', 'sourcePlaceholder')}
               maxLength={MAX_CONTACT_FIELD_LENGTH}
               onChange={(event) => setSource(event.target.value)}
             />
           </label>
           <label className="field">
-            <span className="field-label">Stage</span>
+            <span className="field-label">{translate('newLead', 'stage')}</span>
             <select
               value={chosenStage === undefined ? '' : String(chosenStage)}
               disabled={busy || stageList.length === 0}
@@ -152,7 +157,7 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
         </div>
         <div className="form-footer">
           <button type="submit" disabled={busy || funnelId === undefined}>
-            {busy ? 'Adding…' : 'Add lead'}
+            {busy ? translate('newLead', 'adding') : translate('newLead', 'add')}
           </button>
         </div>
       </form>

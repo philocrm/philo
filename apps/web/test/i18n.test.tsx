@@ -10,9 +10,36 @@ import { installFakeApi } from './support/fake-api.ts'
 // Translations — ADR-0040.
 
 /** Screens already moved to catalogs; a word typed straight into one fails here. */
-const TRANSLATED_SCREENS = ['AppShell.tsx', 'AccountMenu.tsx', 'Account.tsx', 'TwoStepSignIn.tsx']
+const TRANSLATED_SCREENS = [
+  'AppShell.tsx',
+  'AccountMenu.tsx',
+  'Account.tsx',
+  'TwoStepSignIn.tsx',
+  'LeadList.tsx',
+  'LeadDetail.tsx',
+  'LeadMessages.tsx',
+  'LeadNextStep.tsx',
+  'LeadFields.tsx',
+  'LeadChecklist.tsx',
+  'LeadBrief.tsx',
+  'LeadViews.tsx',
+  'LeadSearchBox.tsx',
+  'NewLead.tsx',
+  'LeadBookings.tsx',
+  'LeadChats.tsx',
+  'LeadSequence.tsx',
+  'LeadVisits.tsx',
+  'StageColumn.tsx',
+  'FunnelBoard.tsx',
+]
 /** Words that are the same in every language. */
-const ALLOWED = new Set(['Philo'])
+const ALLOWED = new Set(['Philo', 'start_date'])
+/** TypeScript between a generic's `>` and the next `<`, which the text pattern can't tell from markup. */
+/** Text between a `>` and the next `<`, after any leading punctuation. */
+const MARKUP_TEXT = /(?<![=-])>\s*[,.;:!?]*\s*([A-Za-z][^<>{}]*?)\s*</g
+/** Comments, which hold prose that is never shown. */
+const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm
+const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b/
 
 const slots = (message: Message) =>
   (typeof message === 'string' ? [message] : Object.values(message))
@@ -53,12 +80,12 @@ describe('catalogs', () => {
 describe('translated screens', () => {
   it('have no words typed straight into their markup', () => {
     for (const file of TRANSLATED_SCREENS) {
-      const source = readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8')
-      const text = [...source.matchAll(/(?<![=-])>\s*([A-Za-z][^<>{}]*?)\s*</g)].map((match) => match[1]!)
+      const source = readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8').replaceAll(COMMENT, '')
+      const text = [...source.matchAll(MARKUP_TEXT)].map((match) => match[1]!)
       const attributes = [
         ...source.matchAll(/\b(?:title|description|aria-label|ariaLabel|placeholder|label)="([^"]*[A-Za-z][^"]*)"/g),
       ].map((match) => match[1]!)
-      const found = [...text, ...attributes].filter((words) => !ALLOWED.has(words.trim()))
+      const found = [...text, ...attributes].filter((words) => !ALLOWED.has(words.trim()) && !TYPE_CODE.test(words))
       expect(found, file).toEqual([])
     }
   })

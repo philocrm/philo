@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchLeadVisits, type SiteVisit } from './api.ts'
 import { formatDateTime } from './format.ts'
@@ -31,7 +32,7 @@ export function LeadVisitsPanel({ leadId, version }: LeadVisitsPanelProps) {
   const shown = all ? rows : rows.slice(0, FIRST_VISITS)
   return (
     <div className="panel lead-visits">
-      <h2>Website visits</h2>
+      <h2>{translate('visits', 'title')}</h2>
       <ul className="lead-visits-list">
         {shown.map((visit) => (
           <li key={visit.id}>
@@ -50,7 +51,9 @@ export function LeadVisitsPanel({ leadId, version }: LeadVisitsPanelProps) {
                     <code>{page.path}</code>
                   </li>
                 ))}
-                {visit.pageCount > visit.pages.length && <li>{`and ${visit.pageCount - visit.pages.length} more`}</li>}
+                {visit.pageCount > visit.pages.length && (
+                  <li>{translate('visits', 'andMore', { count: visit.pageCount - visit.pages.length })}</li>
+                )}
               </ol>
             )}
           </li>
@@ -58,7 +61,7 @@ export function LeadVisitsPanel({ leadId, version }: LeadVisitsPanelProps) {
       </ul>
       {rows.length > FIRST_VISITS && !all && (
         <button type="button" onClick={() => setAll(true)}>
-          {`Show all ${rows.length} visits`}
+          {translate('visits', 'showAll', { count: rows.length })}
         </button>
       )}
     </div>
@@ -67,8 +70,13 @@ export function LeadVisitsPanel({ leadId, version }: LeadVisitsPanelProps) {
 
 /** "3 pages, landed on /pricing from news.example.org (utm: winter)". */
 export function visitSummary(visit: SiteVisit): string {
-  const pages = visit.pageCount === 1 ? '1 page' : `${visit.pageCount} pages`
-  const from = visit.referrerHost === null ? '' : ` from ${visit.referrerHost}`
+  const pages = translate('visits', 'pages', { count: visit.pageCount })
+  const from = visit.referrerHost === null ? '' : translate('visits', 'fromHost', { host: visit.referrerHost })
   const campaign = visit.attribution.utmCampaign ?? visit.attribution.utmSource
-  return `${pages}, landed on ${visit.landingPath}${from}${campaign === undefined ? '' : ` (${campaign})`}`
+  return translate('visits', 'summary', {
+    pages,
+    path: visit.landingPath,
+    from,
+    campaign: campaign === undefined ? '' : ` (${campaign})`,
+  })
 }

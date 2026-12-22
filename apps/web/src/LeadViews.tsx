@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useState, type FormEvent } from 'react'
 import { createView, deleteView, MAX_VIEW_NAME_LENGTH, updateView, viewErrorMessage, type SavedView } from './api.ts'
 import { Menu } from './Menu.tsx'
@@ -90,14 +91,14 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
 
   return (
     <div className="lead-views">
-      <nav className="view-tabs" aria-label="Saved views">
+      <nav className="view-tabs" aria-label={translate('views', 'title')}>
         <button
           type="button"
           className="view-tab"
           aria-pressed={allSelected}
           onClick={() => onOpen(undefined)}
         >
-          All leads
+          {translate('views', 'all')}
         </button>
         {list.map((view) => {
           const isSelected = selected?.id === view.id
@@ -107,14 +108,14 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
                 type="button"
                 className="view-tab"
                 aria-pressed={isSelected}
-                title={view.shared ? 'Shared with everyone' : 'Only you see this view'}
+                title={view.shared ? translate('views', 'sharedAll') : translate('views', 'private')}
                 onClick={() => onOpen(view)}
               >
                 {view.name}
                 {view.shared && (
                   <>
                     {' '}
-                    <span className="view-tab-badge">Shared</span>
+                    <span className="view-tab-badge">{translate('views', 'shared')}</span>
                   </>
                 )}
               </button>
@@ -130,7 +131,7 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
                           startRename(view)
                         }}
                       >
-                        Rename…
+                        {translate('views', 'rename')}
                       </button>
                       <button
                         type="button"
@@ -143,7 +144,7 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
                           })
                         }}
                       >
-                        Delete view
+                        {translate('views', 'delete')}
                       </button>
                     </>
                   )}
@@ -166,15 +167,19 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
         )}
         {offerSave && editing === undefined && (
           <button type="button" className="view-action" onClick={startNew}>
-            {changedOpened !== undefined ? 'Save as new view' : 'Save view'}
+            {changedOpened !== undefined ? translate('views', 'saveNew') : translate('views', 'save')}
           </button>
         )}
       </nav>
 
       {editing !== undefined && (
-        <form className="view-form" onSubmit={handleSubmit} aria-label={editing.mode === 'new' ? 'Save view' : 'Rename view'}>
+        <form
+          className="view-form"
+          onSubmit={handleSubmit}
+          aria-label={editing.mode === 'new' ? translate('views', 'save') : translate('views', 'renameTitle')}
+        >
           <label className="field">
-            <span className="field-label">View name</span>
+            <span className="field-label">{translate('views', 'name')}</span>
             <input
               value={name}
               maxLength={MAX_VIEW_NAME_LENGTH}
@@ -186,15 +191,19 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
           {(editing.mode === 'new' || editing.view.mine) && (
             <label className="check">
               <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              <span>Share with everyone</span>
+              <span>{translate('views', 'share')}</span>
             </label>
           )}
           <div className="view-form-actions">
             <button type="submit" className="primary" disabled={busy || name.trim() === ''}>
-              {busy ? 'Saving…' : editing.mode === 'new' ? 'Save view' : 'Save'}
+              {busy
+                ? translate('views', 'saving')
+                : editing.mode === 'new'
+                  ? translate('views', 'save')
+                  : translate('views', 'saveShort')}
             </button>
             <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>
-              Cancel
+              {translate('views', 'cancel')}
             </button>
           </div>
         </form>

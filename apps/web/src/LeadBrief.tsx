@@ -1,24 +1,27 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState } from 'react'
 import { ApiError } from '@philo/sdk'
 import { apiErrorMessage, fetchAiEnabled, fetchLeadBrief, writeLeadBrief, type LeadBrief } from './api.ts'
 import { formatDay } from './format.ts'
 import { useResource } from './useResource.ts'
 
-const BRIEF_MESSAGES: Record<string, string> = {
-  ai_off: 'AI is turned off. An admin can turn it on under Settings → AI.',
-  busy: 'Your last AI request is still running.',
-  limit_reached: "Today's AI limit is reached. It resets at midnight.",
-  model_failed: 'The model did not answer.',
-  no_email: 'This lead has no email address to write to.',
-  no_suggestion: 'The AI could not answer that from your notes. Write this one yourself.',
-  not_configured: 'Email is not set up yet. An admin can set it up under Settings → Email.',
-}
+const BRIEF_MESSAGES = new Set<string>([
+  'ai_off',
+  'busy',
+  'limit_reached',
+  'model_failed',
+  'no_email',
+  'no_suggestion',
+  'not_configured',
+])
 
 /** What an AI request's refusal means, in words — ADR-0033. */
 export function aiRequestMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const message = BRIEF_MESSAGES[error.code]
-    if (message !== undefined) return error.detail === undefined ? message : `${message} ${error.detail}`
+    if (BRIEF_MESSAGES.has(error.code)) {
+      const message = translate('brief', error.code as TranslationKey<'brief'>)
+      return error.detail === undefined ? message : `${message} ${error.detail}`
+    }
   }
   return apiErrorMessage(error)
 }
@@ -56,16 +59,20 @@ function BriefBody({ leadId }: { leadId: number }) {
   }
 
   return (
-    <section className="panel lead-brief" aria-label="AI brief">
+    <section className="panel lead-brief" aria-label={translate('brief', 'title')}>
       <div className="lead-brief-head">
-        <h3>AI brief</h3>
+        <h3>{translate('brief', 'title')}</h3>
         <button
           type="button"
           className="secondary"
           disabled={busy || stored.data === undefined}
           onClick={() => void write()}
         >
-          {busy ? 'Writing…' : brief === null ? 'Write a brief' : 'Rewrite'}
+          {busy
+            ? translate('brief', 'writing')
+            : brief === null
+              ? translate('brief', 'write')
+              : translate('brief', 'rewrite')}
         </button>
       </div>
       {error !== undefined && (
@@ -74,7 +81,7 @@ function BriefBody({ leadId }: { leadId: number }) {
         </p>
       )}
       {brief === null ? (
-        <p className="hint">A few lines on who this is and what is open, written by the model from this lead only.</p>
+        <p className="hint">{translate('brief', 'hint')}</p>
       ) : (
         <>
           <p className="lead-brief-text">{brief.text}</p>

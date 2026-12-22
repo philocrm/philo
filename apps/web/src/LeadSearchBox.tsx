@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { OPERATOR_HELP, suggest, type SearchChip, type SearchContext, type SuggestionList } from './leadSearch.ts'
 
@@ -90,7 +91,7 @@ export function LeadSearchBox({ value, onChange, context, chips, showErrors, onR
     <div className="lead-search">
       <div className="lead-search-row">
         <label className="field lead-search-field">
-          <span className="field-label">Search</span>
+          <span className="field-label">{translate('search', 'search')}</span>
           <input
             ref={input}
             type="search"
@@ -104,7 +105,7 @@ export function LeadSearchBox({ value, onChange, context, chips, showErrors, onR
             spellCheck={false}
             value={value}
             placeholder={
-              context.isSpam ? 'Name, email, phone · after:2026-11-01' : 'Name, email, phone · stage:Contacted no-contact:2d'
+              context.isSpam ? translate('search', 'placeholderSpam') : translate('search', 'placeholder')
             }
             onChange={(event) => {
               onChange(event.target.value)
@@ -125,10 +126,15 @@ export function LeadSearchBox({ value, onChange, context, chips, showErrors, onR
           aria-controls={helpId}
           onClick={() => setHelpOpen((previous) => !previous)}
         >
-          Filters
+          {translate('search', 'filters')}
         </button>
         {open && (
-          <ul className="lead-search-suggestions" id={listId} role="listbox" aria-label="Suggestions">
+          <ul
+            className="lead-search-suggestions"
+            id={listId}
+            role="listbox"
+            aria-label={translate('search', 'suggestions')}
+          >
             {list.items.map((item, index) => (
               <li
                 key={`${item.insert}-${index}`}
@@ -153,8 +159,8 @@ export function LeadSearchBox({ value, onChange, context, chips, showErrors, onR
       {helpOpen && (
         <div className="lead-search-help" id={helpId}>
           <p className="muted">
-            Add filters to the search. Quote a value with spaces: <code>stage:"Phone screen"</code>. Words without a filter
-            search names, contact details and answers.
+            {translate('search', 'helpBefore')} <code>{translate('search', 'helpExample')}</code>.{' '}
+            {translate('search', 'helpAfter')}
           </p>
           <ul>
             {OPERATOR_HELP.filter((entry) => !context.isSpam || entry.spam === true).map((entry) => (
@@ -170,14 +176,14 @@ export function LeadSearchBox({ value, onChange, context, chips, showErrors, onR
       )}
 
       {visibleChips.length > 0 && (
-        <ul className="lead-search-chips" aria-label="Applied filters" aria-live="polite">
+        <ul className="lead-search-chips" aria-label={translate('search', 'applied')} aria-live="polite">
           {visibleChips.map((chip) => (
             <li key={`${chip.start}-${chip.end}`} className={chip.error === undefined ? 'chip' : 'chip chip-error'}>
               <span>{chip.error ?? chip.label}</span>
               <button
                 type="button"
                 className="chip-remove"
-                aria-label={`Remove ${chip.label}`}
+                aria-label={translate('search', 'removeChip', { label: chip.label })}
                 onClick={() => onRemove(chip)}
               >
                 ×
