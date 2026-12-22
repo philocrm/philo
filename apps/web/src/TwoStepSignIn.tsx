@@ -1,4 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react'
+import { translate, useLanguage, useT } from './i18n/index.ts'
 import { ApiError } from '@philo/sdk'
 import {
   addPasskey,
@@ -41,6 +42,7 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
   const [busy, setBusy] = useState(false)
 
   const managed = status.error instanceof ApiError && status.error.code === 'managed_by_idp'
+  const t = useT('twoStep')
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -90,10 +92,10 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
       </label>
       <div className="row-actions">
         <button type="submit" disabled={busy || value.trim() === ''}>
-          Continue
+          {translate('common', 'continue')}
         </button>
         <button type="button" onClick={() => setStep({ kind: 'idle' })}>
-          Cancel
+          {translate('common', 'cancel')}
         </button>
       </div>
     </form>
@@ -101,14 +103,14 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
 
   return (
     <SettingsSection
-      title="Two-step sign-in"
-      description="After your password, Philo asks for a code from an authenticator app, or for a passkey."
+      title={t('title')}
+      description={t('description')}
     >
       {managed ? (
-        <p className="notice">Your organization&apos;s sign-in service handles this for your account.</p>
+        <p className="notice">{t('managed')}</p>
       ) : status.data === undefined ? (
         status.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {peopleErrorMessage(status.error)}
@@ -116,7 +118,7 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
         )
       ) : (
         <div className="panel settings-cards">
-          <SettingsCard title="Authenticator app">
+          <SettingsCard title={t('appTitle')}>
             {error !== undefined && (
               <p className="notice notice-error" role="alert">
                 {error}
@@ -124,8 +126,8 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
             )}
             {step.kind === 'codes' ? (
               <>
-                <p>Save these recovery codes somewhere safe. Each works once, if you lose your phone.</p>
-                <ul className="recovery-codes" aria-label="Recovery codes">
+                <p>{t('saveCodes')}</p>
+                <ul className="recovery-codes" aria-label={t('recoveryCodes')}>
                   {step.codes.map((code) => (
                     <li key={code}>
                       <code>{code}</code>
@@ -133,47 +135,44 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
                   ))}
                 </ul>
                 <button type="button" onClick={() => setStep({ kind: 'idle' })}>
-                  I saved them
+                  {t('savedThem')}
                 </button>
               </>
             ) : step.kind === 'scan' ? (
               <>
-                <p>Scan this with your authenticator app, or type the key into it.</p>
+                <p>{t('scan')}</p>
                 {/* Server-made SVG of the setup link: no markup from anyone else. */}
                 <div className="totp-qr" dangerouslySetInnerHTML={{ __html: step.enrollment.qrSvg }} />
                 <p>
                   <code>{step.enrollment.secret}</code>
                 </p>
-                {field('Code from the app', 'code')}
+                {field(t('codeFromApp'), 'code')}
               </>
             ) : status.data.totp ? (
               <>
-                <p>
-                  On. {status.data.recoveryCodesLeft} recovery {status.data.recoveryCodesLeft === 1 ? 'code' : 'codes'}{' '}
-                  left.
-                </p>
+                <p>{t('on', { count: status.data.recoveryCodesLeft })}</p>
                 {step.kind === 'confirm' ? (
-                  field('Code from the app, or a recovery code', 'code')
+                  field(t('codeOrRecovery'), 'code')
                 ) : (
                   <div className="row-actions">
                     <button type="button" onClick={() => setStep({ kind: 'confirm', action: 'regenerate' })}>
-                      New recovery codes
+                      {t('newCodes')}
                     </button>
                     {(!status.data.required || status.data.passkeys > 0) && (
                       <button type="button" onClick={() => setStep({ kind: 'confirm', action: 'remove' })}>
-                        Turn off
+                        {t('turnOff')}
                       </button>
                     )}
                   </div>
                 )}
               </>
             ) : step.kind === 'password' ? (
-              field('Your password', 'password')
+              field(translate('common', 'yourPassword'), 'password')
             ) : (
               <>
-                <p>Off.</p>
+                <p>{t('off')}</p>
                 <button type="button" onClick={() => setStep({ kind: 'password' })}>
-                  Turn on
+                  {t('turnOn')}
                 </button>
               </>
             )}
@@ -214,11 +213,13 @@ function PasskeysCard({
   const [codes, setCodes] = useState<string[] | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  const t = useT('twoStep')
+  const language = useLanguage()
 
   if (!passkeysSupported()) {
     return (
-      <SettingsCard title="Passkeys">
-        <p className="hint">This browser can&apos;t make passkeys.</p>
+      <SettingsCard title={t('passkeysTitle')}>
+        <p className="hint">{t('passkeysUnsupported')}</p>
       </SettingsCard>
     )
   }
@@ -230,7 +231,7 @@ function PasskeysCard({
     try {
       const answer = await createPasskey(await passkeyOptions(password))
       if (answer === undefined) return
-      const added = await addPasskey(answer, name.trim() || 'Passkey')
+      const added = await addPasskey(answer, name.trim() || t('passkeyDefaultName'))
       setAdding(false)
       setPassword('')
       setName('')
@@ -239,7 +240,7 @@ function PasskeysCard({
       onChange()
     } catch (caught: unknown) {
       // The device's own refusal (cancelled, timed out) is a DOMException.
-      setError(caught instanceof DOMException ? 'The passkey was not made.' : peopleErrorMessage(caught))
+      setError(caught instanceof DOMException ? t('passkeyNotMade') : peopleErrorMessage(caught))
     } finally {
       setBusy(false)
     }
@@ -259,7 +260,7 @@ function PasskeysCard({
   const list = keys.data ?? []
   const last = list.length === 1 && !hasApp && required
   return (
-    <SettingsCard title="Passkeys" description="Sign in with your fingerprint, face or device PIN instead of a code.">
+    <SettingsCard title={t('passkeysTitle')} description={t('passkeysDescription')}>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
           {error}
@@ -267,8 +268,8 @@ function PasskeysCard({
       )}
       {codes !== undefined ? (
         <>
-          <p>Save these recovery codes somewhere safe. Each works once, if you lose your passkey.</p>
-          <ul className="recovery-codes" aria-label="Recovery codes">
+          <p>{t('saveCodesPasskey')}</p>
+          <ul className="recovery-codes" aria-label={t('recoveryCodes')}>
             {codes.map((code) => (
               <li key={code}>
                 <code>{code}</code>
@@ -276,26 +277,27 @@ function PasskeysCard({
             ))}
           </ul>
           <button type="button" onClick={() => setCodes(undefined)}>
-            I saved them
+            {t('savedThem')}
           </button>
         </>
       ) : (
         <>
           {list.length > 0 && (
-            <ul className="passkey-list" aria-label="Your passkeys">
+            <ul className="passkey-list" aria-label={t('yourPasskeys')}>
               {list.map((key) => (
                 <li key={key.id}>
                   <span>
                     <strong>{key.name}</strong>
                     <span className="hint">
+                      {' '}
                       {key.lastUsedAt === null
-                        ? ' Not used yet'
-                        : ` Last used ${new Date(key.lastUsedAt).toLocaleDateString()}`}
+                        ? t('notUsed')
+                        : t('lastUsed', { date: new Date(key.lastUsedAt).toLocaleDateString(language) })}
                     </span>
                   </span>
                   {!last && (
                     <button type="button" onClick={() => void remove(key.id)}>
-                      Remove
+                      {translate('common', 'remove')}
                     </button>
                   )}
                 </li>
@@ -303,23 +305,21 @@ function PasskeysCard({
             </ul>
           )}
           {!hasApp && list.length > 0 && (
-            <p className="hint">
-              {recoveryCodesLeft} recovery {recoveryCodesLeft === 1 ? 'code' : 'codes'} left.
-            </p>
+            <p className="hint">{t('codesLeft', { count: recoveryCodesLeft })}</p>
           )}
           {adding ? (
             <form onSubmit={(event) => void add(event)}>
               <label className="field">
-                <span className="field-label">Name</span>
+                <span className="field-label">{t('passkeyName')}</span>
                 <input
                   value={name}
-                  placeholder="Work laptop"
+                  placeholder={t('passkeyNamePlaceholder')}
                   maxLength={60}
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
               <label className="field">
-                <span className="field-label">Your password</span>
+                <span className="field-label">{translate('common', 'yourPassword')}</span>
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -330,16 +330,16 @@ function PasskeysCard({
               </label>
               <div className="row-actions">
                 <button type="submit" disabled={busy || password === ''}>
-                  Continue
+                  {translate('common', 'continue')}
                 </button>
                 <button type="button" onClick={() => setAdding(false)}>
-                  Cancel
+                  {translate('common', 'cancel')}
                 </button>
               </div>
             </form>
           ) : (
             <button type="button" onClick={() => setAdding(true)}>
-              Add a passkey
+              {t('addPasskey')}
             </button>
           )}
         </>
@@ -352,6 +352,7 @@ function RequireForEveryone({ hasOwn }: { hasOwn: boolean }) {
   const load = useCallback((signal: AbortSignal) => fetchSecuritySettings(signal), [])
   const settings = useResource(load)
   const [error, setError] = useState<string | undefined>(undefined)
+  const t = useT('twoStep')
   const toggle = async (requireSecondFactor: boolean) => {
     setError(undefined)
     try {
@@ -363,8 +364,8 @@ function RequireForEveryone({ hasOwn }: { hasOwn: boolean }) {
   if (settings.data === undefined) return null
   return (
     <SettingsCard
-      title="Everyone on this server"
-      description="When required, anyone without an app sets one up at their next sign-in."
+      title={t('everyoneTitle')}
+      description={t('everyoneDescription')}
     >
       <label className="check">
         <input
@@ -373,9 +374,9 @@ function RequireForEveryone({ hasOwn }: { hasOwn: boolean }) {
           disabled={!hasOwn && !settings.data.requireSecondFactor}
           onChange={(event) => void toggle(event.target.checked)}
         />
-        <span>Require two-step sign-in</span>
+        <span>{t('require')}</span>
       </label>
-      {!hasOwn && <p className="hint">Turn it on for yourself first.</p>}
+      {!hasOwn && <p className="hint">{t('ownFirst')}</p>}
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
           {error}

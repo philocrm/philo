@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { setLanguage } from './i18n/index.ts'
+import { fetchAccount } from './api.ts'
 import type { WebConfig } from '@philo/sdk'
 import { AppShell, SIGN_OUT_PATH } from './AppShell.tsx'
 import {
@@ -135,6 +137,18 @@ export function App() {
   const signedIn = screen.kind === 'ready'
   useEffect(() => {
     if (signedIn) void syncPushSubscription()
+  }, [signedIn])
+
+  // ADR-0040: the account's language wins over this browser's, so every
+  // device follows a choice made on one. A failed read keeps what is showing.
+  useEffect(() => {
+    if (!signedIn) return
+    const controller = new AbortController()
+    fetchAccount(controller.signal).then(
+      (account) => void setLanguage(account.language),
+      () => undefined,
+    )
+    return () => controller.abort()
   }, [signedIn])
 
   // Extra tokens belong to one sign-in: a fresh one clears their cache and

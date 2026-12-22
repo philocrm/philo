@@ -1,4 +1,5 @@
 import { UNFILED_PATH, UnfiledEmail } from './UnfiledEmail.tsx'
+import { translate, useT } from './i18n/index.ts'
 import { useEffect, useRef, useState } from 'react'
 import { fetchLeads } from './api.ts'
 import { Account } from './Account.tsx'
@@ -125,7 +126,7 @@ function SignOutRoute({ onSignOut }: { onSignOut: () => void }) {
   }, [onSignOut])
   return (
     <section className="screen">
-      <p className="muted">Signing out…</p>
+      <p className="muted">{translate('shell', 'signingOut')}</p>
     </section>
   )
 }
@@ -180,7 +181,7 @@ function screenFor(path: string, props: ScreenProps) {
     if (!isAdmin) {
       return (
         <section className="screen">
-          <h1>Funnel settings</h1>
+          <h1>{translate('shell', 'funnelSettings')}</h1>
           <AdminOnly />
         </section>
       )
@@ -216,9 +217,9 @@ function screenFor(path: string, props: ScreenProps) {
 
   return (
     <section className="screen">
-      <h1>Not found</h1>
+      <h1>{translate('shell', 'notFound')}</h1>
       <p>
-        <Link to="/">Back to leads</Link>
+        <Link to="/">{translate('shell', 'backToLeads')}</Link>
       </p>
     </section>
   )
@@ -273,6 +274,7 @@ export function AppShell({
 
   const tab = tabFor(path)
   const overdue = useOverdueCount(path)
+  const t = useT('shell')
 
   return (
     <div className="app">
@@ -280,39 +282,39 @@ export function AppShell({
         <Link to="/" className="wordmark">
           Philo
         </Link>
-        <nav className="topnav" aria-label="Sections">
+        <nav className="topnav" aria-label={t('sections')}>
           <Link to="/" aria-current={tab === '/' ? 'page' : undefined}>
-            Leads
+            {t('leads')}
           </Link>
           <Link to={FOLLOW_UPS_PATH} aria-current={tab === FOLLOW_UPS_PATH ? 'page' : undefined}>
-            Follow-ups
+            {t('followUps')}
             {overdue !== undefined && overdue > 0 && (
-              <span className="badge" aria-label={`${overdue} overdue`}>
+              <span className="badge" aria-label={t('overdue', { count: overdue })}>
                 {overdue > 99 ? '99+' : overdue}
               </span>
             )}
           </Link>
           <Link to={DESK_PATH} aria-current={tab === DESK_PATH ? 'page' : undefined}>
-            Desk
+            {t('desk')}
           </Link>
           <Link to="/board" aria-current={tab === '/board' ? 'page' : undefined}>
-            Board
+            {t('board')}
           </Link>
           <Link to={REPORTS_PATH} aria-current={tab === REPORTS_PATH ? 'page' : undefined}>
-            Reports
+            {t('reports')}
           </Link>
           <Link to="/spam" aria-current={tab === '/spam' ? 'page' : undefined}>
-            Spam
+            {t('spam')}
           </Link>
           <Link to={UNFILED_PATH} aria-current={tab === UNFILED_PATH ? 'page' : undefined}>
-            Email
+            {t('email')}
           </Link>
         </nav>
         <div className="topbar-actions">
           <FunnelSwitcher isAdmin={user.role === 'admin'} />
-          <Link to="/leads/new" className="button-link new-lead" aria-label="New lead">
+          <Link to="/leads/new" className="button-link new-lead" aria-label={t('newLead')}>
             <PlusIcon />
-            <span className="new-lead-text">New lead</span>
+            <span className="new-lead-text">{t('newLead')}</span>
           </Link>
           {!host.replacesAccountMenu && <AccountMenu user={user} onSignOut={onSignOut} />}
           {host.slotRef !== null && <div ref={host.slotRef} className="host-slot" />}
@@ -321,10 +323,10 @@ export function AppShell({
       <main>
         {offerInstall && path !== '/install' && (
           <p className="notice notice-warn install-banner">
-            <span>Add Philo to your Home Screen to open it full screen and get notifications.</span>
-            <Link to="/install">How</Link>
+            <span>{t('installBanner')}</span>
+            <Link to="/install">{t('installHow')}</Link>
             <button type="button" onClick={handleDismissInstall}>
-              Dismiss
+              {translate('common', 'dismiss')}
             </button>
           </p>
         )}

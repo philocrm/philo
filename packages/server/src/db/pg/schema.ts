@@ -601,6 +601,8 @@ export const users = pgTable(
      * default; each person turns it off for themselves, both channels at once.
      */
     followUpDigest: boolean('follow_up_digest').notNull().default(true),
+    /** The language of this person's screens and emails — ADR-0040. Null follows the browser. */
+    language: text('language'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

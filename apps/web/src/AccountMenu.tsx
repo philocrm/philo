@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { useT } from './i18n/index.ts'
 import type { User } from './auth.ts'
 import { MonitorIcon, MoonIcon, SunIcon } from './icons.tsx'
 import { Menu } from './Menu.tsx'
@@ -6,7 +7,7 @@ import { accountItemsFor } from './host.ts'
 import { Link } from './router.tsx'
 import { setTheme, THEMES, useTheme, type Theme } from './theme.ts'
 
-const THEME_LABELS: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'System' }
+const THEME_LABELS = { light: 'themeLight', dark: 'themeDark', system: 'themeSystem' } as const
 const THEME_ICONS: Record<Theme, ComponentType> = { light: SunIcon, dark: MoonIcon, system: MonitorIcon }
 
 function initials(user: User): string {
@@ -24,12 +25,13 @@ export interface AccountMenuProps {
 /** Who is signed in, and everything that belongs to the person or the server rather than a funnel. */
 export function AccountMenu({ user, onSignOut }: AccountMenuProps) {
   const theme = useTheme()
+  const t = useT('shell')
 
   return (
     <Menu
       className="account-menu"
       triggerClassName="account-trigger"
-      ariaLabel="Account"
+      ariaLabel={t('account')}
       align="end"
       label={<span className="avatar" aria-hidden="true">{initials(user)}</span>}
     >
@@ -40,7 +42,7 @@ export function AccountMenu({ user, onSignOut }: AccountMenuProps) {
             <p className="muted">{user.email}</p>
           </div>
           <hr className="menu-rule" />
-          <div className="theme-picker" role="group" aria-label="Theme">
+          <div className="theme-picker" role="group" aria-label={t('theme')}>
             {THEMES.map((option) => {
               const ThemeIcon = THEME_ICONS[option]
               return (
@@ -51,7 +53,7 @@ export function AccountMenu({ user, onSignOut }: AccountMenuProps) {
                   onClick={() => setTheme(option)}
                 >
                   <ThemeIcon />
-                  <span>{THEME_LABELS[option]}</span>
+                  <span>{t(THEME_LABELS[option])}</span>
                 </button>
               )
             })}
@@ -72,7 +74,7 @@ export function AccountMenu({ user, onSignOut }: AccountMenuProps) {
               onSignOut()
             }}
           >
-            <span className="menu-item-text">Sign out</span>
+            <span className="menu-item-text">{t('signOut')}</span>
           </button>
         </>
       )}

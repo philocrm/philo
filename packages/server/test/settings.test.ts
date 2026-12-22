@@ -69,6 +69,7 @@ describe('GET /api/v1/settings/email', () => {
       replyTo: '',
       replyDomain: '',
       businessName: '',
+      leadLanguage: 'en',
       receiving: false,
     })
   })

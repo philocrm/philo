@@ -119,6 +119,7 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  Language,
   TrackingSettings,
   BackupSettings,
   ServerStatus,

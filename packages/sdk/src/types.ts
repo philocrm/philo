@@ -562,6 +562,8 @@ export interface EmailSettings {
   /** The reply subdomain whose MX points at Philo — ADR-0020. Empty when unset. */
   replyDomain: string
   businessName: string
+  /** The language of every page and email a lead sees — ADR-0040. */
+  leadLanguage: Language
   /** Whether this instance's SMTP receiver is listening (`PHILO_SMTP_LISTEN`). Read only. */
   receiving: boolean
 }
@@ -878,6 +880,8 @@ export interface Account {
   managedByIdp: boolean
   /** Whether the daily follow-up digest reaches this person, by email and push — ADR-0017. */
   followUpDigest: boolean
+  /** The language of your screens — ADR-0040. Null follows the browser. */
+  language: Language | null
 }
 
 /** Changing an email needs `currentPassword` with the built-in IdP. */
@@ -887,7 +891,12 @@ export interface AccountPatch {
   currentPassword?: string
   /** Turn the daily follow-up digest on or off for yourself. */
   followUpDigest?: boolean
+  /** Null goes back to following the browser. */
+  language?: Language | null
 }
+
+/** The languages Philo speaks — ADR-0040. */
+export type Language = 'en' | 'es'
 
 /**
  * How a client should sign a person in — `GET /api/v1/auth/config`. The issuer

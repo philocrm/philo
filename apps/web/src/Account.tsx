@@ -1,4 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react'
+import { LANGUAGE_NAMES, LANGUAGES, setLanguage, translate, useT, type Language } from './i18n/index.ts'
 import {
   changePassword,
   fetchAccount,
@@ -19,16 +20,14 @@ export interface AccountProps {
   onSessionExpired: () => void
 }
 
-const ROLE_TEXT = {
-  admin: 'You are an admin: you work every lead, and also configure the instance and manage people.',
-  user: 'You are a user: you work every lead in every funnel. An admin configures the instance and manages people.',
-} as const
+const ROLE_TEXT = { admin: 'roleAdmin', user: 'roleUser' } as const
 
 /** Your own account — ADR-0012: name, email and password, and which role you hold. */
 export function Account({ onAccountChanged, onSessionExpired }: AccountProps) {
   const load = useCallback((signal: AbortSignal) => fetchAccount(signal), [])
   const account = useResource(load)
   useSessionGuard(account.error, onSessionExpired)
+  const t = useT('account')
 
   const saved = (next: AccountRecord) => {
     account.set(next)
@@ -38,11 +37,11 @@ export function Account({ onAccountChanged, onSessionExpired }: AccountProps) {
   return (
     <section className="screen screen-narrow">
       <header className="screen-head">
-        <h1>Your account</h1>
+        <h1>{t('title')}</h1>
       </header>
       {account.data === undefined ? (
         account.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {peopleErrorMessage(account.error)}
@@ -50,9 +49,10 @@ export function Account({ onAccountChanged, onSessionExpired }: AccountProps) {
         )
       ) : (
         <>
-          <p className="muted">{ROLE_TEXT[account.data.role]}</p>
+          <p className="muted">{t(ROLE_TEXT[account.data.role])}</p>
           <ProfileForm initial={account.data} onSaved={saved} onSessionExpired={onSessionExpired} />
           <DigestSwitch initial={account.data} onSaved={saved} onSessionExpired={onSessionExpired} />
+          <LanguagePicker initial={account.data} onSaved={saved} onSessionExpired={onSessionExpired} />
           {!account.data.managedByIdp && <PasswordForm onSessionExpired={onSessionExpired} />}
         </>
       )}
@@ -68,6 +68,7 @@ function DigestSwitch({ initial, onSaved, onSessionExpired }: ProfileFormProps) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
   useSessionGuard(error, onSessionExpired)
+  const t = useT('account')
 
   async function handleChange(followUpDigest: boolean) {
     setBusy(true)
@@ -84,8 +85,8 @@ function DigestSwitch({ initial, onSaved, onSessionExpired }: ProfileFormProps) 
   return (
     <div className="panel settings-cards">
       <SettingsCard
-        title="Daily follow-ups"
-        description="Once a day, when any lead's next step is due, Philo emails you the list and notifies your devices."
+        title={t('digestTitle')}
+        description={t('digestDescription')}
       >
         {error !== undefined && (
           <p className="notice notice-error" role="alert">
@@ -99,7 +100,56 @@ function DigestSwitch({ initial, onSaved, onSessionExpired }: ProfileFormProps) 
             disabled={busy}
             onChange={(event) => void handleChange(event.target.checked)}
           />
-          <span>Send me the daily follow-up digest</span>
+          <span>{t('digestSwitch')}</span>
+        </label>
+      </SettingsCard>
+    </div>
+  )
+}
+
+/** Your own language — ADR-0040. Applied at once, then saved on the account for your other devices. */
+function LanguagePicker({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(undefined)
+  useSessionGuard(error, onSessionExpired)
+  const t = useT('account')
+
+  async function handleChange(raw: string) {
+    const language = raw === '' ? null : (raw as Language)
+    setBusy(true)
+    setError(undefined)
+    try {
+      await setLanguage(language)
+      onSaved(await updateAccount({ language }))
+    } catch (caught) {
+      setError(caught)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="panel settings-cards">
+      <SettingsCard title={t('languageTitle')} description={t('languageDescription')}>
+        {error !== undefined && (
+          <p className="notice notice-error" role="alert">
+            {peopleErrorMessage(error)}
+          </p>
+        )}
+        <label className="field">
+          <span className="field-label">{t('languageTitle')}</span>
+          <select
+            value={initial.language ?? ''}
+            disabled={busy}
+            onChange={(event) => void handleChange(event.target.value)}
+          >
+            <option value="">{t('languageBrowser')}</option>
+            {LANGUAGES.map((language) => (
+              <option key={language} value={language} lang={language}>
+                {LANGUAGE_NAMES[language]}
+              </option>
+            ))}
+          </select>
         </label>
       </SettingsCard>
     </div>
@@ -121,6 +171,7 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
   const [error, setError] = useState<unknown>(undefined)
   const [status, setStatus] = useState<string | undefined>(undefined)
   useSessionGuard(error, onSessionExpired)
+  const t = useT('account')
 
   const nameChanged = name.trim() !== (initial.name ?? '')
   const emailChanged = !initial.managedByIdp && email.trim().toLowerCase() !== initial.email
@@ -141,7 +192,7 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
     updateAccount(patch).then(
       (next) => {
         setBusy(false)
-        setStatus('Saved.')
+        setStatus(translate('common', 'saved'))
         setName(next.name ?? '')
         setEmail(next.email)
         // Spent: it is not left sitting in the box.
@@ -167,17 +218,13 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
           {status}
         </p>
       )}
-      <form className="panel settings-cards" aria-label="Your details" onSubmit={handleSubmit}>
+      <form className="panel settings-cards" aria-label={t('detailsForm')} onSubmit={handleSubmit}>
         <SettingsCard
-          title="Details"
-          description={
-            initial.managedByIdp
-              ? 'Your email and password are managed by your identity provider. Change them there.'
-              : 'Your colleagues see your name on the timeline. You sign in with your email.'
-          }
+          title={t('detailsTitle')}
+          description={initial.managedByIdp ? t('detailsManaged') : t('detailsOwn')}
         >
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">{t('name')}</span>
             <input
               value={name}
               autoComplete="name"
@@ -186,7 +233,7 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">Email</span>
+            <span className="field-label">{t('email')}</span>
             <input
               type="email"
               value={email}
@@ -198,7 +245,7 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
           {emailChanged && (
             <div className="field">
               <label className="field-label" htmlFor="account-email-password">
-                Password
+                {t('password')}
               </label>
               <input
                 id="account-email-password"
@@ -207,13 +254,13 @@ function ProfileForm({ initial, onSaved, onSessionExpired }: ProfileFormProps) {
                 autoComplete="current-password"
                 onChange={(event) => setPassword(event.target.value)}
               />
-              <span className="hint">Your current password, to confirm the new email.</span>
+              <span className="hint">{t('confirmEmailHint')}</span>
             </div>
           )}
         </SettingsCard>
         <div className="form-footer">
           <button type="submit" disabled={busy || !ready}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? translate('common', 'saving') : translate('common', 'save')}
           </button>
         </div>
       </form>
@@ -230,6 +277,7 @@ function PasswordForm({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [mismatch, setMismatch] = useState(false)
   const [done, setDone] = useState(false)
   useSessionGuard(error, onSessionExpired)
+  const t = useT('account')
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -263,21 +311,18 @@ function PasswordForm({ onSessionExpired }: { onSessionExpired: () => void }) {
     <>
       {(error !== undefined || mismatch) && (
         <p className="notice notice-error" role="alert">
-          {mismatch ? 'The new passwords do not match.' : peopleErrorMessage(error)}
+          {mismatch ? t('passwordMismatch') : peopleErrorMessage(error)}
         </p>
       )}
       {done && (
         <p className="notice notice-ok" role="status">
-          Password changed. Your other sessions and connected apps are signed out.
+          {t('passwordChanged')}
         </p>
       )}
-      <form className="panel settings-cards" aria-label="Change password" onSubmit={handleSubmit}>
-        <SettingsCard
-          title="Password"
-          description={`At least ${MIN_PASSWORD_LENGTH} characters. Changing it signs you out everywhere else.`}
-        >
+      <form className="panel settings-cards" aria-label={t('passwordForm')} onSubmit={handleSubmit}>
+        <SettingsCard title={t('passwordTitle')} description={t('passwordDescription', { min: MIN_PASSWORD_LENGTH })}>
           <label className="field">
-            <span className="field-label">Current password</span>
+            <span className="field-label">{t('currentPassword')}</span>
             <input
               type="password"
               name="current-password"
@@ -287,7 +332,7 @@ function PasswordForm({ onSessionExpired }: { onSessionExpired: () => void }) {
             />
           </label>
           <label className="field">
-            <span className="field-label">New password</span>
+            <span className="field-label">{t('newPassword')}</span>
             <input
               type="password"
               value={next}
@@ -297,7 +342,7 @@ function PasswordForm({ onSessionExpired }: { onSessionExpired: () => void }) {
             />
           </label>
           <label className="field">
-            <span className="field-label">New password again</span>
+            <span className="field-label">{t('newPasswordAgain')}</span>
             <input
               type="password"
               value={repeat}
@@ -308,7 +353,7 @@ function PasswordForm({ onSessionExpired }: { onSessionExpired: () => void }) {
         </SettingsCard>
         <div className="form-footer">
           <button type="submit" disabled={busy || current === '' || next === '' || repeat === ''}>
-            {busy ? 'Changing…' : 'Change password'}
+            {busy ? t('changing') : t('changePassword')}
           </button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 import { inArray } from 'drizzle-orm'
+import { DEFAULT_LANGUAGE, isLanguage, type Language } from '../i18n/languages.ts'
 import type { Db } from '../db/index.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -38,6 +39,7 @@ const KEYS = {
   replyTo: 'email.reply_to',
   replyDomain: 'email.reply_domain',
   businessName: 'business.name',
+  leadLanguage: 'business.lead_language',
 } as const
 
 export interface EmailSettings {
@@ -69,6 +71,8 @@ export interface EmailSettings {
    */
   replyDomain: string
   businessName: string
+  /** The language of every page and email a lead sees — ADR-0040. */
+  leadLanguage: Language
 }
 
 /** Everything empty: what a fresh instance has until the operator fills it in. */
@@ -83,6 +87,7 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   replyTo: '',
   replyDomain: '',
   businessName: '',
+  leadLanguage: DEFAULT_LANGUAGE,
 }
 
 export type EmailSettingsError =
@@ -96,6 +101,7 @@ export type EmailSettingsError =
   | 'invalid_reply_to'
   | 'invalid_reply_domain'
   | 'invalid_business_name'
+  | 'invalid_lead_language'
 
 /**
  * Deliberately loose. The only real validation for an email address is sending
@@ -116,6 +122,10 @@ function parsePort(raw: string | undefined): number {
   // default is a better answer than refusing to read the settings at all.
   if (!Number.isInteger(port) || port < 1 || port > 65535) return DEFAULT_SMTP_PORT
   return port
+}
+
+function storedLanguage(raw: string | undefined): Language {
+  return isLanguage(raw) ? raw : DEFAULT_LANGUAGE
 }
 
 /**
@@ -142,6 +152,7 @@ export async function readEmailSettings(db: Db): Promise<EmailSettings> {
     replyTo: text(KEYS.replyTo),
     replyDomain: text(KEYS.replyDomain),
     businessName: text(KEYS.businessName),
+    leadLanguage: storedLanguage(stored.get(KEYS.leadLanguage)),
   }
 }
 
@@ -247,6 +258,11 @@ export function validateEmailSettings(
     if (name === undefined) return err('invalid_business_name')
     next.businessName = name
   }
+  if ('leadLanguage' in patch) {
+    const language = patch['leadLanguage']
+    if (!isLanguage(language)) return err('invalid_lead_language')
+    next.leadLanguage = language
+  }
 
   // The stored password was entered for one server, reached one way, as one
   // user. Pointing any of that somewhere else without supplying the password
@@ -296,6 +312,7 @@ export async function writeEmailSettings(ctx: PhiloTenantContext, config: EmailS
     { key: KEYS.replyTo, value: config.replyTo },
     { key: KEYS.replyDomain, value: config.replyDomain },
     { key: KEYS.businessName, value: config.businessName },
+    { key: KEYS.leadLanguage, value: config.leadLanguage },
   ]
 
   await transaction(ctx, async (tx) => {

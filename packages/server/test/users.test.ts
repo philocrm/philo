@@ -475,8 +475,20 @@ describe('your own account — /api/v1/account', () => {
     const { auth, userId } = await signedInPerson(testApp)
     const res = await testApp.app.request('/api/v1/account', as(auth))
     expect(await res.json()).toEqual({
-      account: { id: userId, name: 'Sam', email: 'sam@example.com', role: 'user', managedByIdp: false, followUpDigest: true },
+      account: {
+        id: userId,
+        name: 'Sam',
+        email: 'sam@example.com',
+        role: 'user',
+        managedByIdp: false,
+        followUpDigest: true,
+        language: null,
+      },
     })
+    const spanish = await testApp.app.request('/api/v1/account', json('PATCH', { language: 'es' }, auth))
+    expect(((await spanish.json()) as { account: { language: string } }).account.language).toBe('es')
+    const unknown = await testApp.app.request('/api/v1/account', json('PATCH', { language: 'xx' }, auth))
+    expect(await unknown.json()).toEqual({ error: 'invalid_language' })
     const renamed = await testApp.app.request('/api/v1/account', json('PATCH', { name: '  Samantha ' }, auth))
     expect(renamed.status).toBe(200)
     expect(((await renamed.json()) as { account: { name: string } }).account.name).toBe('Samantha')

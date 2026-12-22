@@ -27,6 +27,7 @@ const UNCONFIGURED: StoredEmailSettings = {
   replyTo: '',
   replyDomain: '',
   businessName: '',
+  leadLanguage: 'en',
 }
 
 describe('Settings', () => {

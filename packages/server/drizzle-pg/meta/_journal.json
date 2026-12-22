@@ -141,6 +141,13 @@
       "when": 1797908325747,
       "tag": "0019_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797909245996,
+      "tag": "0020_user_language",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ import type {
   ConversionOutcome,
   StageRule,
   EmailSettings,
+  Language,
   EmailTemplate,
   LeadMessage,
   FieldDefinition,
@@ -199,6 +200,7 @@ export interface FakeApi {
   digestHour: number
   /** The signed-in user's own digest switch. */
   followUpDigest: boolean
+  language: Language | null
   /** Every request the app made, in order. */
   calls: {
     method: string
@@ -236,6 +238,7 @@ export const TEST_EMAIL_SETTINGS: StoredEmailSettings = {
   replyTo: 'hello@example.com',
   replyDomain: '',
   businessName: 'Example Co',
+  leadLanguage: 'en',
 }
 
 export const TEST_EMAIL_TEMPLATES: EmailTemplate[] = [
@@ -1247,6 +1250,8 @@ function handleEmailSettings(api: FakeApi, method: string, path: string, body: u
         stored.smtpPort = value as number
       } else if (key === 'smtpSecure') {
         stored.smtpSecure = value as boolean
+      } else if (key === 'leadLanguage') {
+        stored.leadLanguage = value as Language
       } else {
         stored[key] = value as string
       }
@@ -1962,6 +1967,7 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
         role: user.role,
         managedByIdp: !api.builtInIdp,
         followUpDigest: api.followUpDigest,
+        language: api.language,
       },
     }
   }
@@ -1984,6 +1990,9 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
     const digest = payload['followUpDigest']
     if (digest !== undefined && typeof digest !== 'boolean') return jsonResponse(400, { error: 'invalid_follow_up_digest' })
     if (typeof digest === 'boolean') api.followUpDigest = digest
+    if (payload['language'] === null || payload['language'] === 'en' || payload['language'] === 'es') {
+      api.language = payload['language']
+    }
     const name = rawName === undefined ? me.name : typeof rawName === 'string' && rawName.trim() !== '' ? rawName.trim() : null
     api.user = { ...me, name, email: email ?? me.email }
     const row = api.people.find((person) => person.id === me.id)
@@ -2967,6 +2976,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     timezone: 'UTC',
     digestHour: 8,
     followUpDigest: true,
+    language: null,
     calls: [],
     ...rest,
   }

@@ -138,6 +138,15 @@ The option lives in the table's own config, so it goes with the table, and
 without it a deleted lead stays readable in the index's old segments. The same
 test checks it.
 
+## Translations
+
+Philo's own words live in `apps/web/src/i18n/` (ADR-0040). To add a language,
+copy `es.ts` to a file named for its code, translate what you can (a key left
+out shows in English), and list it in `LANGUAGE_NAMES` there and in
+`packages/server/src/i18n/languages.ts` and the SDK's `Language` type. To fix a
+translation, edit the catalog; never translate what an operator typed. New
+words on a translated screen go in `en.ts` first.
+
 ## Architecture decisions
 
 Significant architectural choices are recorded in [docs/adr/](docs/adr/). If

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { LANGUAGE_NAMES, LANGUAGES, translate, useT, type Language } from './i18n/index.ts'
 import {
   fetchEmailSettings,
   sendTestEmail,
@@ -35,7 +36,7 @@ import { SettingsCard, SettingsLayout, SettingsSection } from './SettingsLayout.
 import { useResource, useSessionGuard } from './useResource.ts'
 import { Webhooks } from './Webhooks.tsx'
 
-/** The server's own settings, as opposed to a funnel's — each one a page of the area. */
+/** The server's own settings, as opposed to a funnel's — each one a page of the area; labels are in the catalog. */
 export const SETTINGS_SECTIONS = {
   email: 'Email & business',
   schedule: 'Time zone & digest',
@@ -65,7 +66,7 @@ export const OWN_SETTINGS_SECTIONS: readonly SettingsSection[] = ['notifications
 function settingsNav(isAdmin: boolean) {
   return Object.entries(SETTINGS_SECTIONS)
     .filter(([key]) => isAdmin || OWN_SETTINGS_SECTIONS.includes(key as SettingsSection))
-    .map(([key, label]) => ({ to: `/settings/${key}`, label }))
+    .map(([key]) => ({ to: `/settings/${key}`, label: translate('settings', key as SettingsSection) }))
 }
 
 export interface SettingsProps {
@@ -80,10 +81,11 @@ export interface SettingsProps {
 export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: SettingsProps) {
   const showing = section ?? (isAdmin ? 'email' : 'notifications')
   const allowed = isAdmin || OWN_SETTINGS_SECTIONS.includes(showing)
+  const t = useT('settings')
   return (
     <SettingsLayout
-      title={isAdmin ? 'Server settings' : 'Settings'}
-      description={isAdmin ? 'Shared by every funnel and everyone who signs in.' : 'Your own notifications and API keys.'}
+      title={isAdmin ? t('serverTitle') : t('ownTitle')}
+      description={isAdmin ? t('serverDescription') : t('ownDescription')}
       nav={settingsNav(isAdmin)}
       current={`/settings/${showing}`}
     >
@@ -114,7 +116,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
 export function AdminOnly() {
   return (
     <p className="notice" role="status">
-      Only an admin can change this. Ask an admin on your team.
+      {translate('common', 'adminOnly')}
     </p>
   )
 }
@@ -258,6 +260,7 @@ interface FormState {
   replyTo: string
   replyDomain: string
   businessName: string
+  leadLanguage: Language
 }
 
 function toFormState(settings: EmailSettings): FormState {
@@ -271,6 +274,7 @@ function toFormState(settings: EmailSettings): FormState {
     replyTo: settings.replyTo,
     replyDomain: settings.replyDomain,
     businessName: settings.businessName,
+    leadLanguage: settings.leadLanguage,
   }
 }
 
@@ -314,6 +318,7 @@ function EmailSettingsForm({ initial, onSaved }: EmailSettingsFormProps) {
       replyTo: form.replyTo,
       replyDomain: form.replyDomain,
       businessName: form.businessName,
+      leadLanguage: form.leadLanguage,
     }
   }
 
@@ -393,6 +398,17 @@ function EmailSettingsForm({ initial, onSaved }: EmailSettingsFormProps) {
               maxLength={MAX_SETTINGS_NAME_LENGTH}
               onChange={(event) => set('businessName', event.target.value)}
             />
+          </label>
+          <label className="field">
+            <span className="field-label">{translate('settings', 'leadLanguage')}</span>
+            <select value={form.leadLanguage} onChange={(event) => set('leadLanguage', event.target.value as Language)}>
+              {LANGUAGES.map((language) => (
+                <option key={language} value={language} lang={language}>
+                  {LANGUAGE_NAMES[language]}
+                </option>
+              ))}
+            </select>
+            <span className="hint">{translate('settings', 'leadLanguageHint')}</span>
           </label>
         </SettingsCard>
 

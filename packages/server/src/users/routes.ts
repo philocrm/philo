@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { isLanguage } from '../i18n/languages.ts'
 import { Hono, type Context } from 'hono'
 import { normalizeEmail, validatePassword } from '../auth/credentials.ts'
 import { bearerToken, currentUser, principalRole, type AuthEnv } from '../auth/middleware.ts'
@@ -211,7 +212,12 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
   const account = async (c: Context<AuthEnv>) => {
     const user = currentUser(c)
     const [row] = await tenant.db
-      .select({ name: users.name, email: users.email, followUpDigest: users.followUpDigest })
+      .select({
+        name: users.name,
+        email: users.email,
+        followUpDigest: users.followUpDigest,
+        language: users.language,
+      })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1)
@@ -224,6 +230,8 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
         managedByIdp: guards === undefined,
         // ADR-0017: the daily follow-up digest, each person's own choice.
         followUpDigest: row?.followUpDigest ?? true,
+        // ADR-0040: null follows the browser.
+        language: isLanguage(row?.language) ? row.language : null,
       },
     }
   }
@@ -239,6 +247,10 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     const followUpDigest = body['followUpDigest']
     if (followUpDigest !== undefined && typeof followUpDigest !== 'boolean') {
       return c.json({ error: 'invalid_follow_up_digest' }, 400)
+    }
+    const language = body['language']
+    if (language !== undefined && language !== null && !isLanguage(language)) {
+      return c.json({ error: 'invalid_language' }, 400)
     }
     let email: string | undefined
     if (body['email'] !== undefined) {
@@ -258,6 +270,7 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
         ...(name === undefined ? {} : { name }),
         ...(email === undefined ? {} : { email }),
         ...(followUpDigest === undefined ? {} : { followUpDigest }),
+        ...(language === undefined ? {} : { language }),
       }
       if (Object.keys(set).length > 0) await tx.update(users).set(set).where(eq(users.id, userId))
       return true

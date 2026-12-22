@@ -1,4 +1,5 @@
 import type { Role, WebConfig } from '@philo/sdk'
+import { translate } from './i18n/index.ts'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { philo } from './client.ts'
 import { getExtraToken } from './extra-token.ts'
@@ -92,10 +93,17 @@ export const ACCOUNT_PATH = '/account'
 
 /** Philo's own account-menu entries — AccountMenu.tsx draws the same ones. */
 export function accountItemsFor(role: Role): ReadonlyArray<{ label: string; path: string }> {
-  const own = { label: 'Your account', path: ACCOUNT_PATH }
-  const install = { label: 'Install the app', path: '/install' }
-  if (role !== 'admin') return [own, { label: 'Settings', path: '/settings/notifications' }, install]
-  return [own, { label: 'People', path: '/settings/people' }, { label: 'Server settings', path: '/settings' }, install]
+  const own = { label: translate('shell', 'yourAccount'), path: ACCOUNT_PATH }
+  const install = { label: translate('shell', 'installApp'), path: '/install' }
+  if (role !== 'admin') {
+    return [own, { label: translate('shell', 'settings'), path: '/settings/notifications' }, install]
+  }
+  return [
+    own,
+    { label: translate('shell', 'people'), path: '/settings/people' },
+    { label: translate('shell', 'serverSettings'), path: '/settings' },
+    install,
+  ]
 }
 
 /** One per page: the script is injected once, and a failure stands until the page reloads. */

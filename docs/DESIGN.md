@@ -612,6 +612,13 @@ method + route pattern, the record from the path, and the body's top-level
 field names (never values). `GET /audit` reads it; a daily job prunes rows
 older than 365 days.
 
+Translations (ADR-0040): the PWA's words live in `apps/web/src/i18n/`, one
+English catalog (the source and the type) and a partial catalog per other
+language, read with `useT(area)` / `translate(area, key)`; plurals and slots
+are `Intl`. Each person's language is `users.language` (null follows the
+browser); the business's lead language is the `business.lead_language`
+setting. `test/i18n.test.tsx` fails on words typed into a translated screen.
+
 Two-step sign-in (18.3): `src/auth/totp.ts` (RFC 6238) and
 `src/auth/second-factor.ts` (`totp_factors`, `recovery_codes`,
 `auth.require_second_factor`). After a right password the dialog
