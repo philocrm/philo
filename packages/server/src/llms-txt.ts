@@ -442,7 +442,7 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   streams presence, typing, claims and changes.
 - GET /saved-replies — \`{ replies }\`, each \`{ id, title, body, updatedAt }\`.
   POST /saved-replies/{id}/render \`{ leadId? }\` answers \`{ text }\` filled in
-  like a stage email (with no lead, the name reads \"there\"). Admins write
+  like a stage email (with no lead, the name reads "there"). Admins write
   them with POST, PATCH and DELETE.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
