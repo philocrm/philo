@@ -131,8 +131,13 @@ describe('the single-tenant provider', () => {
     const testApp = await createTestApp()
     const provider = new SingleTenantProvider(testApp.tenant)
     const context = provider.resolve()
-    expect(context).toMatchObject({ tenantId: SINGLE_TENANT_ID, db: testApp.db, blobs: testApp.blobs })
-    expect([...provider.tenants()]).toEqual([context])
+    // Identity, not deep equality: comparing a database handle field by field takes seconds.
+    expect(context.tenantId).toBe(SINGLE_TENANT_ID)
+    expect(context.db).toBe(testApp.db)
+    expect(context.blobs).toBe(testApp.blobs)
+    const listed = [...provider.tenants()]
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toBe(context)
   })
 })
 
