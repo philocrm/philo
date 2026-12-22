@@ -270,13 +270,21 @@ export function renderThanksPage(
  * and sizes the iframe to the form.
  */
 /** `title` names the iframe for screen readers: the form's own title. */
+/** A JSON string literal safe anywhere in script: no `<`, `>`, `&` or line separators left raw. */
+function scriptString(value: string): string {
+  return JSON.stringify(value).replace(
+    /[<>&\u2028\u2029]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )
+}
+
 export function embedScript(pageUrl: string, title: string): string {
   const keys = JSON.stringify(PAGE_ATTRIBUTION_KEYS.filter((key) => !key.startsWith('_')))
-  return `(()=>{const me=document.currentScript;const u=new URL(${JSON.stringify(pageUrl)});
+  return `(()=>{const me=document.currentScript;const u=new URL(${scriptString(pageUrl)});
 const q=new URLSearchParams(location.search);for(const k of ${keys}){const v=q.get(k);if(v)u.searchParams.set(k,v)}
 if(document.referrer)u.searchParams.set('_referrer',document.referrer);u.searchParams.set('_landing_page',location.pathname);u.searchParams.set('embed','1');
 try{const v=localStorage.getItem('philo_vid');if(v&&/^[A-Za-z0-9_-]{22,32}$/.test(v))u.searchParams.set('_vid',v)}catch(e){}
-const f=document.createElement('iframe');f.src=u.toString();f.title=${JSON.stringify(title)};f.style.cssText='width:100%;border:0;min-height:480px';f.loading='lazy';
+const f=document.createElement('iframe');f.src=u.toString();f.title=${scriptString(title)};f.style.cssText='width:100%;border:0;min-height:480px';f.loading='lazy';
 window.addEventListener('message',(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.philoForm&&typeof e.data.height==='number')f.style.height=Math.ceil(e.data.height)+'px'});
 me.parentNode.insertBefore(f,me.nextSibling)})()`
 }

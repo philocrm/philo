@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { intakeForms, leadAttachments, leads, pipelines, settings } from '../src/db/schema.ts'
 import { perTenant } from '../src/db/dialect.ts'
+import { embedScript } from '../src/forms/page.ts'
 import { signFormToken, tokenSecret } from '../src/forms/token.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -204,6 +205,16 @@ describe('the form page', () => {
     const script = await res.text()
     expect(script).toContain(`/f/${formKey}`)
     expect(script).toContain("createElement('iframe')")
+  })
+
+  it('keeps a hostile title inert in the embed script', () => {
+    const title = 'Apply</script><script>alert(1)</script>\u2028&'
+    const script = embedScript('https://philo.example.com/f/abc', title)
+    expect(script).not.toContain('</script>')
+    expect(script).not.toContain('\u2028')
+    // Still the same text once the script runs.
+    const literal = /f\.title=("(?:[^"\\]|\\.)*")/.exec(script)?.[1]
+    expect(JSON.parse(literal!)).toBe(title)
   })
 })
 
