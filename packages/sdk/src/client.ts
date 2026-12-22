@@ -440,6 +440,7 @@ export class PhiloClient {
       if (query.to !== undefined) params.set('to', query.to)
       if (query.target !== undefined) params.set('target', String(query.target))
       if (query.by !== undefined) params.set('by', query.by)
+      if (query.model !== undefined) params.set('model', query.model)
       const qs = params.size > 0 ? `?${params.toString()}` : ''
       const body = await this.#http.request<{ report: FunnelReport }>(
         'GET',

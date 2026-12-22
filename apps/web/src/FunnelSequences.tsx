@@ -31,6 +31,7 @@ interface DraftStep {
   subject: string
   body: string
   send: boolean
+  waitForVisit: boolean
 }
 
 function toDraft(step: StageSequence['steps'][number]): DraftStep {
@@ -47,6 +48,7 @@ function toDraft(step: StageSequence['steps'][number]): DraftStep {
     subject: step.subject,
     body: step.body,
     send: step.sendMode === 'send',
+    waitForVisit: step.waitForVisit,
   }
 }
 
@@ -57,10 +59,19 @@ function toInput(step: DraftStep): SequenceStepInput {
     subject: step.channel === 'email' ? step.subject : '',
     body: step.body,
     sendMode: step.send ? 'send' : 'draft',
+    waitForVisit: step.waitForVisit,
   }
 }
 
-const NEW_STEP: DraftStep = { amount: 2, unit: 'days', channel: 'email', subject: '', body: '', send: false }
+const NEW_STEP: DraftStep = {
+  amount: 2,
+  unit: 'days',
+  channel: 'email',
+  subject: '',
+  body: '',
+  send: false,
+  waitForVisit: false,
+}
 
 export interface FunnelSequencesProps {
   funnelId: number
@@ -258,6 +269,14 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
                   onChange={(event) => change(index, { send: event.target.checked })}
                 />
                 <span>Send on its own (otherwise it waits as a draft for someone to approve)</span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={step.waitForVisit}
+                  onChange={(event) => change(index, { waitForVisit: event.target.checked })}
+                />
+                <span>Wait until the lead visits your website again (needs website tracking)</span>
               </label>
               {previews?.[index] !== undefined && <StepPreview preview={previews[index]} />}
               <button type="button" disabled={busy} onClick={() => remove(index)}>

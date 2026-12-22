@@ -209,9 +209,11 @@ Full rationale for the generality decision:
   `pipeline_id`, `from_stage_id`, `condition` (`time_in_stage` |
   `no_contact`, or null), `hours` (1 to 8,760, null with `condition`),
   `answers` (JSON list of up to 10 conditions on field values and checklist
-  results), `to_stage_id`,
+  results), `visit_path` (a path prefix the lead must have viewed on the
+  operator's site since entering the stage, `/` for any page, or null —
+  ADR-0037), `to_stage_id`,
   `enabled`, `created_at`, `actor`. Up to 20 per funnel. A rule tests a time
-  condition, answers, or both. Created disabled and enabled only against a
+  condition, answers, a visit, or any mix. Created disabled and enabled only against a
   preview's count; an in-process sweep every minute moves due leads as
   `rule:<id>`. Enabling a rule with no time condition that would close a loop
   of such rules is refused (`409 rule_cycle`). A stage a rule names will not
@@ -525,6 +527,19 @@ its timeline and publishes `lead.visited`. The first such visit in 24 hours
 carries `alert`, and `tracking/alerts.ts` turns it into a "back on site"
 notification, in the app and by push to the devices that get new leads. The
 lead page lists the lead's visits with the pages viewed in each.
+
+Visits are conditions too. A stage rule's `visit_path` moves a lead once
+they view a page under that path after entering the stage, and counts as a
+wait for the loop check. A follow-up step's `wait_for_visit` holds the step,
+once due, until the lead starts a visit after the run's last step (or its
+start). The runner looks again every five minutes, and a reply or leaving
+the stage still stops the run.
+
+Funnel reports read visits as touches. A UTM or platform breakdown takes a
+`model`: `lead` (default) reads the attribution the lead arrived with, and
+`first_touch`, `last_touch` and `linear` read the lead's visits that started
+before it was created. `linear` splits each lead evenly across them, so its
+counts are fractions. A lead with no visits counts as it arrived.
 
 ## AI layer
 

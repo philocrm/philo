@@ -194,7 +194,12 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   (default), \`utm_source\`, \`utm_medium\`, \`utm_campaign\` or \`platform\`
   (the largest 25 groups, the rest as \`(other)\`) with conversion to an
   optional \`target\` stage, and close reasons on terminal stages that ask for
-  a field. Errors: \`invalid_range\`, \`invalid_by\`, \`invalid_target\`.
+  a field. \`model\` (ADR-0037) sets how a UTM or platform breakdown credits
+  each lead: \`lead\` (default, the attribution it arrived with), or
+  \`first_touch\`, \`last_touch\` or \`linear\` across its website visits
+  before it became a lead; \`linear\` gives counts to two decimals, and a lead
+  with no visits counts as it arrived. Errors: \`invalid_range\`, \`invalid_by\`,
+  \`invalid_model\`, \`invalid_target\`.
 - GET /funnels/{id}/fields, POST /funnels/{id}/fields, PATCH and DELETE
   /funnels/{id}/fields/{fieldId}, POST /funnels/{id}/fields/reorder — a funnel's
   typed fields: \`{"key", "label", "type", "options", "intakeKeys"}\`. \`type\` is
@@ -214,7 +219,7 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
 - GET /funnels/{id}/rules, POST /funnels/{id}/rules, PATCH and DELETE
   /funnels/{id}/rules/{ruleId}, POST /funnels/{id}/rules/{ruleId}/preview,
   POST /funnels/{id}/rules/{ruleId}/enable — stage rules:
-  \`{"fromStageId", "condition", "hours", "answers", "toStageId"}\`. A lead in
+  \`{"fromStageId", "condition", "hours", "answers", "visitPath", "toStageId"}\`. A lead in
   \`fromStageId\` moves once every condition holds. \`condition\` is
   \`time_in_stage\` or \`no_contact\` (hours without contact, counted from the
   later of the last contact and the stage entry), or null with \`hours\` for no
@@ -225,7 +230,11 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   \`in\` and multi_select \`includes\`, with a list of option values; or on
   the checklist: \`{"checklist": "pass"|"flag"|"pending"}\` for the overall
   result, \`{"check": "<item key>", "result": "pass"|"flag"|"unknown"}\` for
-  one item. A rule must test something. A rule is created off.
+  one item. \`visitPath\` (ADR-0037, needs website tracking) is a path
+  prefix such as \`/pricing\`, or \`/\` for any page: the lead must have
+  viewed a matching page on your site since entering the stage; anything not
+  starting with \`/\`, or with \`?\`, \`#\` or a space, is 400
+  \`invalid_visit_path\`. A rule must test something. A rule is created off.
   \`preview\` answers \`{"total", "leads"}\`, who it would move now (a body
   with any of the five previews an unsaved edit); \`enable\` takes
   \`{"expectedCount"}\`, the total you showed the person, and is a 409
@@ -377,11 +386,12 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   the field clears it.
 - GET /stages/{id}/sequence — the stage's follow-up sequence, ADR-0035:
   \`{ sequence: { enabled, businessHours, steps } }\`, each step
-  \`{ delayMinutes, channel, subject, body, sendMode }\`. PATCH (admin)
+  \`{ delayMinutes, channel, subject, body, sendMode, waitForVisit }\`. PATCH (admin)
   takes any of those three; \`steps\` replaces them all (at most 10; delay 0
   to 129600 minutes, from entering the stage for the first step and from the
   previous step after; an email step needs a subject; \`sendMode\` \`draft\`
-  by default or \`send\`). A bad step is 400 \`invalid_step\` or
+  by default or \`send\`; \`waitForVisit\` true holds a due step until the
+  lead starts a new visit on your website, ADR-0037). A bad step is 400 \`invalid_step\` or
   \`invalid_template\` with its index in \`step\`. A run starts when a lead
   enters the stage while the sequence is on, and stops on a reply on any
   channel, leaving the stage, spam, an unreachable channel, or turning it off.

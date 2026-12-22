@@ -768,6 +768,7 @@ function handleReport(api: FakeApi, method: string, path: string, query: URLSear
     moves: { person: 0, rule: 0, agent: 0, system: 0 },
     breakdown: {
       by,
+      model: (query.get('model') ?? 'lead') as FunnelReport['breakdown']['model'],
       target: target === undefined ? null : { id: target.id, name: target.name },
       groups:
         leads.length === 0
@@ -870,6 +871,7 @@ function handleRules(api: FakeApi, method: string, path: string, body: unknown):
       condition: (payload['condition'] ?? null) as StageRule['condition'],
       hours: (payload['hours'] ?? null) as number | null,
       answers: (payload['answers'] ?? []) as StageRule['answers'],
+      visitPath: (payload['visitPath'] ?? null) as string | null,
       enabled: false,
       createdAt: new Date().toISOString(),
       actor: `user:${api.user?.id ?? 0}`,
@@ -2131,6 +2133,7 @@ async function handle(
       subject: step.subject ?? '',
       body: step.body,
       sendMode: step.sendMode ?? 'draft',
+      waitForVisit: step.waitForVisit ?? false,
     }))
     if (sequencePath[2] !== undefined && method === 'POST') {
       return jsonResponse(200, {

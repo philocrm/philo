@@ -26,6 +26,15 @@ const BREAKDOWNS = [
 ] as const
 type Breakdown = (typeof BREAKDOWNS)[number]['by']
 
+/** Credit models across a lead's website visits — ADR-0037. */
+const MODELS = [
+  { model: 'lead', label: 'As the lead arrived' },
+  { model: 'first_touch', label: 'First website visit' },
+  { model: 'last_touch', label: 'Last website visit' },
+  { model: 'linear', label: 'Shared across visits' },
+] as const
+type Model = (typeof MODELS)[number]['model']
+
 const DAY_MS = 86_400_000
 
 /** `YYYY-MM-DD` moved by whole calendar days; no time zone involved. */
@@ -66,6 +75,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
   const [funnelId] = useSelectedFunnel(funnels.data)
   const [days, setDays] = useState<RangeDays>(90)
   const [by, setBy] = useState<Breakdown>('form')
+  const [model, setModel] = useState<Model>('lead')
   // A stage belongs to one funnel: switching funnels drops the choice.
   const [targetChoice, setTargetChoice] = useState<{ funnelId: number; stageId: number } | undefined>(undefined)
   const target = targetChoice !== undefined && targetChoice.funnelId === funnelId ? targetChoice.stageId : undefined
@@ -80,12 +90,14 @@ export function Reports({ onSessionExpired }: ReportsProps) {
     async (signal: AbortSignal) => {
       if (funnelId === undefined) return undefined
       const query: FunnelReportQuery =
-        anchor === undefined ? { by, target } : { from: shiftDay(anchor, -(days - 1)), to: anchor, by, target }
+        anchor === undefined
+          ? { by, model, target }
+          : { from: shiftDay(anchor, -(days - 1)), to: anchor, by, model, target }
       const report = await fetchFunnelReport(funnelId, query, signal)
       setToday((known) => known ?? report.to)
       return report
     },
-    [funnelId, days, by, target, anchor],
+    [funnelId, days, by, model, target, anchor],
   )
   const current = useResource(loadReport)
 
@@ -137,6 +149,18 @@ export function Reports({ onSessionExpired }: ReportsProps) {
             ))}
           </select>
         </label>
+        {by !== 'form' && (
+          <label className="field">
+            <span className="field-label">Credit</span>
+            <select value={model} onChange={(event) => setModel(event.target.value as Model)}>
+              {MODELS.map((option) => (
+                <option key={option.model} value={option.model}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="field">
           <span className="field-label">Conversion to</span>
           <select
@@ -316,6 +340,12 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
         )}
         {report.breakdown.by !== 'form' && (
           <p className="hint">Leads from before tracking was added, or with nothing to track, show as (none).</p>
+        )}
+        {report.breakdown.by !== 'form' && report.breakdown.model !== 'lead' && (
+          <p className="hint">
+            Credit comes from each lead’s visits to your website before it became a lead; a lead with none counts as it
+            arrived.{report.breakdown.model === 'linear' ? ' Shared credit splits each lead evenly across its visits.' : ''}
+          </p>
         )}
       </section>
 

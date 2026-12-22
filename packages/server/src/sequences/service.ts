@@ -25,6 +25,8 @@ export interface SequenceStep {
   subject: string
   body: string
   sendMode: SendMode
+  /** Held, once due, until the lead starts a new visit on the operator's site — ADR-0037. */
+  waitForVisit: boolean
 }
 
 export interface StageSequence {
@@ -65,6 +67,7 @@ async function stepsOf(db: Executor, stageId: number): Promise<SequenceStep[]> {
     subject: row.subject,
     body: row.body,
     sendMode: row.sendMode,
+    waitForVisit: row.waitForVisit,
   }))
 }
 
@@ -98,7 +101,9 @@ function readStep(input: unknown): SequenceStep | undefined {
   if (typeof body !== 'string' || body.trim() === '' || body.length > MAX_STEP_BODY) return undefined
   const sendMode = value['sendMode'] ?? 'draft'
   if (sendMode !== 'draft' && sendMode !== 'send') return undefined
-  return { delayMinutes: delay, channel, subject: channel === 'email' ? subject : '', body, sendMode }
+  const waitForVisit = value['waitForVisit'] ?? false
+  if (typeof waitForVisit !== 'boolean') return undefined
+  return { delayMinutes: delay, channel, subject: channel === 'email' ? subject : '', body, sendMode, waitForVisit }
 }
 
 export function readSteps(input: unknown): Result<SequenceStep[], SequenceError> {

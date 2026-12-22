@@ -1,5 +1,5 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm'
-import { intakeForms, leadEvents, leads } from '../db/schema.ts'
+import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { intakeForms, leadEvents, leads, siteVisits } from '../db/schema.ts'
 import { listFields, type FieldDefinition } from '../fields/service.ts'
 import { parseAttribution, type Attribution } from '../intake/attribution.ts'
 import { err, ok, type Result } from '../result.ts'
@@ -12,10 +12,19 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 // the board. Medians and percentiles are worked out here, not in SQL, so the
 // report reads the same on SQLite and Postgres.
 
-export type ReportError = 'not_found' | 'invalid_range' | 'invalid_target' | 'invalid_by'
+export type ReportError = 'not_found' | 'invalid_range' | 'invalid_target' | 'invalid_by' | 'invalid_model'
 
 export const REPORT_BREAKDOWNS = ['form', 'utm_source', 'utm_medium', 'utm_campaign', 'platform'] as const
 export type ReportBreakdown = (typeof REPORT_BREAKDOWNS)[number]
+
+/**
+ * How a lead's credit is split among its touches — ADR-0037. `lead` reads the
+ * attribution the lead arrived with; the others read the lead's visits to
+ * the operator's site before it became a lead, falling back to `lead` for one
+ * with none. `form` has no touches, so it always reads the lead.
+ */
+export const REPORT_MODELS = ['lead', 'first_touch', 'last_touch', 'linear'] as const
+export type ReportModel = (typeof REPORT_MODELS)[number]
 
 /** The longest range one report covers, in days. */
 export const MAX_REPORT_DAYS = 366
@@ -34,6 +43,7 @@ export interface ReportQuery {
   to?: string | undefined
   target?: string | undefined
   by?: string | undefined
+  model?: string | undefined
 }
 
 export interface StayStats {
@@ -61,6 +71,7 @@ export interface StageReport {
 
 export interface ReportGroup {
   value: string
+  /** Whole leads, or with `linear`, credit shared among each lead's touches (two decimals). */
   leads: number
   /** Null without a `target`. */
   reachedTarget: number | null
@@ -86,7 +97,12 @@ export interface FunnelReport {
   weeks: { start: string; leads: number; partial: boolean }[]
   stages: StageReport[]
   moves: { person: number; rule: number; agent: number; system: number }
-  breakdown: { by: ReportBreakdown; target: { id: number; name: string } | null; groups: ReportGroup[] }
+  breakdown: {
+    by: ReportBreakdown
+    model: ReportModel
+    target: { id: number; name: string } | null
+    groups: ReportGroup[]
+  }
   closeReasons: CloseReasonReport[]
 }
 
@@ -188,6 +204,24 @@ function readRange(query: ReportQuery, timezone: string, now: Date): Range | und
   return { from, to, start: first.start, end: last.end }
 }
 
+function readModel(raw: string | undefined): ReportModel | undefined {
+  if (raw === undefined) return 'lead'
+  return (REPORT_MODELS as readonly string[]).includes(raw) ? (raw as ReportModel) : undefined
+}
+
+/** A lead's credit by touch: each attribution with its share of the one lead. */
+function creditsOf(lead: CohortLead, model: ReportModel, by: ReportBreakdown): [Attribution, number][] {
+  const touches = lead.touches
+  if (model === 'lead' || by === 'form' || touches.length === 0) return [[lead.attribution, 1]]
+  if (model === 'first_touch') return [[touches[0]!, 1]]
+  if (model === 'last_touch') return [[touches.at(-1)!, 1]]
+  return touches.map((touch) => [touch, 1 / touches.length])
+}
+
+function twoPlaces(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
 function readBreakdown(raw: string | undefined): ReportBreakdown | undefined {
   if (raw === undefined) return 'form'
   return (REPORT_BREAKDOWNS as readonly string[]).includes(raw) ? (raw as ReportBreakdown) : undefined
@@ -199,6 +233,8 @@ interface CohortLead {
   currentStageId: number
   createdAt: Date
   attribution: Attribution
+  /** The attribution of each visit before the lead was created, oldest first. */
+  touches: Attribution[]
   fieldValues: Record<string, unknown>
   /** Moves in order. */
   moves: { from: number | undefined; to: number | undefined; actor: string; at: Date }[]
@@ -242,6 +278,8 @@ export async function funnelReport(
   if (range === undefined) return err('invalid_range')
   const by = readBreakdown(query.by)
   if (by === undefined) return err('invalid_by')
+  const model = readModel(query.model)
+  if (model === undefined) return err('invalid_model')
   let target: StageRecord | undefined
   if (query.target !== undefined) {
     const targetId = /^\d{1,15}$/.test(query.target) ? Number(query.target) : NaN
@@ -281,6 +319,26 @@ export async function funnelReport(
     movesByLead.set(row.leadId, list)
   }
 
+  // Visits before each lead was created: the touches the models read.
+  const touchesByLead = new Map<number, Attribution[]>()
+  if (model !== 'lead' && by !== 'form' && leadRows.length > 0) {
+    const createdAt = new Map(leadRows.map((row) => [row.id, row.createdAt.getTime()]))
+    const ids = leadRows.map((row) => row.id)
+    for (let at = 0; at < ids.length; at += 500) {
+      const visits = await db
+        .select({ leadId: siteVisits.leadId, startedAt: siteVisits.startedAt, attribution: siteVisits.attribution })
+        .from(siteVisits)
+        .where(inArray(siteVisits.leadId, ids.slice(at, at + 500)))
+        .orderBy(asc(siteVisits.startedAt), asc(siteVisits.id))
+      for (const visit of visits) {
+        if (visit.leadId === null || visit.startedAt.getTime() > (createdAt.get(visit.leadId) ?? 0)) continue
+        const list = touchesByLead.get(visit.leadId) ?? []
+        list.push(parseAttribution(visit.attribution))
+        touchesByLead.set(visit.leadId, list)
+      }
+    }
+  }
+
   const stageIds = new Set(stageList.map((stage) => stage.id))
   const cohort: CohortLead[] = []
   for (const row of leadRows) {
@@ -293,6 +351,7 @@ export async function funnelReport(
       currentStageId: row.currentStageId,
       createdAt: row.createdAt,
       attribution: parseAttribution(row.attribution),
+      touches: touchesByLead.get(row.id) ?? [],
       fieldValues: parseObject(row.fieldValues),
       moves,
     })
@@ -361,28 +420,30 @@ export async function funnelReport(
       formNames.set(form.id, form.name)
     }
   }
-  const groupOf = (lead: CohortLead): string => {
+  const groupOf = (lead: CohortLead, attribution: Attribution): string => {
     switch (by) {
       case 'form':
         return lead.formId === null ? NO_FORM_GROUP : (formNames.get(lead.formId) ?? `form ${lead.formId}`)
       case 'platform':
-        return platformOf(lead.attribution)
+        return platformOf(attribution)
       case 'utm_source':
-        return lead.attribution.utmSource ?? NONE_GROUP
+        return attribution.utmSource ?? NONE_GROUP
       case 'utm_medium':
-        return lead.attribution.utmMedium ?? NONE_GROUP
+        return attribution.utmMedium ?? NONE_GROUP
       case 'utm_campaign':
-        return lead.attribution.utmCampaign ?? NONE_GROUP
+        return attribution.utmCampaign ?? NONE_GROUP
     }
   }
   const tally = new Map<string, { leads: number; reached: number }>()
   const reachedTarget = target === undefined ? undefined : (reached.get(target.id) ?? new Set<number>())
   for (const lead of cohort) {
-    const key = groupOf(lead)
-    const entry = tally.get(key) ?? { leads: 0, reached: 0 }
-    entry.leads += 1
-    if (reachedTarget?.has(lead.id) === true) entry.reached += 1
-    tally.set(key, entry)
+    for (const [attribution, credit] of creditsOf(lead, model, by)) {
+      const key = groupOf(lead, attribution)
+      const entry = tally.get(key) ?? { leads: 0, reached: 0 }
+      entry.leads += credit
+      if (reachedTarget?.has(lead.id) === true) entry.reached += credit
+      tally.set(key, entry)
+    }
   }
   const ranked = [...tally.entries()].toSorted((a, b) => b[1].leads - a[1].leads || a[0].localeCompare(b[0]))
   const kept = ranked.slice(0, MAX_REPORT_GROUPS)
@@ -398,8 +459,8 @@ export async function funnelReport(
   }
   const groups: ReportGroup[] = kept.map(([value, entry]) => ({
     value,
-    leads: entry.leads,
-    reachedTarget: target === undefined ? null : entry.reached,
+    leads: twoPlaces(entry.leads),
+    reachedTarget: target === undefined ? null : twoPlaces(entry.reached),
     share: target === undefined ? null : share(entry.reached, entry.leads),
   }))
 
@@ -439,7 +500,7 @@ export async function funnelReport(
     weeks,
     stages: stagesOut,
     moves,
-    breakdown: { by, target: target === undefined ? null : { id: target.id, name: target.name }, groups },
+    breakdown: { by, model, target: target === undefined ? null : { id: target.id, name: target.name }, groups },
     closeReasons,
   })
 }

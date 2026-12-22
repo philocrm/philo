@@ -92,6 +92,13 @@
       "when": 1797900760294,
       "tag": "0012_site_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797902138900,
+      "tag": "0013_visit_conditions",
+      "breakpoints": true
     }
   ]
 }

@@ -20,6 +20,7 @@ function stageRule(overrides: Partial<StageRule> = {}): StageRule {
     toStageId: 2,
     condition: 'no_contact',
     hours: 48,
+    visitPath: null,
     answers: [],
     enabled: false,
     createdAt: '2026-07-01T12:00:00.000Z',
@@ -146,10 +147,10 @@ describe('the answer condition editor', () => {
     })
     render(<FunnelSettings section="rules" onSessionExpired={vi.fn()} />)
     const form = await screen.findByRole('form', { name: 'Add a rule' })
-    await within(form).findByRole('option', { name: 'No wait: act on answers alone' })
+    await within(form).findByRole('option', { name: 'No wait: act on the conditions below' })
     fireEvent.change(within(form).getByLabelText('Wait'), { target: { value: 'none' } })
     expect(within(form).queryByLabelText('Hours')).toBeNull()
-    expect(within(form).getByText('With no wait, add at least one condition.')).toBeDefined()
+    expect(within(form).getByText('With no wait, add at least one condition or a page to view.')).toBeDefined()
     expect((within(form).getByRole('button', { name: 'Add rule' }) as HTMLButtonElement).disabled).toBe(true)
 
     fireEvent.click(within(form).getByRole('button', { name: 'Add a condition' }))
@@ -179,12 +180,18 @@ describe('the answer condition editor', () => {
     expect(await screen.findByText('In New, when Years of experience is under 2 and “References checked?” is flagged, move to Contacted.')).toBeDefined()
   })
 
-  it('offers no answer conditions in a funnel with no fields or checklist', async () => {
-    installFakeApi()
+  it('offers no answer conditions in a funnel with no fields or checklist, but still a visit', async () => {
+    const api = installFakeApi()
     render(<FunnelSettings section="rules" onSessionExpired={vi.fn()} />)
     const form = await screen.findByRole('form', { name: 'Add a rule' })
     expect(within(form).queryByRole('button', { name: 'Add a condition' })).toBeNull()
-    expect(within(form).queryByRole('option', { name: 'No wait: act on answers alone' })).toBeNull()
+    fireEvent.change(within(form).getByLabelText('Wait'), { target: { value: 'none' } })
+    const page = within(form).getByLabelText(/^Only once the lead views a page/)
+    fireEvent.change(page, { target: { value: 'pricing' } })
+    expect(within(form).getByText('A page starts with / and has no ? or # in it.')).toBeDefined()
+    fireEvent.change(page, { target: { value: '/pricing' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Add rule' }))
+    await waitFor(() => expect(api.rules.at(-1)).toMatchObject({ condition: null, visitPath: '/pricing' }))
   })
 })
 
@@ -195,3 +202,18 @@ function field(overrides: Partial<FieldDefinition> & Pick<FieldDefinition, 'key'
 function item(overrides: Partial<ChecklistItem> & Pick<ChecklistItem, 'key' | 'question'>): ChecklistItem {
   return { id: 1, funnelId: 1, position: 0, createdAt: '2026-07-01T12:00:00.000Z', ...overrides }
 }
+
+describe('a rule on website visits', () => {
+  it('describes a visit condition in words', () => {
+    const stages = [
+      { id: 1, name: 'New' },
+      { id: 2, name: 'Hot' },
+    ] as never
+    expect(
+      ruleSentence({ fromStageId: 1, toStageId: 2, condition: null, hours: null, answers: [], visitPath: '/pricing' }, stages),
+    ).toBe('In New, when the lead views a page under /pricing, move to Hot.')
+    expect(
+      ruleSentence({ fromStageId: 1, toStageId: 2, condition: 'time_in_stage', hours: 24, visitPath: '/' }, stages),
+    ).toBe('After 24 hours in the stage in New, if the lead visits your website, move to Hot.')
+  })
+})

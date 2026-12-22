@@ -997,6 +997,12 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       .enum(['draft', 'send'])
       .optional()
       .describe('"draft" (the default) waits for a person to approve; "send" goes on its own unless the funnel holds mail.'),
+    waitForVisit: z
+      .boolean()
+      .optional()
+      .describe(
+        'Once due, hold the step until the lead starts a new visit on the business website (needs website tracking). Default false.',
+      ),
   })
 
   server.registerTool(
@@ -1453,7 +1459,15 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       .array(z.union([FIELD_ANSWER, CHECKLIST_ANSWER, CHECK_ANSWER]))
       .max(MAX_RULE_ANSWERS)
       .describe(
-        'Conditions on typed field values and checklist results, all of which must hold. A rule needs a time condition, answers, or both.',
+        'Conditions on typed field values and checklist results, all of which must hold. A rule needs a time condition, answers, a visit path, or any mix.',
+      ),
+    visitPath: z
+      .string()
+      .max(200)
+      .regex(/^\/[^?#\s]*$/)
+      .nullable()
+      .describe(
+        'Only once the lead viewed a page on the business website whose path starts with this, after entering the stage: "/pricing", or "/" for any page. Needs website tracking. Null drops it.',
       ),
     toStageId: STAGE_ID.describe('Where the lead moves. Another stage of the same funnel.'),
   }
@@ -1471,6 +1485,7 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
         condition: RULE_SHAPE.condition.optional(),
         hours: RULE_SHAPE.hours.optional(),
         answers: RULE_SHAPE.answers.optional(),
+        visitPath: RULE_SHAPE.visitPath.optional(),
         toStageId: RULE_SHAPE.toStageId,
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1545,6 +1560,7 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       condition: RULE_SHAPE.condition.optional(),
       hours: RULE_SHAPE.hours.optional(),
       answers: RULE_SHAPE.answers.optional(),
+      visitPath: RULE_SHAPE.visitPath.optional(),
       toStageId: RULE_SHAPE.toStageId.optional(),
     }
   }
@@ -1823,6 +1839,12 @@ function registerFunnelTools(server: McpServer, philo: PhiloClient): void {
         to: DAY.optional().describe('Last day, inclusive. Default: today. At most 366 days after `from`.'),
         target: z.number().int().positive().optional().describe('A stage id of this funnel, from list_stages.'),
         by: z.enum(['form', 'utm_source', 'utm_medium', 'utm_campaign', 'platform']).optional().describe('Default form.'),
+        model: z
+          .enum(['lead', 'first_touch', 'last_touch', 'linear'])
+          .optional()
+          .describe(
+            'Credit for UTM and platform breakdowns. Default lead (the attribution the lead arrived with); first_touch, last_touch or linear read the lead\'s website visits before it became a lead (needs website tracking). linear gives fractional counts.',
+          ),
       }),
       annotations: { readOnlyHint: true },
     },

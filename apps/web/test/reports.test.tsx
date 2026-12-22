@@ -52,6 +52,17 @@ describe('Reports', () => {
     expect(within(table).getByText('100%')).toBeTruthy()
   })
 
+  it('offers credit across website visits for a UTM breakdown, not for forms', async () => {
+    const api = installFakeApi({ leads: [makeLead({ id: 1 })] })
+    render(<Reports onSessionExpired={vi.fn()} />)
+    await waitFor(() => expect(document.querySelector('.report-total')?.textContent).toBe('1 new lead'))
+    expect(screen.queryByLabelText('Credit')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Break down by'), { target: { value: 'utm_campaign' } })
+    fireEvent.change(screen.getByLabelText('Credit'), { target: { value: 'linear' } })
+    expect(await screen.findByText(/Shared credit splits each lead evenly/)).toBeTruthy()
+    expect(reportCalls(api).some((call) => call.query.get('model') === 'linear')).toBe(true)
+  })
+
   it('lists close reasons and who moved leads', async () => {
     installFakeApi({
       leads: [makeLead({ id: 1 })],

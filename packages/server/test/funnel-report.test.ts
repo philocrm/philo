@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { funnelFields, leadEvents, leads, pipelines, stages } from '../src/db/schema.ts'
+import { funnelFields, leadEvents, leads, pipelines, siteVisits, stages } from '../src/db/schema.ts'
 import { MAX_REPORT_GROUPS, type FunnelReport } from '../src/reports/service.ts'
 import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -294,6 +294,53 @@ describe('funnel report', () => {
     expect(r.breakdown).toMatchObject({ by: 'form', target: null })
   })
 
+  it('splits credit across the visits before a lead was created — ADR-0037', async () => {
+    const s = await setup()
+    const [, contacted] = s.stageIds
+    const toured = await lead(s, nov(5))
+    const direct = await lead(s, nov(5))
+    await s.testApp.db
+      .update(leads)
+      .set({ attribution: JSON.stringify({ utmSource: 'form' }) })
+      .where(eq(leads.id, toured))
+    const visit = (day: number, source: string | undefined, leadId = toured) => ({
+      visitorId: `visitor-${leadId}`,
+      leadId,
+      startedAt: nov(day),
+      lastAt: nov(day),
+      landingPath: '/',
+      attribution: JSON.stringify(source === undefined ? {} : { utmSource: source }),
+    })
+    await s.testApp.db.insert(siteVisits).values([
+      visit(1, 'news'),
+      visit(3, undefined),
+      visit(4, 'ads'),
+      // After the lead was made: not a touch that led to it.
+      visit(6, 'later'),
+    ])
+    await move(s, toured, contacted!, nov(7))
+    const groups = async (model: string) =>
+      (await readReport(s, `?from=2026-11-01&to=2026-11-15&by=utm_source&model=${model}&target=${contacted}`))
+        .breakdown
+    expect((await groups('lead')).groups).toEqual([
+      { value: '(none)', leads: 1, reachedTarget: 0, share: 0 },
+      { value: 'form', leads: 1, reachedTarget: 1, share: 1 },
+    ])
+    expect((await groups('first_touch')).groups).toEqual([
+      { value: '(none)', leads: 1, reachedTarget: 0, share: 0 },
+      { value: 'news', leads: 1, reachedTarget: 1, share: 1 },
+    ])
+    expect((await groups('last_touch')).groups.map((group) => group.value)).toEqual(['(none)', 'ads'])
+    const linear = await groups('linear')
+    expect(linear.model).toBe('linear')
+    expect(linear.groups).toEqual([
+      { value: '(none)', leads: 1.33, reachedTarget: 0.33, share: 0.25 },
+      { value: 'ads', leads: 0.33, reachedTarget: 0.33, share: 1 },
+      { value: 'news', leads: 0.33, reachedTarget: 0.33, share: 1 },
+    ])
+    expect(direct).toBeGreaterThan(0)
+  })
+
   it('refuses a bad range, breakdown or target, and an unknown funnel', async () => {
     const s = await setup()
     const cases: [string, number, string][] = [
@@ -302,6 +349,7 @@ describe('funnel report', () => {
       ['?from=2026-02-30&to=2026-03-01', 400, 'invalid_range'],
       ['?to=yesterday', 400, 'invalid_range'],
       ['?by=country', 400, 'invalid_by'],
+      ['?model=u_shaped', 400, 'invalid_model'],
       ['?target=999999', 400, 'invalid_target'],
       ['?target=abc', 400, 'invalid_target'],
     ]

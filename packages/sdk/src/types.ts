@@ -322,19 +322,27 @@ export interface StageRule {
   condition: RuleCondition | null
   hours: number | null
   answers: AnswerCondition[]
+  /**
+   * A visit condition: the lead viewed a page on your website whose path
+   * starts with this since entering the stage. `/` is any page; null tests no
+   * visit. Needs website tracking.
+   */
+  visitPath: string | null
   toStageId: number
   enabled: boolean
   createdAt: string
   actor: string
 }
 
-/** A rule must test something: a time condition, at least one answer, or both. */
+/** A rule must test something: a time condition, answers, a visit, or any mix. */
 export interface NewStageRule {
   fromStageId: number
-  /** Leave out, with `hours`, for a rule that tests only answers. */
+  /** Leave out, with `hours`, for a rule with no wait. */
   condition?: RuleCondition | null | undefined
   hours?: number | null | undefined
   answers?: AnswerCondition[] | undefined
+  /** A path prefix such as `/pricing`, or `/` for any page. */
+  visitPath?: string | null | undefined
   toStageId: number
 }
 
@@ -353,6 +361,8 @@ export interface StageRulePatch {
   hours?: number | null | undefined
   /** Replaces the whole list. */
   answers?: AnswerCondition[] | undefined
+  /** `null` drops the visit condition. */
+  visitPath?: string | null | undefined
   toStageId?: number | undefined
   enabled?: false | undefined
   expectedCount?: number | undefined
@@ -1190,6 +1200,12 @@ export interface ScheduleSettings {
 
 /** Mirrors packages/server/src/reports/service.ts — ADR-0031. */
 export type ReportBreakdown = 'form' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'platform'
+/**
+ * How each lead's credit is split — `lead` (the attribution it arrived with),
+ * or `first_touch`, `last_touch` or `linear` across its website visits before
+ * it became a lead (needs website tracking; a lead with none reads as `lead`).
+ */
+export type ReportModel = 'lead' | 'first_touch' | 'last_touch' | 'linear'
 
 export interface FunnelReportQuery {
   /** `YYYY-MM-DD` in the business time zone, inclusive. Default: 89 days before `to`. */
@@ -1200,6 +1216,8 @@ export interface FunnelReportQuery {
   target?: number | undefined
   /** Default `form`. */
   by?: ReportBreakdown | undefined
+  /** Default `lead`. Ignored for `by: form`. */
+  model?: ReportModel | undefined
 }
 
 export interface FunnelReportStage {
@@ -1235,6 +1253,7 @@ export interface FunnelReport {
   moves: { person: number; rule: number; agent: number; system: number }
   breakdown: {
     by: ReportBreakdown
+    model: ReportModel
     target: { id: number; name: string } | null
     groups: { value: string; leads: number; reachedTarget: number | null; share: number | null }[]
   }
@@ -1272,6 +1291,8 @@ export interface SequenceStep {
   body: string
   /** `draft` waits for a person; `send` goes on its own unless the funnel holds mail. */
   sendMode: 'draft' | 'send'
+  /** Once due, held until the lead starts a new visit on your website (needs website tracking). */
+  waitForVisit: boolean
 }
 
 export interface SequenceStepInput {
@@ -1280,6 +1301,7 @@ export interface SequenceStepInput {
   subject?: string | undefined
   body: string
   sendMode?: 'draft' | 'send' | undefined
+  waitForVisit?: boolean | undefined
 }
 
 export interface StageSequence {

@@ -1,9 +1,9 @@
-import { and, asc, eq, isNull, lte, or, type SQL } from 'drizzle-orm'
+import { and, asc, eq, gte, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Executor } from '../db/transaction.ts'
 import { transaction } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
-import { leads, pipelines, stageRules, stages } from '../db/schema.ts'
+import { leads, pipelines, sitePageViews, siteVisits, stageRules, stages } from '../db/schema.ts'
 import { checklistOf } from '../checklist/service.ts'
 import { fieldsOf } from '../fields/service.ts'
 import { moveLeadInTx } from '../leads/service.ts'
@@ -46,6 +46,7 @@ export type RuleError =
   | 'invalid_condition'
   | 'invalid_hours'
   | 'invalid_answers'
+  | 'invalid_visit_path'
   | 'no_conditions'
   | 'invalid_enabled'
   | 'too_many_rules'
@@ -63,6 +64,12 @@ export interface StageRule {
   hours: number | null
   /** Answer conditions, all of which must hold — ADR-0016. */
   answers: AnswerCondition[]
+  /**
+   * A visit condition — ADR-0037: the lead viewed a page on the operator's
+   * site whose path starts with this, since entering the stage. `/` is any
+   * page; null tests no visit.
+   */
+  visitPath: string | null
   toStageId: number
   enabled: boolean
   createdAt: string
@@ -90,6 +97,7 @@ interface RuleShape {
   condition: RuleCondition | null
   hours: number | null
   answers: AnswerCondition[]
+  visitPath: string | null
 }
 
 function toRule(row: typeof stageRules.$inferSelect): StageRule {
@@ -100,6 +108,7 @@ function toRule(row: typeof stageRules.$inferSelect): StageRule {
     condition: row.condition,
     hours: row.condition === null ? null : row.hours,
     answers: readAnswers(row.answers),
+    visitPath: row.visitPath,
     toStageId: row.toStageId,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
@@ -185,7 +194,31 @@ function dueWhere(shape: RuleShape, now: Date, context: AnswerContext): SQL {
     if (shape.condition === 'no_contact') conditions.push(or(isNull(leads.lastContactAt), lte(leads.lastContactAt, cutoff))!)
   }
   for (const answer of shape.answers) conditions.push(answerSql(answer, context))
+  if (shape.visitPath !== null) conditions.push(visitedSql(shape.visitPath))
   return and(...conditions)!
+}
+
+/** Longest visit-path prefix a rule takes. */
+export const MAX_VISIT_PATH_LENGTH = 200
+
+/** A path prefix: starts with `/`, no query, fragment or spaces. */
+function isVisitPath(raw: unknown): raw is string {
+  return typeof raw === 'string' && raw.length <= MAX_VISIT_PATH_LENGTH && /^\/[^?#\s]*$/.test(raw)
+}
+
+/**
+ * The lead viewed a page under `prefix` since entering its stage — ADR-0037.
+ * A prefix match by `substr`, which both backends have and which needs no
+ * escaping, unlike LIKE.
+ */
+function visitedSql(prefix: string): SQL {
+  const pathMatches =
+    prefix === '/' ? sql`1 = 1` : sql`substr(${sitePageViews.path}, 1, ${prefix.length}) = ${prefix}`
+  return sql`exists (select 1 from ${sitePageViews} inner join ${siteVisits} on ${siteVisits.id} = ${sitePageViews.visitId} where ${and(
+    eq(siteVisits.leadId, leads.id),
+    gte(sitePageViews.at, leads.stageEnteredAt),
+    pathMatches,
+  )})`
 }
 
 /**
@@ -225,6 +258,7 @@ interface RuleInput {
   condition?: unknown
   hours?: unknown
   answers?: unknown
+  visitPath?: unknown
 }
 
 type FullShape = RuleShape & { toStageId: number }
@@ -255,11 +289,13 @@ async function shapeOf(db: Reader, funnelId: number, base: Partial<StageRule>, i
     if (parsed === undefined) return err('invalid_answers')
     answers = parsed
   }
-  if (condition === null && answers.length === 0) return err('no_conditions')
+  const visitPath = pick('visitPath') ?? null
+  if (visitPath !== null && !isVisitPath(visitPath)) return err('invalid_visit_path')
+  if (condition === null && answers.length === 0 && visitPath === null) return err('no_conditions')
   const fromStageId = await stageInFunnel(db, pick('fromStageId'), funnelId)
   const toStageId = await stageInFunnel(db, pick('toStageId'), funnelId)
   if (fromStageId === undefined || toStageId === undefined || fromStageId === toStageId) return err('invalid_stage')
-  return ok({ funnelId, fromStageId, toStageId, condition, hours, answers })
+  return ok({ funnelId, fromStageId, toStageId, condition, hours, answers, visitPath })
 }
 
 /** The columns a shape is stored in. */
@@ -270,6 +306,7 @@ function columnsOf(shape: FullShape) {
     condition: shape.condition,
     hours: shape.hours,
     answers: JSON.stringify(shape.answers),
+    visitPath: shape.visitPath,
   }
 }
 
@@ -281,8 +318,11 @@ function columnsOf(shape: FullShape) {
  * at, not whether the answers could both hold.
  */
 async function cycleThrough(db: Reader, funnelId: number, ruleId: number, shape: FullShape): Promise<number[] | undefined> {
-  if (shape.condition !== null) return undefined
-  const edges = (await rulesOf(db, funnelId)).filter((rule) => rule.enabled && rule.condition === null && rule.id !== ruleId)
+  // A visit condition waits too: only a page viewed after entering the stage counts.
+  if (shape.condition !== null || shape.visitPath !== null) return undefined
+  const edges = (await rulesOf(db, funnelId)).filter(
+    (rule) => rule.enabled && rule.condition === null && rule.visitPath === null && rule.id !== ruleId,
+  )
   // Breadth-first from where this rule sends a lead, looking for its own `from`.
   const via = new Map<number, StageRule | null>([[shape.toStageId, null]])
   const queue = [shape.toStageId]

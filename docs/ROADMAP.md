@@ -393,8 +393,8 @@ own tracking (decided 2026-12-21).
       removes a lead's visits
 - [x] 16.1 Script, collection endpoint and storage
 - [x] 16.2 Visits on the lead timeline and "back on site" alerts
-- [ ] 16.3 Visit conditions in rules and sequences
-- [ ] 16.4 Multi-touch breakdowns in funnel reports
+- [x] 16.3 Visit conditions in rules and sequences
+- [x] 16.4 Multi-touch breakdowns in funnel reports
 
 Hosted: company identification from IP, enrichment, tracking across domains.
 

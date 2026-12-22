@@ -44,18 +44,32 @@ function hoursText(hours: number): string {
  * flagged, move to Review."
  */
 export function ruleSentence(
-  rule: Pick<StageRule, 'fromStageId' | 'toStageId' | 'condition' | 'hours'> & { answers?: StageRule['answers'] },
+  rule: Pick<StageRule, 'fromStageId' | 'toStageId' | 'condition' | 'hours'> & {
+    answers?: StageRule['answers']
+    visitPath?: string | null
+  },
   stages: readonly StageRecord[],
   fields: readonly FieldDefinition[] = [],
   items: readonly ChecklistItem[] = [],
 ): string {
   const name = (id: number) => stages.find((stage) => stage.id === id)?.name ?? 'a deleted stage'
-  const answers = describeAnswers(rule.answers ?? [], fields, items)
+  const answers = [describeAnswers(rule.answers ?? [], fields, items), visitText(rule.visitPath ?? null)]
+    .filter((part) => part !== '')
+    .join(' and ')
   const move = `move to ${name(rule.toStageId)}`
   if (rule.condition === null || rule.hours === null) return `In ${name(rule.fromStageId)}, when ${answers}, ${move}.`
   const when = `After ${hoursText(rule.hours)} ${CONDITION_LABELS[rule.condition]} in ${name(rule.fromStageId)}`
   return answers === '' ? `${when}, ${move}.` : `${when}, if ${answers}, ${move}.`
 }
+
+/** A rule's visit condition in words — ADR-0037. */
+function visitText(path: string | null): string {
+  if (path === null) return ''
+  return path === '/' ? 'the lead visits your website' : `the lead views a page under ${path}`
+}
+
+/** What the server takes as a visit path: starts with `/`, no query, fragment or spaces. */
+const VISIT_PATH = /^\/[^?#\s]*$/
 
 /**
  * A funnel's stage rules — ADR-0014 and ADR-0016. A rule waits a time, tests
@@ -334,12 +348,15 @@ function NewRuleForm({
   const [wait, setWait] = useState<RuleCondition | 'none'>('no_contact')
   const [hours, setHours] = useState('48')
   const [drafts, setDrafts] = useState<DraftAnswer[]>([])
+  const [visit, setVisit] = useState('')
+  const visitPath = visit.trim()
+  const visitValid = visitPath === '' || (VISIT_PATH.test(visitPath) && visitPath.length <= 200)
   const parsed = /^\d+$/.test(hours.trim()) ? Number(hours.trim()) : Number.NaN
   const hoursValid = wait === 'none' || (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= MAX_RULE_HOURS)
   const answers = drafts.map((draft) => toAnswer(draft, fields))
   const complete = answers.every((answer) => answer !== undefined)
-  const testsSomething = wait !== 'none' || drafts.length > 0
-  const valid = hoursValid && complete && testsSomething && fromStageId !== toStageId
+  const testsSomething = wait !== 'none' || drafts.length > 0 || visitPath !== ''
+  const valid = hoursValid && complete && visitValid && testsSomething && fromStageId !== toStageId
   const canAnswer = fields.length > 0 || items.length > 0
 
   function change(index: number, next: Partial<DraftAnswer>) {
@@ -354,8 +371,12 @@ function NewRuleForm({
       toStageId,
       ...(wait === 'none' ? {} : { condition: wait, hours: parsed }),
       ...(drafts.length === 0 ? {} : { answers: answers as AnswerCondition[] }),
+      ...(visitPath === '' ? {} : { visitPath }),
     }
-    if (await onCreate(rule)) setDrafts([])
+    if (await onCreate(rule)) {
+      setDrafts([])
+      setVisit('')
+    }
   }
 
   return (
@@ -376,7 +397,7 @@ function NewRuleForm({
         <select value={wait} onChange={(event) => setWait(event.target.value as RuleCondition | 'none')}>
           <option value="no_contact">Hours with no contact</option>
           <option value="time_in_stage">Hours in the stage</option>
-          {canAnswer && <option value="none">No wait: act on answers alone</option>}
+          <option value="none">No wait: act on the conditions below</option>
         </select>
       </label>
       {wait !== 'none' && (
@@ -411,6 +432,16 @@ function NewRuleForm({
       )}
 
       <label className="field">
+        <span className="field-label">Only once the lead views a page on your website (optional)</span>
+        <input
+          value={visit}
+          placeholder="/pricing, or / for any page"
+          onChange={(event) => setVisit(event.target.value)}
+        />
+        <span className="hint">Counts pages viewed after the lead entered the stage. Needs website tracking.</span>
+      </label>
+
+      <label className="field">
         <span className="field-label">Move to</span>
         <select value={toStageId} onChange={(event) => setTo(Number(event.target.value))}>
           {stages.map((stage) => (
@@ -427,7 +458,12 @@ function NewRuleForm({
       )}
       {!testsSomething && (
         <p className="hint" role="status">
-          With no wait, add at least one condition.
+          With no wait, add at least one condition or a page to view.
+        </p>
+      )}
+      {!visitValid && (
+        <p className="hint" role="status">
+          A page starts with / and has no ? or # in it.
         </p>
       )}
       {!complete && (

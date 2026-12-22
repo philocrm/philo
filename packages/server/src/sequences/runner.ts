@@ -1,9 +1,9 @@
-import { and, asc, eq, gt, isNotNull, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, isNotNull, lte } from 'drizzle-orm'
 import type { ChannelDriver } from '@philo/contracts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { Tenants } from '../tenancy/jobs.ts'
 import { startTenantJob } from '../tenancy/jobs.ts'
-import { leadEvents, leadMessages, leadSequenceRuns, sequenceSteps, stageSequences } from '../db/schema.ts'
+import { leadEvents, leadMessages, leadSequenceRuns, sequenceSteps, siteVisits, stageSequences } from '../db/schema.ts'
 import { transaction } from '../db/transaction.ts'
 import { findLead } from '../leads/service.ts'
 import { composeMessage, type MessageError } from '../messages/service.ts'
@@ -16,6 +16,8 @@ import { stopRunInTx, type StopReason } from './runs.ts'
 export const SEQUENCE_SWEEP_MS = 60_000
 /** A pass takes at most this many runs; the rest wait a minute. */
 const BATCH = 100
+/** A step waiting for a visit looks again this often — ADR-0037. */
+export const VISIT_RECHECK_MS = 5 * 60_000
 
 export interface SequenceDeps {
   tenant: PhiloTenantContext
@@ -105,6 +107,16 @@ async function step(
     return
   }
 
+  // A step that waits for the lead to come back to the site holds until a
+  // visit starts after the run's last step (or its start) — ADR-0037.
+  if (current.waitForVisit && !(await visitedSince(ctx, run, now))) {
+    await ctx.db
+      .update(leadSequenceRuns)
+      .set({ nextAt: new Date(now.getTime() + VISIT_RECHECK_MS) })
+      .where(and(eq(leadSequenceRuns.id, run.id), eq(leadSequenceRuns.status, 'active')))
+    return
+  }
+
   // Claimed before sending, so a second pass never takes the same step twice.
   const claimed = await ctx.db
     .update(leadSequenceRuns)
@@ -167,6 +179,33 @@ async function step(
     })
   })
   await ctx.feed.publishMessages(ctx.db, run.leadId, [sent.value.id])
+}
+
+/** Whether the lead started a visit after the run's last step, or its start when none yet. */
+async function visitedSince(
+  ctx: PhiloTenantContext,
+  run: typeof leadSequenceRuns.$inferSelect,
+  now: Date,
+): Promise<boolean> {
+  const [last] = await ctx.db
+    .select({ at: leadEvents.createdAt })
+    .from(leadEvents)
+    .where(
+      and(
+        eq(leadEvents.leadId, run.leadId),
+        eq(leadEvents.type, 'sequence_step'),
+        gte(leadEvents.createdAt, run.startedAt),
+      ),
+    )
+    .orderBy(desc(leadEvents.createdAt))
+    .limit(1)
+  const since = last?.at ?? run.startedAt
+  const [visit] = await ctx.db
+    .select({ id: siteVisits.id })
+    .from(siteVisits)
+    .where(and(eq(siteVisits.leadId, run.leadId), gt(siteVisits.startedAt, since), lte(siteVisits.startedAt, now)))
+    .limit(1)
+  return visit !== undefined
 }
 
 async function finish(ctx: PhiloTenantContext, runId: number, now: Date): Promise<void> {

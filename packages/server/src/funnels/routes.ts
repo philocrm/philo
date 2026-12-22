@@ -48,6 +48,7 @@ const REPORT_STATUS: Record<ReportError, ContentfulStatusCode> = {
   invalid_range: 400,
   invalid_target: 400,
   invalid_by: 400,
+  invalid_model: 400,
 }
 
 function fail(c: Context, error: FunnelError) {
@@ -108,6 +109,7 @@ export function createFunnelRoutes(deps: FunnelRoutesDeps): Hono<AuthEnv> {
       to: c.req.query('to'),
       target: c.req.query('target'),
       by: c.req.query('by'),
+      model: c.req.query('model'),
     })
     if (result.ok) return c.json({ report: result.value })
     return c.json({ error: result.error }, REPORT_STATUS[result.error])

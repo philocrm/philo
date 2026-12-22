@@ -153,6 +153,12 @@ export const stageRules = sqliteTable(
      */
     condition: text('condition', { enum: ['time_in_stage', 'no_contact'] }),
     hours: integer('hours'),
+    /**
+     * A visit condition — ADR-0037: the lead viewed a page whose path starts
+     * with this on the operator's site since entering the stage. `/` is any
+     * page; null tests no visit.
+     */
+    visitPath: text('visit_path'),
     /** Answer conditions, all of which must hold — ADR-0016. A JSON list. */
     answers: text('answers').notNull().default('[]'),
     toStageId: integer('to_stage_id')
@@ -916,6 +922,8 @@ export const sequenceSteps = sqliteTable(
     body: text('body').notNull(),
     /** `draft` waits for a person (the default); `send` goes on its own. */
     sendMode: text('send_mode', { enum: ['draft', 'send'] }).notNull().default('draft'),
+    /** Hold the step until the lead starts a new visit on the operator's site — ADR-0037. */
+    waitForVisit: integer('wait_for_visit', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [index('sequence_steps_stage_idx').on(table.stageId, table.position)],
 )

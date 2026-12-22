@@ -22,6 +22,7 @@ const RULE_STATUS: Record<RuleError, ContentfulStatusCode> = {
   invalid_condition: 400,
   invalid_hours: 400,
   invalid_answers: 400,
+  invalid_visit_path: 400,
   no_conditions: 400,
   invalid_enabled: 400,
   too_many_rules: 409,
