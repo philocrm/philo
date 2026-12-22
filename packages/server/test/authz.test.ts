@@ -81,6 +81,7 @@ const PUBLIC_ROUTES = new Set([
   'POST /oauth/register',
   'GET /oauth/authorize',
   'POST /oauth/authorize',
+  'POST /oauth/passkey/options',
   'POST /oauth/token',
   'POST /oauth/revoke',
   'GET /oauth/userinfo',

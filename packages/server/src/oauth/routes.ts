@@ -14,6 +14,8 @@ import {
 import { ROLES_ON_ACCOUNTS, userWithAccess } from '../auth/access.ts'
 import { bearerToken } from '../auth/middleware.ts'
 import { hashPassword } from '../auth/password.ts'
+import { authenticationOptions, hasPasskeys, verifyPasskey } from '../auth/passkeys.ts'
+import type { AssertionAnswer } from '../auth/webauthn.ts'
 import {
   confirmTotp,
   hasSecondFactor,
@@ -334,6 +336,22 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
   // `https://host`, and approval would rest entirely on `Sec-Fetch-Site`.
   routes.use('/authorize', csrf({ origin: new URL(deps.tenant.urls.publicBaseUrl).origin }))
 
+  // A challenge for the dialog's passkey button — ADR-0039. With a ticket, for
+  // that person's second step; without, for a passkey-only sign-in.
+  routes.post('/passkey/options', async (c) => {
+    const body = (await c.req.json().catch(() => undefined)) as Record<string, unknown> | undefined
+    const clientId = typeof body?.['client_id'] === 'string' ? body['client_id'] : undefined
+    const ticketToken = typeof body?.['ticket'] === 'string' && body['ticket'] !== '' ? body['ticket'] : undefined
+    if (clientId === undefined) return c.json({ error: 'invalid_request' }, 400)
+    let userId: number | null = null
+    if (ticketToken !== undefined) {
+      const ticket = await readTicket(deps.signingKey, deps.tenant.urls.publicBaseUrl, ticketToken, clientId)
+      if (ticket === undefined || ticket.step !== 'code') return c.json({ error: 'expired' }, 401)
+      userId = ticket.userId
+    }
+    return c.json(await authenticationOptions(deps.tenant, userId))
+  })
+
   routes.get('/authorize', async (c) => {
     const check = await checkAuthorizeRequest(deps, c.req.query())
     if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message), 400)
@@ -346,6 +364,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
         mode: await dialogMode(deps.tenant.db, check.request.clientId),
         clientName: check.client.clientName,
         clientUri: check.client.clientUri,
+        passkeys: await hasPasskeys(deps.tenant.db),
       }),
     )
   })
@@ -383,6 +402,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
           clientUri: check.client.clientUri,
           error: message,
           email: email ?? undefined,
+          passkeys: await hasPasskeys(deps.tenant.db),
         }),
         status,
       )
@@ -417,7 +437,8 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     /** After a right password: the second factor, setting one up, or straight in — ADR-0039. */
     const afterPassword = async (account: SessionUser) => {
       if (await hasSecondFactor(deps.tenant.db, account.id)) {
-        return c.html(page({ step: 'code', ticket: await ticketFor(account.id, 'code') }))
+        const passkey = await hasPasskeys(deps.tenant.db, account.id)
+        return c.html(page({ step: 'code', ticket: await ticketFor(account.id, 'code'), passkey }))
       }
       if (await secondFactorRequired(deps.tenant.db)) {
         const started = await startTotp(deps.tenant, account, 'Philo')
@@ -437,6 +458,18 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
         return refuse('That sign-in took too long. Sign in again.', 401)
       }
       if (ticket.step === 'codes') return approve(account)
+      const passkeyAnswer = passkeyResponse(body)
+      if (passkeyAnswer !== undefined && ticket.step === 'code') {
+        const { challengeId, response } = passkeyAnswer
+        if ((await verifyPasskey(deps.tenant, challengeId, response, account.id)) === undefined) {
+          const retry = page(
+            { step: 'code', ticket: ticketToken, passkey: true },
+            'That passkey didn’t work. Try again.',
+          )
+          return c.html(retry, 401)
+        }
+        return approve(account)
+      }
 
       // Six digits are guessable without a limit: the same buckets as passwords, per account.
       const codeKey = `second:${account.id}`
@@ -446,7 +479,8 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       const code = field(body, 'code') ?? ''
       if (ticket.step === 'code') {
         if ((await verifySecondFactor(deps.tenant.db, account.id, code)) === undefined) {
-          return c.html(page({ step: 'code', ticket: ticketToken }, 'That code is not right.'), 401)
+          const passkey = await hasPasskeys(deps.tenant.db, account.id)
+          return c.html(page({ step: 'code', ticket: ticketToken, passkey }, 'That code is not right.'), 401)
         }
         throttle.reset(codeKey)
         return approve(account)
@@ -459,6 +493,21 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       }
       throttle.reset(codeKey)
       return c.html(page({ step: 'codes', ticket: await ticketFor(account.id, 'codes'), codes: confirmed.value }))
+    }
+
+    // A passkey on its own: the device checked who holds it, so it stands for both steps.
+    const passkeyOnly = passkeyResponse(body)
+    if (passkeyOnly !== undefined) {
+      const ipKey = `ip:${clientKey(c, deps.trustProxy)}`
+      if (!(await waitOut(throttle.recordAttempt(ipKey), c.req.raw.signal))) {
+        return refuse('The request was cancelled. Try again.', 400)
+      }
+      const userId = await verifyPasskey(deps.tenant, passkeyOnly.challengeId, passkeyOnly.response, null)
+      const account =
+        userId === undefined ? undefined : await userWithAccess(deps.tenant.db, userId, ROLES_ON_ACCOUNTS)
+      if (account === undefined) return refuse('That passkey didn’t work here. Sign in with your password.', 401)
+      throttle.reset(ipKey)
+      return approve(account)
     }
 
     if (field(body, 'setup') !== undefined) {
@@ -757,4 +806,22 @@ export function createWellKnownRoutes(deps: { tenant: PhiloTenantContext }): Hon
     c.json(protectedResourceMetadata(deps.tenant.urls.publicBaseUrl, deps.tenant.urls.publicBaseUrl)),
   )
   return routes
+}
+
+/** The passkey answer the dialog's script put in the form, if any. */
+function passkeyResponse(
+  body: Record<string, unknown>,
+): { challengeId: string; response: AssertionAnswer } | undefined {
+  const raw = field(body, 'passkey')
+  const challengeId = field(body, 'challenge_id')
+  if (raw === undefined || raw === '' || challengeId === undefined || challengeId === '') return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || typeof (parsed as { id?: unknown }).id !== 'string') {
+      return undefined
+    }
+    return { challengeId, response: parsed as AssertionAnswer }
+  } catch {
+    return undefined
+  }
 }

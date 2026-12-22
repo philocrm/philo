@@ -5,6 +5,8 @@ import { installFakeApi, TEST_PASSWORD, TEST_USER } from './support/fake-api.ts'
 
 // Two-step sign-in — ADR-0039, roadmap 18.3.
 
+const bytes = (text: string) => new TextEncoder().encode(text).buffer
+
 describe('Two-step sign-in', () => {
   it('turns on with the password and a code, then shows the recovery codes once', async () => {
     const api = installFakeApi()
@@ -58,5 +60,40 @@ describe('Two-step sign-in', () => {
     render(<Settings section="people" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Turn off two-step sign-in for`) }))
     await waitFor(() => expect(api.secondFactorIds).toEqual([]))
+  })
+
+  it('adds a passkey with the password, shows the recovery codes once, and removes it', async () => {
+    const api = installFakeApi()
+    const create = vi.fn().mockResolvedValue({
+      id: 'cred-1',
+      response: {
+        clientDataJSON: bytes('{}'),
+        getAuthenticatorData: () => bytes('auth'),
+        getPublicKey: () => bytes('spki'),
+        getPublicKeyAlgorithm: () => -7,
+        getTransports: () => ['internal'],
+      },
+    })
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
+    Object.defineProperty(navigator, 'credentials', { value: { create }, configurable: true })
+    try {
+      render(<Settings section="two-step" isAdmin={false} currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add a passkey' }))
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Work laptop' } })
+      fireEvent.change(screen.getByLabelText('Your password'), { target: { value: TEST_PASSWORD } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(await screen.findByText('code0-xxxxx')).toBeTruthy()
+      expect(create).toHaveBeenCalledOnce()
+      const challenge = (create.mock.calls[0]![0] as { publicKey: { challenge: Uint8Array } }).publicKey.challenge
+      expect(new TextDecoder().decode(challenge)).toBe('challenge')
+      fireEvent.click(screen.getByRole('button', { name: 'I saved them' }))
+      expect(await screen.findByText('Work laptop')).toBeTruthy()
+      expect(api.passkeys).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      await waitFor(() => expect(api.passkeys).toEqual([]))
+    } finally {
+      vi.unstubAllGlobals()
+      Object.defineProperty(navigator, 'credentials', { value: undefined, configurable: true })
+    }
   })
 })

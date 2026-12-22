@@ -157,7 +157,9 @@ describe('two-step sign-in', () => {
     expect(twice.status).toBe(401)
 
     const status = await testApp.app.request('/api/v1/account/second-factor', json(admin, 'GET'))
-    expect(await status.json()).toEqual({ secondFactor: { totp: true, recoveryCodesLeft: 9, required: false } })
+    expect(await status.json()).toEqual({
+      secondFactor: { totp: true, passkeys: 0, recoveryCodesLeft: 9, required: false },
+    })
   })
 
   it('makes everyone set it up once an admin requires it', async () => {

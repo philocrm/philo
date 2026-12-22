@@ -687,6 +687,11 @@ docker exec philo philo reset-two-step you@example.com
 
 and the change goes in the audit log (Settings → Audit log).
 
+Passkeys (same page) work as the second step, or alone from "Sign in with a
+passkey". They are tied to the host in `PHILO_PUBLIC_BASE_URL`, so serve the
+app from that same site (the default), over HTTPS. Changing that host later
+makes existing passkeys stop working; people add them again.
+
 There is no forms UI in the MVP, so the boot log is the only place a form key is
 shown. It is an identifier and not a credential — the form that posts to it
 lives in a visitor's browser, so it is public by construction. If one leaks to a

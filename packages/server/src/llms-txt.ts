@@ -448,13 +448,19 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   userName, actor, action, target, fields }] }\`. \`fields\` are the names a
   change sent, never values. Kept a year.
 - Two-step sign-in (ADR-0039), built-in sign-in only: GET
-  /account/second-factor → \`{ secondFactor: { totp, recoveryCodesLeft,
-  required } }\`. POST /account/second-factor/totp \`{ currentPassword }\` →
+  /account/second-factor → \`{ secondFactor: { totp, passkeys,
+  recoveryCodesLeft, required } }\`. POST /account/second-factor/totp \`{ currentPassword }\` →
   \`{ totp: { secret, uri, qrSvg } }\`; POST .../totp/confirm \`{ code }\` →
   \`{ recoveryCodes }\` (shown once). POST .../recovery-codes and .../remove
   take \`{ code }\`. Admins: GET/PATCH /settings/security
   \`{ requireSecondFactor }\` (409 \`enroll_first\` until their own is on),
-  DELETE /users/{id}/second-factor.
+  DELETE /users/{id}/second-factor. Passkeys: GET /account/passkeys →
+  \`{ passkeys: [{ id, name, createdAt, lastUsedAt }] }\`; POST
+  /account/passkeys/options \`{ currentPassword }\` → \`{ options }\` for
+  navigator.credentials.create (binary as base64url); POST /account/passkeys
+  \`{ response: { id, response: { clientDataJSON, authenticatorData,
+  publicKey, publicKeyAlgorithm, transports } }, name }\` → \`{ passkey,
+  recoveryCodes }\`; DELETE /account/passkeys/{id}.
 - GET /desk — open conversations, ADR-0038: \`{ items, people }\`. Each
   item \`{ key, kind: lead|chat, leadId, chatId, name, channel, lastAt,
   waiting, preview, claim }\`: leads whose last message came in unanswered,

@@ -25,6 +25,8 @@ const AUDITED_USER_ROUTES: readonly [string, RegExp][] = [
   ['GET', /^\/leads\/export$/],
   ['POST', /^\/account\/password$/],
   ['POST', /^\/account\/second-factor\/(totp\/confirm|recovery-codes|remove)$/],
+  ['POST', /^\/account\/passkeys$/],
+  ['DELETE', /^\/account\/passkeys\/[^/]+$/],
 ]
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])

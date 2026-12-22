@@ -1,16 +1,21 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { ApiError } from '@philo/sdk'
 import {
+  addPasskey,
   confirmTotp,
+  fetchPasskeys,
   fetchSecondFactor,
   fetchSecuritySettings,
   peopleErrorMessage,
   regenerateRecoveryCodes,
   removeSecondFactor,
   startTotp,
+  passkeyOptions,
+  removePasskey,
   updateSecuritySettings,
   type TotpEnrollment,
 } from './api.ts'
+import { createPasskey, passkeysSupported } from './webauthn.ts'
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
@@ -97,7 +102,7 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
   return (
     <SettingsSection
       title="Two-step sign-in"
-      description="After your password, Philo asks for a code from an authenticator app on your phone."
+      description="After your password, Philo asks for a code from an authenticator app, or for a passkey."
     >
       {managed ? (
         <p className="notice">Your organization&apos;s sign-in service handles this for your account.</p>
@@ -154,7 +159,7 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
                     <button type="button" onClick={() => setStep({ kind: 'confirm', action: 'regenerate' })}>
                       New recovery codes
                     </button>
-                    {!status.data.required && (
+                    {(!status.data.required || status.data.passkeys > 0) && (
                       <button type="button" onClick={() => setStep({ kind: 'confirm', action: 'remove' })}>
                         Turn off
                       </button>
@@ -173,10 +178,173 @@ export function TwoStepSignIn({ isAdmin, onSessionExpired }: { isAdmin: boolean;
               </>
             )}
           </SettingsCard>
-          {isAdmin && <RequireForEveryone hasOwn={status.data.totp} />}
+          <PasskeysCard
+            required={status.data.required}
+            hasApp={status.data.totp}
+            recoveryCodesLeft={status.data.recoveryCodesLeft}
+            onChange={status.refresh}
+          />
+          {isAdmin && <RequireForEveryone hasOwn={status.data.totp || status.data.passkeys > 0} />}
         </div>
       )}
     </SettingsSection>
+  )
+}
+
+/**
+ * Passkeys — ADR-0039. A passkey stands in for the app code after the
+ * password, and on its own when the device checks who is holding it.
+ */
+function PasskeysCard({
+  required,
+  hasApp,
+  recoveryCodesLeft,
+  onChange,
+}: {
+  required: boolean
+  hasApp: boolean
+  recoveryCodesLeft: number
+  onChange: () => void
+}) {
+  const load = useCallback((signal: AbortSignal) => fetchPasskeys(signal), [])
+  const keys = useResource(load)
+  const [adding, setAdding] = useState(false)
+  const [password, setPassword] = useState('')
+  const [name, setName] = useState('')
+  const [codes, setCodes] = useState<string[] | undefined>(undefined)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+
+  if (!passkeysSupported()) {
+    return (
+      <SettingsCard title="Passkeys">
+        <p className="hint">This browser can&apos;t make passkeys.</p>
+      </SettingsCard>
+    )
+  }
+
+  const add = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(undefined)
+    try {
+      const answer = await createPasskey(await passkeyOptions(password))
+      if (answer === undefined) return
+      const added = await addPasskey(answer, name.trim() || 'Passkey')
+      setAdding(false)
+      setPassword('')
+      setName('')
+      if (added.recoveryCodes !== null) setCodes(added.recoveryCodes)
+      keys.refresh()
+      onChange()
+    } catch (caught: unknown) {
+      // The device's own refusal (cancelled, timed out) is a DOMException.
+      setError(caught instanceof DOMException ? 'The passkey was not made.' : peopleErrorMessage(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (id: number) => {
+    setError(undefined)
+    try {
+      await removePasskey(id)
+      keys.refresh()
+      onChange()
+    } catch (caught: unknown) {
+      setError(peopleErrorMessage(caught))
+    }
+  }
+
+  const list = keys.data ?? []
+  const last = list.length === 1 && !hasApp && required
+  return (
+    <SettingsCard title="Passkeys" description="Sign in with your fingerprint, face or device PIN instead of a code.">
+      {error !== undefined && (
+        <p className="notice notice-error" role="alert">
+          {error}
+        </p>
+      )}
+      {codes !== undefined ? (
+        <>
+          <p>Save these recovery codes somewhere safe. Each works once, if you lose your passkey.</p>
+          <ul className="recovery-codes" aria-label="Recovery codes">
+            {codes.map((code) => (
+              <li key={code}>
+                <code>{code}</code>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setCodes(undefined)}>
+            I saved them
+          </button>
+        </>
+      ) : (
+        <>
+          {list.length > 0 && (
+            <ul className="passkey-list" aria-label="Your passkeys">
+              {list.map((key) => (
+                <li key={key.id}>
+                  <span>
+                    <strong>{key.name}</strong>
+                    <span className="hint">
+                      {key.lastUsedAt === null
+                        ? ' Not used yet'
+                        : ` Last used ${new Date(key.lastUsedAt).toLocaleDateString()}`}
+                    </span>
+                  </span>
+                  {!last && (
+                    <button type="button" onClick={() => void remove(key.id)}>
+                      Remove
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!hasApp && list.length > 0 && (
+            <p className="hint">
+              {recoveryCodesLeft} recovery {recoveryCodesLeft === 1 ? 'code' : 'codes'} left.
+            </p>
+          )}
+          {adding ? (
+            <form onSubmit={(event) => void add(event)}>
+              <label className="field">
+                <span className="field-label">Name</span>
+                <input
+                  value={name}
+                  placeholder="Work laptop"
+                  maxLength={60}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Your password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  required
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <div className="row-actions">
+                <button type="submit" disabled={busy || password === ''}>
+                  Continue
+                </button>
+                <button type="button" onClick={() => setAdding(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" onClick={() => setAdding(true)}>
+              Add a passkey
+            </button>
+          )}
+        </>
+      )}
+    </SettingsCard>
   )
 }
 

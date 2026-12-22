@@ -1193,3 +1193,31 @@ export const recoveryCodes = sqliteTable(
   },
   (table) => [index('recovery_codes_user_idx').on(table.userId)],
 )
+
+/** A passkey — ADR-0039, roadmap 18.3. A second factor, or the whole sign-in on its own. */
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: id(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** base64url, as the browser hands it back. */
+    credentialId: text('credential_id').notNull(),
+    /** SPKI DER, base64url, as the browser's getPublicKey() gives it. */
+    publicKey: text('public_key').notNull(),
+    /** COSE algorithm: -7 ES256, -8 EdDSA, -257 RS256. */
+    algorithm: integer('algorithm').notNull(),
+    /** The authenticator's signature counter; 0 for most passkeys, which don't keep one. */
+    counter: integer('counter').notNull(),
+    /** JSON array of transport hints, passed back to the browser. */
+    transports: text('transports').notNull(),
+    name: text('name').notNull(),
+    lastUsedAt: timestamp('last_used_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('passkeys_credential_idx').on(table.credentialId),
+    index('passkeys_user_idx').on(table.userId),
+  ],
+)

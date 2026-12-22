@@ -1631,6 +1631,8 @@ export interface AuditEntry {
 /** Your two-step sign-in — ADR-0039. */
 export interface SecondFactorStatus {
   totp: boolean
+  /** How many passkeys you have added. */
+  passkeys: number
   recoveryCodesLeft: number
   /** Whether an admin requires it for everyone; then it can't be turned off. */
   required: boolean
@@ -1645,4 +1647,36 @@ export interface TotpEnrollment {
 
 export interface SecuritySettings {
   requireSecondFactor: boolean
+}
+
+/** A passkey you added — ADR-0039. */
+export interface Passkey {
+  id: number
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+/** What `navigator.credentials.create` takes, as JSON: binary values are base64url. */
+export interface PasskeyCreationOptions {
+  challenge: string
+  rp: { id: string; name: string }
+  user: { id: string; name: string; displayName: string }
+  pubKeyCredParams: { type: 'public-key'; alg: number }[]
+  timeout: number
+  attestation: 'none'
+  excludeCredentials: { type: 'public-key'; id: string; transports: string[] }[]
+  authenticatorSelection: { residentKey: 'required'; requireResidentKey: true; userVerification: 'preferred' }
+}
+
+/** The browser's answer, with the key from `getPublicKey()`; binary values are base64url. */
+export interface PasskeyRegistration {
+  id: string
+  response: {
+    clientDataJSON: string
+    authenticatorData: string
+    publicKey: string
+    publicKeyAlgorithm: number
+    transports?: string[]
+  }
 }

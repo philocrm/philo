@@ -3,10 +3,11 @@ import { and, eq, isNotNull, isNull, lt, or } from 'drizzle-orm'
 import { renderSVG } from 'uqr'
 import type { Db } from '../db/index.ts'
 import { perTenant } from '../db/dialect.ts'
-import { recoveryCodes, settings, totpFactors } from '../db/schema.ts'
+import { passkeys, recoveryCodes, settings, totpFactors } from '../db/schema.ts'
 import { transaction } from '../db/transaction.ts'
 import { err, ok, type Result } from '../result.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { hasPasskeys } from './passkeys.ts'
 import { matchTotp, newTotpSecret, totpUri } from './totp.ts'
 
 /*
@@ -28,6 +29,7 @@ export interface TotpEnrollment {
 
 export interface SecondFactorStatus {
   totp: boolean
+  passkeys: number
   recoveryCodesLeft: number
 }
 
@@ -56,18 +58,27 @@ export async function secondFactorStatus(db: Db, userId: number): Promise<Second
     .select({ id: recoveryCodes.id })
     .from(recoveryCodes)
     .where(and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt)))
-  return { totp: factor?.confirmedAt != null, recoveryCodesLeft: left.length }
+  const keys = await db.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.userId, userId))
+  return { totp: factor?.confirmedAt != null, passkeys: keys.length, recoveryCodesLeft: left.length }
 }
 
+/** Everyone with an app or a passkey. */
 export async function secondFactorUserIds(db: Db): Promise<number[]> {
-  const rows = await db
+  const apps = await db
     .select({ userId: totpFactors.userId })
     .from(totpFactors)
     .where(isNotNull(totpFactors.confirmedAt))
-  return rows.map((row) => row.userId)
+  const keys = await db.selectDistinct({ userId: passkeys.userId }).from(passkeys)
+  return [...new Set([...apps, ...keys].map((row) => row.userId))].toSorted((a, b) => a - b)
 }
 
+/** An app or a passkey: either is a second factor. */
 export async function hasSecondFactor(db: Db, userId: number): Promise<boolean> {
+  const status = await secondFactorStatus(db, userId)
+  return status.totp || status.passkeys > 0
+}
+
+export async function hasTotp(db: Db, userId: number): Promise<boolean> {
   return (await secondFactorStatus(db, userId)).totp
 }
 
@@ -142,15 +153,44 @@ export async function regenerateRecoveryCodes(
   })
 }
 
-/** Turns the second factor off: the person's own choice, or an admin's reset. */
-export async function removeSecondFactor(ctx: PhiloTenantContext, userId: number): Promise<boolean> {
+/** Turns the app off, the person's own choice; their passkeys stay. */
+export async function removeTotp(ctx: PhiloTenantContext, userId: number): Promise<boolean> {
   return transaction(ctx, async (tx) => {
     const removed = await tx
       .delete(totpFactors)
       .where(eq(totpFactors.userId, userId))
       .returning({ id: totpFactors.userId })
-    await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId))
+    if (!(await hasPasskeys(tx, userId))) await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId))
     return removed.length > 0
+  })
+}
+
+/** Every second factor off — an admin's reset for a lost phone, or `philo reset-two-step`. */
+export async function removeSecondFactor(ctx: PhiloTenantContext, userId: number): Promise<boolean> {
+  return transaction(ctx, async (tx) => {
+    const apps = await tx
+      .delete(totpFactors)
+      .where(eq(totpFactors.userId, userId))
+      .returning({ id: totpFactors.userId })
+    const keys = await tx.delete(passkeys).where(eq(passkeys.userId, userId)).returning({ id: passkeys.id })
+    await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId))
+    return apps.length + keys.length > 0
+  })
+}
+
+/**
+ * Recovery codes for someone whose first factor is a passkey: made when one
+ * is added and there are none yet, and shown once.
+ */
+export async function recoveryCodesIfNone(ctx: PhiloTenantContext, userId: number): Promise<string[] | undefined> {
+  return transaction(ctx, async (tx) => {
+    const [any] = await tx
+      .select({ id: recoveryCodes.id })
+      .from(recoveryCodes)
+      .where(eq(recoveryCodes.userId, userId))
+      .limit(1)
+    if (any !== undefined) return undefined
+    return replaceRecoveryCodes(tx, userId)
   })
 }
 
@@ -166,8 +206,7 @@ export async function verifySecondFactor(
   now: Date = new Date(),
 ): Promise<'totp' | 'recovery' | undefined> {
   const [factor] = await db.select().from(totpFactors).where(eq(totpFactors.userId, userId))
-  if (factor?.confirmedAt == null) return undefined
-  const step = matchTotp(factor.secret, code, now, factor.lastStep)
+  const step = factor?.confirmedAt == null ? undefined : matchTotp(factor.secret, code, now, factor.lastStep)
   if (step !== undefined) {
     const claimed = await db
       .update(totpFactors)

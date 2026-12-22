@@ -93,6 +93,20 @@ The tools self-hosted peers ship set the bar:
 - An admin can require it for everyone, but only once their own is on.
   Anyone without one then sets it up inside the sign-in dialog, before
   getting in. Changes to a person's own factor go in the audit log.
+- Passkeys (second part) are WebAuthn with no attestation, so any
+  authenticator the person picks is trusted, as every consumer service does.
+  The relying party is the public base URL's host; the app and the server
+  must share that site. A passkey stands in for the app code after the
+  password, and alone is the whole sign-in when the device checked who is
+  holding it (user verification), so the sign-in page offers "Sign in with a
+  passkey". The first passkey of someone without an app gets the ten
+  recovery codes. Registration and sign-in challenges live in memory for
+  five minutes, used once.
+- Checking is written on `node:crypto` (ES256, EdDSA, RS256), not a library:
+  the browser hands over the key as SPKI (`getPublicKey()`), so no CBOR is
+  parsed, and the obvious library broke under two copies of its ASN.1
+  dependency already in the tree. Browsers from 2021 on (Chrome 85, Safari
+  14, Firefox 119) send it. A signature count that goes backwards is refused.
 
 ### 18.4 Audit log
 

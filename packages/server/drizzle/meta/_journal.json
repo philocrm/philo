@@ -337,6 +337,13 @@
       "when": 1797907375077,
       "tag": "0047_second_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797908325079,
+      "tag": "0048_passkeys",
+      "breakpoints": true
     }
   ]
 }

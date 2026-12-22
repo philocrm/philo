@@ -189,6 +189,7 @@ export interface FakeApi {
   password: string
   /** Two-step sign-in — ADR-0039. The fake accepts code `123456` and recovery code `aaaaa-bbbbb`. */
   secondFactor: { totp: boolean; recoveryCodesLeft: number; required: boolean; pending: boolean }
+  passkeys: { id: number; name: string; createdAt: string; lastUsedAt: string | null }[]
   secondFactorIds: number[]
   /** Every invite or reset link the fake handed out — the server keeps only their hashes. */
   links: string[]
@@ -2001,7 +2002,40 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
   const recovery = Array.from({ length: 10 }, (_, index) => `code${index}-xxxxx`)
   if (path === '/api/v1/account/second-factor' && method === 'GET') {
     const { pending: _pending, ...shown } = factor
-    return jsonResponse(200, { secondFactor: shown })
+    return jsonResponse(200, { secondFactor: { ...shown, passkeys: api.passkeys.length } })
+  }
+  if (path === '/api/v1/account/passkeys' && method === 'GET') return jsonResponse(200, { passkeys: api.passkeys })
+  if (path === '/api/v1/account/passkeys/options' && method === 'POST') {
+    if (payload['currentPassword'] !== api.password) return jsonResponse(400, { error: 'wrong_password' })
+    return jsonResponse(200, {
+      options: {
+        challenge: 'Y2hhbGxlbmdl',
+        rp: { id: 'localhost', name: 'Philo' },
+        user: { id: 'dXNlcg', name: 'you@example.com', displayName: 'You' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+        timeout: 60000,
+        attestation: 'none',
+        excludeCredentials: [],
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+      },
+    })
+  }
+  if (path === '/api/v1/account/passkeys' && method === 'POST') {
+    const first = !factor.totp && api.passkeys.length === 0
+    const passkey = {
+      id: api.passkeys.length + 1,
+      name: String(payload['name']),
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    }
+    api.passkeys.push(passkey)
+    if (first) factor.recoveryCodesLeft = 10
+    return jsonResponse(201, { passkey, recoveryCodes: first ? recovery : null })
+  }
+  const passkeyMatch = /^\/api\/v1\/account\/passkeys\/(\d+)$/.exec(path)
+  if (passkeyMatch !== null && method === 'DELETE') {
+    api.passkeys = api.passkeys.filter((key) => key.id !== Number(passkeyMatch[1]))
+    return new Response(null, { status: 204 })
   }
   if (path === '/api/v1/account/second-factor/totp' && method === 'POST') {
     if (payload['currentPassword'] !== api.password) return jsonResponse(400, { error: 'wrong_password' })
@@ -2927,6 +2961,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     rolesManagedByIdp: false,
     password: TEST_PASSWORD,
     secondFactor: { totp: false, recoveryCodesLeft: 0, required: false, pending: false },
+    passkeys: [],
     secondFactorIds: [],
     links: [],
     timezone: 'UTC',

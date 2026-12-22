@@ -57,3 +57,4 @@ export const savedReplies = tables.savedReplies
 export const auditEvents = tables.auditEvents
 export const totpFactors = tables.totpFactors
 export const recoveryCodes = tables.recoveryCodes
+export const passkeys = tables.passkeys

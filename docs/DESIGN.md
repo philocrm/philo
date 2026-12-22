@@ -619,7 +619,11 @@ Two-step sign-in (18.3): `src/auth/totp.ts` (RFC 6238) and
 carrying a ticket from `oauth/second-step.ts`: a JWT signed with the OIDC key,
 ten minutes, bound to the client. Own factor under `/account/second-factor`;
 admins reset one with `DELETE /users/{id}/second-factor` or
-`philo reset-two-step <email>`.
+`philo reset-two-step <email>`. Passkeys: `src/auth/webauthn.ts` checks
+WebAuthn answers on `node:crypto` (SPKI keys from the browser, no CBOR);
+`src/auth/passkeys.ts` keeps `passkeys` rows and one-use challenges in
+memory. The dialog's code step offers "Use a passkey", and its sign-in page
+"Sign in with a passkey" (`POST /oauth/passkey/options`).
 
 ## AI layer
 

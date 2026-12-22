@@ -31,6 +31,9 @@ import type {
   ServerStatus,
   AuditEntry,
   SecondFactorStatus,
+  Passkey,
+  PasskeyCreationOptions,
+  PasskeyRegistration,
   TotpEnrollment,
   SecuritySettings,
   ChatSettings,
@@ -1333,6 +1336,40 @@ export class PhiloClient {
 
       remove: async (code: string): Promise<void> => {
         await this.#http.request('POST', `${API}/account/second-factor/remove`, { code })
+      },
+    },
+
+    /** Passkeys — ADR-0039. Built-in IdP only. */
+    passkeys: {
+      list: async (signal?: AbortSignal): Promise<Passkey[]> => {
+        const body = await this.#http.request<{ passkeys: Passkey[] }>(
+          'GET',
+          `${API}/account/passkeys`,
+          undefined,
+          signal,
+        )
+        return body.passkeys
+      },
+
+      /** Options for `navigator.credentials.create`; good for five minutes. */
+      options: async (currentPassword: string): Promise<PasskeyCreationOptions> => {
+        const body = await this.#http.request<{ options: PasskeyCreationOptions }>(
+          'POST',
+          `${API}/account/passkeys/options`,
+          { currentPassword },
+        )
+        return body.options
+      },
+
+      /** Recovery codes come back with your first second factor, shown this once. */
+      add: (
+        response: PasskeyRegistration,
+        name: string,
+      ): Promise<{ passkey: Passkey; recoveryCodes: string[] | null }> =>
+        this.#http.request('POST', `${API}/account/passkeys`, { response, name }),
+
+      remove: async (id: number): Promise<void> => {
+        await this.#http.request('DELETE', `${API}/account/passkeys/${id}`)
       },
     },
   }

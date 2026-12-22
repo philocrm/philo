@@ -47,6 +47,9 @@ import {
   type ServerStatus,
   type AuditEntry,
   type SecondFactorStatus,
+  type Passkey,
+  type PasskeyCreationOptions,
+  type PasskeyRegistration,
   type TotpEnrollment,
   type SecuritySettings,
   type ChatSettings,
@@ -121,6 +124,7 @@ export type {
   ServerStatus,
   AuditEntry,
   SecondFactorStatus,
+  Passkey,
   TotpEnrollment,
   SecuritySettings,
   ChatSettings,
@@ -940,6 +944,9 @@ const PEOPLE_MESSAGES: Record<string, string> = {
   not_enrolled: 'Two-step sign-in is off.',
   required: 'An admin requires two-step sign-in, so it stays on.',
   enroll_first: 'Turn on two-step sign-in for yourself first, so this can’t lock you out.',
+  expired: 'That took too long. Try again.',
+  not_verified: 'Philo could not check that passkey. Try again, or use another device.',
+  too_many: 'You have as many passkeys as Philo keeps. Remove one first.',
 }
 
 export function peopleErrorMessage(error: unknown): string {
@@ -1007,6 +1014,25 @@ export function fetchSecuritySettings(signal?: AbortSignal): Promise<SecuritySet
 
 export function updateSecuritySettings(patch: SecuritySettings): Promise<SecuritySettings> {
   return philo.securitySettings.update(patch)
+}
+
+export function fetchPasskeys(signal?: AbortSignal): Promise<Passkey[]> {
+  return philo.account.passkeys.list(signal)
+}
+
+export function passkeyOptions(currentPassword: string): Promise<PasskeyCreationOptions> {
+  return philo.account.passkeys.options(currentPassword)
+}
+
+export function addPasskey(
+  response: PasskeyRegistration,
+  name: string,
+): Promise<{ passkey: Passkey; recoveryCodes: string[] | null }> {
+  return philo.account.passkeys.add(response, name)
+}
+
+export function removePasskey(id: number): Promise<void> {
+  return philo.account.passkeys.remove(id)
 }
 
 export function resetSecondFactor(id: number): Promise<void> {

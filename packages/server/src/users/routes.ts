@@ -3,11 +3,21 @@ import { Hono, type Context } from 'hono'
 import { normalizeEmail, validatePassword } from '../auth/credentials.ts'
 import { bearerToken, currentUser, principalRole, type AuthEnv } from '../auth/middleware.ts'
 import { hashPassword, verifyPassword } from '../auth/password.ts'
+import {
+  addPasskey,
+  hasPasskeys,
+  listPasskeys,
+  registrationOptions,
+  removePasskey,
+} from '../auth/passkeys.ts'
 import { waitOut } from '../auth/rate-limit.ts'
+import type { RegistrationAnswer } from '../auth/webauthn.ts'
 import {
   confirmTotp,
   regenerateRecoveryCodes,
+  recoveryCodesIfNone,
   removeSecondFactor,
+  removeTotp,
   secondFactorRequired,
   secondFactorStatus,
   secondFactorUserIds,
@@ -336,12 +346,61 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     return c.json({ recoveryCodes: codes.value })
   })
 
+  // Turns the app off; passkeys are removed one by one below.
   routes.post('/second-factor/remove', async (c) => {
     if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
-    if (await secondFactorRequired(tenant.db)) return c.json({ error: 'required' }, 409)
+    const userId = currentUser(c).id
+    if ((await secondFactorRequired(tenant.db)) && !(await hasPasskeys(tenant.db, userId))) {
+      return c.json({ error: 'required' }, 409)
+    }
     const body = await readJsonBody(c)
     if (!(await holdsFactor(c, body?.['code']))) return c.json({ error: 'wrong_code' }, 400)
-    await removeSecondFactor(tenant, currentUser(c).id)
+    await removeTotp(tenant, userId)
+    return c.body(null, 204)
+  })
+
+  // Passkeys — ADR-0039, roadmap 18.3. Added from this app; used in the sign-in dialog.
+  routes.get('/passkeys', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    return c.json({ passkeys: await listPasskeys(tenant.db, currentUser(c).id) })
+  })
+
+  // The password, for the same reason as turning the app on.
+  routes.post('/passkeys/options', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const user = currentUser(c)
+    const matches = await currentPasswordMatches(c, deps, guards, user.id, body['currentPassword'])
+    if (matches === 'busy') return c.json({ error: 'busy' }, 429)
+    if (!matches) return c.json({ error: 'wrong_password' }, 400)
+    return c.json({ options: await registrationOptions(tenant, user) })
+  })
+
+  routes.post('/passkeys', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const body = await readJsonBody(c)
+    const response = body?.['response']
+    const rawName = body?.['name']
+    if (typeof response !== 'object' || response === null) return c.json({ error: 'invalid_request' }, 400)
+    const name = typeof rawName === 'string' && rawName.trim() !== '' ? rawName.trim().slice(0, 60) : 'Passkey'
+    const userId = currentUser(c).id
+    const added = await addPasskey(tenant, userId, response as RegistrationAnswer, name)
+    if (!added.ok) return c.json({ error: added.error }, added.error === 'too_many' ? 409 : 400)
+    return c.json({ passkey: added.value, recoveryCodes: (await recoveryCodesIfNone(tenant, userId)) ?? null }, 201)
+  })
+
+  routes.delete('/passkeys/:id', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const userId = currentUser(c).id
+    const id = Number(c.req.param('id'))
+    const status = await secondFactorStatus(tenant.db, userId)
+    if ((await secondFactorRequired(tenant.db)) && !status.totp && status.passkeys <= 1) {
+      return c.json({ error: 'required' }, 409)
+    }
+    if (!Number.isInteger(id) || !(await removePasskey(tenant.db, userId, id))) {
+      return c.json({ error: 'not_found' }, 404)
+    }
     return c.body(null, 204)
   })
 

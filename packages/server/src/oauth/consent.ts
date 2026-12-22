@@ -39,10 +39,12 @@ export interface ConsentPage extends ConsentRequest {
   email?: string | undefined
   /** After the password, the second-factor step — ADR-0039. */
   second?: SecondStepPage | undefined
+  /** Whether anyone here has a passkey, so the sign-in page offers one. */
+  passkeys?: boolean | undefined
 }
 
 export type SecondStepPage =
-  | { step: 'code'; ticket: string }
+  | { step: 'code'; ticket: string; passkey: boolean }
   | { step: 'enroll'; ticket: string; secret: string; qrSvg: string }
   | { step: 'codes'; ticket: string; codes: string[] }
 
@@ -117,6 +119,8 @@ const STYLES = `
   .qr { width: 12rem; background: #ffffff; padding: 0.5rem; border-radius: 6px; }
   .qr svg { display: block; width: 100%; height: auto; }
   ul.codes { columns: 2; padding-left: 1.2rem; }
+  .passkey-form { margin-top: 0.75rem; }
+  .passkey-form .actions button { width: 100%; }
   @media (max-width: 30rem) { main { padding: 1.25rem; } }
   /* iOS zooms the page in on any field set smaller than 16px, and leaves it zoomed. */
   @media (pointer: coarse) { input { font-size: 16px; } }
@@ -131,6 +135,61 @@ const THEME_SCRIPT = `try {
   var theme = localStorage.getItem('philo.theme')
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
 } catch (e) {}`
+
+/**
+ * Passkey sign-in — ADR-0039. A button with `data-passkey` asks the server for
+ * a challenge, has the browser sign it, and submits the button's form with
+ * the answer. No library: the conversions are the few lines below.
+ */
+const PASSKEY_SCRIPT = `(function () {
+  function b64(buffer) {
+    var bytes = new Uint8Array(buffer), text = ''
+    for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i])
+    return btoa(text).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '')
+  }
+  function bytes(value) {
+    var text = atob(value.replace(/-/g, '+').replace(/_/g, '/'))
+    var out = new Uint8Array(text.length)
+    for (var i = 0; i < text.length; i++) out[i] = text.charCodeAt(i)
+    return out
+  }
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-passkey]')
+    if (!button) return
+    event.preventDefault()
+    var form = button.form
+    var note = document.getElementById('passkey-note')
+    if (!window.PublicKeyCredential) { if (note) note.hidden = false; return }
+    button.disabled = true
+    var ticket = form.elements.ticket ? form.elements.ticket.value : ''
+    fetch('/oauth/passkey/options', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_id: form.elements.client_id.value, ticket: ticket })
+    }).then(function (res) { return res.json() }).then(function (body) {
+      var options = body.options
+      options.challenge = bytes(options.challenge)
+      ;(options.allowCredentials || []).forEach(function (one) { one.id = bytes(one.id) })
+      return navigator.credentials.get({ publicKey: options }).then(function (credential) {
+        var r = credential.response
+        form.elements.challenge_id.value = body.challengeId
+        form.elements.passkey.value = JSON.stringify({
+          id: credential.id, rawId: b64(credential.rawId), type: credential.type,
+          authenticatorAttachment: credential.authenticatorAttachment || undefined,
+          clientExtensionResults: credential.getClientExtensionResults(),
+          response: {
+            clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData),
+            signature: b64(r.signature), userHandle: r.userHandle ? b64(r.userHandle) : undefined
+          }
+        })
+        form.submit()
+      })
+    }).catch(function () {
+      button.disabled = false
+      if (note) note.hidden = false
+    })
+  })
+})()`
 
 /** The app icon (apps/web/public/favicon.svg), coloured by the stylesheet. */
 const MARK = `<svg viewBox="0 0 100 100" width="28" height="28" aria-hidden="true" focusable="false">
@@ -155,6 +214,9 @@ export function layout(title: Html | string, body: Html): Html {
     <script>
       ${raw(THEME_SCRIPT)}
     </script>
+    <script>
+      ${raw(PASSKEY_SCRIPT)}
+    </script>
     <style>
       ${raw(STYLES)}
     </style>
@@ -164,6 +226,12 @@ export function layout(title: Html | string, body: Html): Html {
     <main>${body}</main>
   </body>
 </html>`
+}
+
+/** Filled in by the passkey script before it submits. */
+function passkeyFields(): Html {
+  return html`<input type="hidden" name="passkey" value="" /><input type="hidden" name="challenge_id" value="" />
+    <p class="notice" id="passkey-note" hidden>That passkey didn't work here. Try again, or use another way.</p>`
 }
 
 function hidden(name: string, value: string | undefined): Html | string {
@@ -285,7 +353,15 @@ export function renderConsentPage(page: ConsentPage): Html {
             ? html`<button type="submit" name="deny" value="1" formnovalidate>Cancel</button>`
             : ''}
         </div>
-      </form>`,
+      </form>
+      ${!setup && page.passkeys === true
+        ? html`<form method="post" action="/oauth/authorize" class="passkey-form">
+            ${requestFields(page)} ${passkeyFields()}
+            <div class="actions">
+              <button type="submit" data-passkey>Sign in with a passkey</button>
+            </div>
+          </form>`
+        : ''}`,
   )
 }
 
@@ -322,8 +398,19 @@ function renderSecondStep(page: ConsentPage, second: SecondStepPage): Html {
       'Two-step sign-in',
       html`<div class="head"><h1>Two-step sign-in</h1></div>
         ${error}
+        ${second.passkey
+          ? html`<form method="post" action="/oauth/authorize">
+              ${requestFields(page)} ${hidden('ticket', second.ticket)} ${passkeyFields()}
+              <div class="actions">
+                <button type="submit" class="primary" data-passkey>Use a passkey</button>
+              </div>
+            </form>`
+          : ''}
         ${form(
-          codeField('Code from your authenticator app', 'Lost your phone? Enter one of your recovery codes instead.'),
+          codeField(
+            'Code from your authenticator app',
+            'Lost your phone? Enter one of your recovery codes instead.',
+          ),
           'Continue',
         )}`,
     )
