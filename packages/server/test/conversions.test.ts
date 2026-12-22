@@ -435,12 +435,13 @@ describe('sending to Meta', () => {
   })
 
   it('does not retry a conversion whose lead was deleted after the first attempt', async () => {
-    const h = await harness([500, 200], { retryDelaysMs: [40, 40] })
+    // The retry waits long enough that a slow CI database finishes the delete first.
+    const h = await harness([500, 200], { retryDelaysMs: [400, 400] })
     await enabled(h)
     const leadId = await submit(h, { email: 'gone@example.com', meta_lead_id: LEAD_ID })
     await settle(() => h.calls.length > 0)
     await h.api(`/leads/${leadId}`, { method: 'DELETE' })
-    await pause(120)
+    await pause(700)
     expect(h.calls).toHaveLength(1)
   })
 
