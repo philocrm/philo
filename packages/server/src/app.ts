@@ -1,4 +1,6 @@
 import type { ChannelDriver, ModelProvider } from '@philo/contracts'
+import { registerBackupTarget } from './backups/service.ts'
+import type { BackupTarget } from './backups/target.ts'
 import { channelsOf } from './channels/registry.ts'
 import { createChannelInboundRoutes } from './channels/routes.ts'
 import { createMessageQueueRoutes } from './inbound/routes.ts'
@@ -271,6 +273,8 @@ export interface AppOptions {
   channelDelivery?: DeliveryTuning | undefined
   /** How booking pages read a meeting type's calendar — ADR-0036 (a resolver in tests). */
   calendarTuning?: CalendarTuning | undefined
+  /** Where backups go — ADR-0039. Boot sets it from `PHILO_BACKUP_*`; unset, backups are off. */
+  backupTarget?: BackupTarget | undefined
 }
 
 /**
@@ -304,6 +308,7 @@ function signInConfig(options: AppOptions) {
  * hosted elsewhere or beside it by apps/standalone.
  */
 export function createApp(options: AppOptions): Hono<AuthEnv> {
+  if (options.backupTarget !== undefined) registerBackupTarget(options.tenant, options.backupTarget)
   const deps: AuthDeps = {
     tenant: options.tenant,
     trustProxy: options.trustProxy,

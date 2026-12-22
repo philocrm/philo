@@ -1,4 +1,4 @@
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { awsS3Endpoint, customerKeyHeaders, type S3StoreConfig } from './blobs/s3-store.ts'
 import { DEFAULT_ATTACHMENT_QUOTA, type AttachmentQuota } from './leads/attachments.ts'
 
@@ -18,6 +18,11 @@ export interface Config {
    * `dataDir/files` (the default), or in an S3 bucket.
    */
   storage: StorageConfig
+  /**
+   * `PHILO_BACKUP_TARGET` and `PHILO_BACKUP_DIR` — ADR-0039: where backups go,
+   * a directory (default `dataDir/backups`) or the file store's bucket.
+   */
+  backup: BackupConfig
   /** Externally reachable origin, used to build absolute links. No trailing slash. */
   publicBaseUrl: string
   /**
@@ -680,6 +685,17 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 
 export type StorageConfig = { kind: 'fs' } | ({ kind: 's3' } & S3StoreConfig)
 
+export type BackupConfig = { kind: 'disk'; dir: string } | { kind: 's3' }
+
+function parseBackup(env: NodeJS.ProcessEnv, dataDir: string, storage: StorageConfig): BackupConfig {
+  const kind = env['PHILO_BACKUP_TARGET']?.trim() || 'disk'
+  if (kind === 'disk') return { kind, dir: resolve(env['PHILO_BACKUP_DIR']?.trim() || join(dataDir, 'backups')) }
+  if (kind !== 's3') throw new ConfigError(`PHILO_BACKUP_TARGET must be disk or s3, got ${JSON.stringify(kind)}`)
+  if (env['PHILO_BACKUP_DIR']) throw new ConfigError('PHILO_BACKUP_DIR only applies with PHILO_BACKUP_TARGET=disk')
+  if (storage.kind !== 's3') throw new ConfigError('PHILO_BACKUP_TARGET=s3 keeps backups in the file bucket, so it needs PHILO_STORAGE=s3')
+  return { kind }
+}
+
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name]?.trim()
   if (value === undefined || value === '') throw new ConfigError(`PHILO_STORAGE=s3 needs ${name}`)
@@ -745,11 +761,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicBaseUrl = parsePublicBaseUrl(env['PHILO_PUBLIC_BASE_URL'], port)
   const mcpUrl = parseOptionalUrl('PHILO_MCP_URL', env['PHILO_MCP_URL'], `${publicBaseUrl}/mcp`)
   const externalIdp = parseExternalIdp(env)
+  const storage = parseStorage(env)
   return {
     port,
     dataDir: resolve(dataDir),
     database: parseDatabase(env),
-    storage: parseStorage(env),
+    storage,
+    backup: parseBackup(env, resolve(dataDir), storage),
     publicBaseUrl,
     trustProxy: parseTrustProxy(env['PHILO_TRUSTED_PROXY']),
     appUrl: parseOptionalUrl('PHILO_APP_URL', env['PHILO_APP_URL'], publicBaseUrl),

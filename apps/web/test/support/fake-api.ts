@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type BackupSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -147,6 +147,8 @@ export interface FakeApi {
   /** Website activity — ADR-0037. */
   tracking: TrackingSettings
   chat: ChatSettings
+  /** Scheduled backups — ADR-0039. `POST .../run` adds one to `held`. */
+  backups: BackupSettings
   /** The desk — ADR-0038. */
   desk: Desk
   deskStreams: ((event: DeskEvent) => void)[]
@@ -2375,6 +2377,24 @@ async function handle(
       return new Response(null, { status: 204 })
     }
   }
+  if (path === '/api/v1/settings/backups' && method === 'GET') return jsonResponse(200, { backups: api.backups })
+  if (path === '/api/v1/settings/backups' && method === 'PATCH') {
+    const input = (body ?? {}) as Partial<BackupSettings>
+    if (typeof input.hour === 'number' && (input.hour < 0 || input.hour > 23)) return jsonResponse(400, { error: 'invalid_hour' })
+    if (typeof input.keep === 'number' && (input.keep < 1 || input.keep > 90)) return jsonResponse(400, { error: 'invalid_keep' })
+    api.backups = { ...api.backups, ...input }
+    return jsonResponse(200, { backups: api.backups })
+  }
+  if (path === '/api/v1/settings/backups/run' && method === 'POST') {
+    if (api.backups.target === null) return jsonResponse(409, { error: 'no_target' })
+    const name = 'philo-20260301-030000Z.philo.gz'
+    api.backups = {
+      ...api.backups,
+      last: { at: '2026-03-01T03:00:00.000Z', ok: true, name, size: 2048, rows: 10, files: 0, scheduled: false },
+      held: [{ name, size: 2048, at: '2026-03-01T03:00:00.000Z' }, ...api.backups.held],
+    }
+    return jsonResponse(202, { backups: api.backups })
+  }
   if (path === '/api/v1/settings/chat' && method === 'GET') return jsonResponse(200, { chat: api.chat })
   if (path === '/api/v1/settings/chat' && method === 'PATCH') {
     const input = (body ?? {}) as Partial<ChatSettings>
@@ -2769,6 +2789,16 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     leadBookings: {},
     leadBookingLinks: {},
     tracking: { enabled: false, origins: [], retentionDays: 30, scriptTag: '<script src="http://localhost:3000/t.js" async></script>' },
+    backups: {
+      enabled: false,
+      hour: 3,
+      keep: 7,
+      target: '/data/backups',
+      running: false,
+      last: null,
+      held: [],
+      listError: null,
+    },
     chat: {
       enabled: false,
       origins: [],

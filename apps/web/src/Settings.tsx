@@ -14,6 +14,7 @@ import { TelegramSettings } from './TelegramSettings.tsx'
 import { GatewaySettings } from './GatewaySettings.tsx'
 import { TrackingSettings } from './TrackingSettings.tsx'
 import { ChatSettings } from './ChatSettings.tsx'
+import { BackupSettings } from './BackupSettings.tsx'
 import { SavedReplies } from './SavedReplies.tsx'
 import { ApiKeys } from './ApiKeys.tsx'
 import { FunnelList } from './FunnelSettings.tsx'
@@ -47,6 +48,7 @@ export const SETTINGS_SECTIONS = {
   'api-keys': 'API keys',
   webhooks: 'Webhooks',
   'ad-opt-outs': 'Ad opt-outs',
+  backups: 'Backups',
 } as const
 
 export type SettingsSection = keyof typeof SETTINGS_SECTIONS
@@ -94,6 +96,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {showing === 'api-keys' && <ApiKeys onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'webhooks' && <Webhooks onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'ad-opt-outs' && <AdOptOuts onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'backups' && <BackupSettings onSessionExpired={onSessionExpired} />}
     </SettingsLayout>
   )
 }

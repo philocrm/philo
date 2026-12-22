@@ -200,7 +200,7 @@ describe('the S3 store', () => {
     const listing = parseListing(
       '<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a&amp;b</Key><LastModified>2026-01-02T03:04:05.000Z</LastModified></Contents><Contents><Key>no-date</Key></Contents><NextContinuationToken>t&#43;1</NextContinuationToken></ListBucketResult>',
     )
-    expect(listing).toEqual({ objects: [{ key: 'a&b', storedAt: new Date('2026-01-02T03:04:05.000Z') }], next: 't+1' })
+    expect(listing).toEqual({ objects: [{ key: 'a&b', storedAt: new Date('2026-01-02T03:04:05.000Z'), size: 0 }], next: 't+1' })
     expect(parseListing('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>').next).toBeUndefined()
   })
 })

@@ -1416,6 +1416,44 @@ export interface TrackingSettingsPatch {
   retentionDays?: number | undefined
 }
 
+/** How a backup went — ADR-0039. */
+export interface BackupRun {
+  at: string
+  ok: boolean
+  name?: string | undefined
+  size?: number | undefined
+  rows?: number | undefined
+  files?: number | undefined
+  /** What went wrong, when it failed. */
+  error?: string | undefined
+  /** Whether the schedule started it. */
+  scheduled: boolean
+}
+
+/** Scheduled backups — ADR-0039. Where they go is set on the server, not here. */
+export interface BackupSettings {
+  enabled: boolean
+  /** The business's local hour a scheduled backup starts in, 0 to 23. */
+  hour: number
+  /** How many to keep. */
+  keep: number
+  /** Where backups go, or null when the server has none set up. */
+  target: string | null
+  /** Whether a backup is being taken now. */
+  running: boolean
+  last: BackupRun | null
+  /** The backups held, newest first. */
+  held: { name: string; size: number; at: string }[]
+  /** Set when the target couldn't be listed. */
+  listError: string | null
+}
+
+export interface BackupSettingsPatch {
+  enabled?: boolean | undefined
+  hour?: number | undefined
+  keep?: number | undefined
+}
+
 /** The web chat widget — ADR-0038. */
 export type ChatAskContact = 'before' | 'after_first' | 'never'
 

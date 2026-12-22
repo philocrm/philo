@@ -34,6 +34,7 @@ import { startSequenceRunner } from './sequences/runner.ts'
 import { startVisitUpkeep } from './tracking/service.ts'
 import { startVisitAlerts } from './tracking/alerts.ts'
 import { startChatAlerts } from './chat/alerts.ts'
+import { backupTargetFor, registerBackupTarget, startBackupSchedule } from './backups/service.ts'
 import { startChatUpkeep } from './chat/service.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
@@ -147,6 +148,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
     // "Back on site", by push and in-app, at most once a day per lead — ADR-0037.
     startVisitAlerts({ tenant, push: pushDepsOf(tenant) })
     startChatAlerts({ tenant, push: pushDepsOf(tenant) })
+    // Backups go where the environment says — ADR-0039.
+    registerBackupTarget(tenant, backupTargetFor(config, tenant.tenantId))
     // Chat drivers from the business's own settings — ADR-0034.
     void startChannels(tenant, { quota: config.attachmentQuota })
     tenant.feed.listen((event) => {
@@ -174,6 +177,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   // Anonymous website visits past their retention period — ADR-0037.
   startVisitUpkeep(tenancy)
   startChatUpkeep(tenancy)
+  // Scheduled backups, in the admin's hour — ADR-0039.
+  startBackupSchedule(tenancy, (tenant) => ({ tenant, push: pushDepsOf(tenant) }))
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

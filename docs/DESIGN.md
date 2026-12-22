@@ -585,6 +585,20 @@ off or fails to say anything, or after six AI answers. A person's reply sets
 `ai_paused` too, so the AI never talks over people. Its messages carry actor
 `ai:chat`; on a chat joined to a lead they go through the lead's approval rules.
 
+## Backups
+
+ADR-0039. A backup is the export archive (`src/transfer/archive.ts`, format
+2, which ends with an `end` line counting what came before, so a cut-short
+file is refused). `src/db/snapshot.ts` reads one consistent view without
+holding up writers: a second read-only SQLite connection in a read
+transaction, or a `REPEATABLE READ, READ ONLY` Postgres transaction.
+`holdFileDeletes` keeps file bytes in place while it runs. `src/backups/`
+writes the archive to a temp file, reads it back with `verifyArchive`, hands
+it to the target (`PHILO_BACKUP_DIR`, or the file bucket under `backups/`),
+prunes to `backup.keep`, and records `backup.last`. The schedule checks every
+five minutes for the admin's local hour, once a day; a failure alerts admins.
+Restore is `philo import` into a fresh instance.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

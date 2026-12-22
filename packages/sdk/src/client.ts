@@ -26,6 +26,8 @@ import type {
   LeadChannel,
   TelegramSettings,
   TrackingSettings,
+  BackupSettings,
+  BackupSettingsPatch,
   ChatSettings,
   ChatSettingsPatch,
   ChatSummary,
@@ -919,6 +921,25 @@ export class PhiloClient {
   }
 
   /** The web chat widget — ADR-0038. Admin only. */
+  /** Scheduled backups — ADR-0039. Admins. */
+  readonly backupSettings = {
+    get: async (signal?: AbortSignal): Promise<BackupSettings> => {
+      const body = await this.#http.request<{ backups: BackupSettings }>('GET', `${API}/settings/backups`, undefined, signal)
+      return body.backups
+    },
+
+    update: async (patch: BackupSettingsPatch): Promise<BackupSettings> => {
+      const body = await this.#http.request<{ backups: BackupSettings }>('PATCH', `${API}/settings/backups`, patch)
+      return body.backups
+    },
+
+    /** Starts a backup; follow it with `get` (`running`, then `last`). */
+    run: async (): Promise<BackupSettings> => {
+      const body = await this.#http.request<{ backups: BackupSettings }>('POST', `${API}/settings/backups/run`)
+      return body.backups
+    },
+  }
+
   readonly chatSettings = {
     get: async (signal?: AbortSignal): Promise<ChatSettings> => {
       const body = await this.#http.request<{ chat: ChatSettings }>('GET', `${API}/settings/chat`, undefined, signal)

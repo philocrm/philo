@@ -433,6 +433,9 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   chat joined to a lead it is the lead's message on channel \`webchat\`
   (approval rules apply), else it goes straight to the visitor. POST
   /chats/{id}/typing and /chats/{id}/close. Admins configure the widget at
+  GET/PATCH /settings/backups (admin, ADR-0039): \`{ enabled, hour, keep }\`;
+  the answer adds \`target\` (set by the operator, null when none), \`running\`,
+  \`last\` and \`held\` backups. POST /settings/backups/run starts one (202).
   GET/PATCH /settings/chat: \`{ enabled, origins, greeting, askContact:
   before|after_first|never, retentionDays, answerPolicy:
   people|ai_draft|ai_live, aiNotes }\`, plus \`scriptTag\`. With \`ai_live\` the AI

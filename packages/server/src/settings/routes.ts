@@ -3,6 +3,16 @@ import { newGatewayKey, newGatewaySecret, readGatewaySettings, writeGatewaySetti
 import { webhookUrl } from '../webhooks/service.ts'
 import { trimTrailingSlashes } from '../trim-slashes.ts'
 import { readTrackingSettings, updateTrackingSettings, type TrackingSettings } from '../tracking/service.ts'
+import {
+  backupTargetOf,
+  isBackupRunning,
+  listBackups,
+  readBackupSchedule,
+  readLastBackup,
+  runBackup,
+  updateBackupSchedule,
+} from '../backups/service.ts'
+import type { BackupEntry } from '../backups/target.ts'
 import { readChatSettings, updateChatSettings, type ChatSettings } from '../chat/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
@@ -190,6 +200,46 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     const result = await updateTrackingSettings(deps.tenant, body as Record<string, unknown>)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json({ tracking: trackingView(result.value) })
+  })
+
+  /**
+   * Backups — ADR-0039. Where they go is the operator's (`target`, null when
+   * none is set up); when and how many is the admin's.
+   */
+  const backupsView = async () => {
+    const target = backupTargetOf(deps.tenant)
+    let held: BackupEntry[] = []
+    let listError: string | null = null
+    try {
+      held = await listBackups(deps.tenant)
+    } catch (error: unknown) {
+      listError = error instanceof Error ? error.message : String(error)
+    }
+    return {
+      ...(await readBackupSchedule(deps.tenant.db)),
+      target: target?.describe() ?? null,
+      running: isBackupRunning(deps.tenant),
+      last: await readLastBackup(deps.tenant.db),
+      held: held.map((entry) => ({ name: entry.name, size: entry.size, at: entry.at.toISOString() })),
+      listError,
+    }
+  }
+  routes.get('/backups', async (c) => c.json({ backups: await backupsView() }))
+  routes.patch('/backups', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return c.json({ error: 'invalid_request' }, 400)
+    }
+    const result = await updateBackupSchedule(deps.tenant, body as Record<string, unknown>)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json({ backups: await backupsView() })
+  })
+  /** Starts a backup now; the page reads `running` and `last` to follow it. */
+  routes.post('/backups/run', async (c) => {
+    if (backupTargetOf(deps.tenant) === undefined) return c.json({ error: 'no_target' }, 409)
+    if (isBackupRunning(deps.tenant)) return c.json({ error: 'busy' }, 409)
+    void runBackup(deps.tenant, { scheduled: false })
+    return c.json({ backups: await backupsView() }, 202)
   })
 
   /** The web chat widget — ADR-0038. `scriptTag` is what to paste on the site. */

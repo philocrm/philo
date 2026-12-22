@@ -42,6 +42,8 @@ import {
   type TelegramSettings,
   type TrackingSettings,
   type TrackingSettingsPatch,
+  type BackupSettings,
+  type BackupSettingsPatch,
   type ChatSettings,
   type ChatSettingsPatch,
   type Chat,
@@ -110,6 +112,7 @@ import { philo } from './client.ts'
 export type {
   Account,
   TrackingSettings,
+  BackupSettings,
   ChatSettings,
   Chat,
   ChatMessage,
@@ -1332,6 +1335,31 @@ export function updateTrackingSettings(patch: TrackingSettingsPatch): Promise<Tr
 }
 
 /** Admin only — ADR-0038. */
+/** Scheduled backups — ADR-0039. */
+export function fetchBackupSettings(signal?: AbortSignal): Promise<BackupSettings> {
+  return philo.backupSettings.get(signal)
+}
+
+export function updateBackupSettings(patch: BackupSettingsPatch): Promise<BackupSettings> {
+  return philo.backupSettings.update(patch)
+}
+
+export function runBackupNow(): Promise<BackupSettings> {
+  return philo.backupSettings.run()
+}
+
+const BACKUP_ERRORS: Record<string, string> = {
+  invalid_hour: 'Pick an hour from 0 to 23.',
+  invalid_keep: 'Keep from 1 to 90 backups.',
+  no_target: 'This server has nowhere to put backups. Whoever runs it sets PHILO_BACKUP_DIR or PHILO_BACKUP_TARGET.',
+  busy: 'A backup is already running.',
+}
+
+export function backupErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && BACKUP_ERRORS[error.code] !== undefined) return BACKUP_ERRORS[error.code]!
+  return apiErrorMessage(error)
+}
+
 export function fetchChatSettings(signal?: AbortSignal): Promise<ChatSettings> {
   return philo.chatSettings.get(signal)
 }

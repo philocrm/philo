@@ -5,11 +5,13 @@ import { getTableConfig as getPgTableConfig, type PgTable } from 'drizzle-orm/pg
 import { getTableConfig as getSqliteTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { createHash } from 'node:crypto'
 import { buffer } from 'node:stream/consumers'
+import { holdFileDeletes } from '../blobs/upkeep.ts'
 import type { Db } from '../db/index.ts'
 import { DB_KIND } from '../db/kind.ts'
 import * as pgSchema from '../db/pg/schema.ts'
 import * as sqliteSchema from '../db/sqlite/schema.ts'
 import { transaction } from '../db/transaction.ts'
+import { readSnapshot } from '../db/snapshot.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 /*
@@ -27,7 +29,8 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
  */
 
 export const ARCHIVE_FORMAT = 'philo-export'
-export const ARCHIVE_VERSION = 1
+/** 2 added the closing `end` line, so a cut-off file is refused — ADR-0039. */
+export const ARCHIVE_VERSION = 2
 
 export interface ArchiveHeader {
   format: typeof ARCHIVE_FORMAT
@@ -41,6 +44,8 @@ export type ArchiveLine =
   | ({ kind: 'header' } & ArchiveHeader)
   | { kind: 'file'; key: string; sha256: string; data: string }
   | { kind: 'row'; table: string; row: Record<string, unknown> }
+  /** The last line: what came before it, so a file cut short is caught. */
+  | { kind: 'end'; rows: number; files: number }
 
 /** Columns that exist on one backend only and never travel. */
 const LOCAL_COLUMNS = new Set(['tenantId'])
@@ -98,9 +103,9 @@ function decode(value: unknown): unknown {
 }
 
 /**
- * Writes the instance out, line by line, inside one transaction so the rows
- * agree with each other. Stop Philo first: on SQLite the transaction holds the
- * write lock until the export ends.
+ * Writes the instance out, line by line, from one snapshot so the rows agree
+ * with each other — ADR-0039. Safe while Philo runs: the snapshot holds up no
+ * writer, and no file's bytes are deleted until the export ends.
  */
 export async function exportArchive(
   ctx: PhiloTenantContext,
@@ -117,37 +122,43 @@ export async function exportArchive(
   await write(JSON.stringify(header))
   let rows = 0
   let files = 0
-  await transaction(ctx, async (tx) => {
-    // Files first, so an import stores the bytes before any row names them.
-    for (const info of tables) {
-      if (!info.columns.includes('blobKey')) continue
-      const column = getTableColumns(info.table)['blobKey']!
-      const keyed = (await tx.select({ key: column }).from(info.table as never)) as { key: string | null }[]
-      for (const { key } of keyed) {
-        if (key === null) continue
-        const body = await ctx.blobs.get(key)
-        if (body === undefined) throw new Error(`file ${key} named by ${info.name} is missing from the file store`)
-        const data = await buffer(body)
-        const line: ArchiveLine = {
-          kind: 'file',
-          key,
-          sha256: createHash('sha256').update(data).digest('hex'),
-          data: data.toString('base64'),
+  const release = holdFileDeletes(ctx)
+  try {
+    await readSnapshot(ctx, async (tx) => {
+      // Files first, so an import stores the bytes before any row names them.
+      for (const info of tables) {
+        if (!info.columns.includes('blobKey')) continue
+        const column = getTableColumns(info.table)['blobKey']!
+        const keyed = (await tx.select({ key: column }).from(info.table as never)) as { key: string | null }[]
+        for (const { key } of keyed) {
+          if (key === null) continue
+          const body = await ctx.blobs.get(key)
+          if (body === undefined) throw new Error(`file ${key} named by ${info.name} is missing from the file store`)
+          const data = await buffer(body)
+          const line: ArchiveLine = {
+            kind: 'file',
+            key,
+            sha256: createHash('sha256').update(data).digest('hex'),
+            data: data.toString('base64'),
+          }
+          await write(JSON.stringify(line))
+          files += 1
         }
-        await write(JSON.stringify(line))
-        files += 1
       }
-    }
-    for (const info of tables) {
-      const selected = (await tx.select().from(info.table as never)) as Record<string, unknown>[]
-      for (const row of selected) {
-        const out: Record<string, unknown> = {}
-        for (const column of info.columns) out[column] = encode(row[column])
-        await write(JSON.stringify({ kind: 'row', table: info.name, row: out } satisfies ArchiveLine))
-        rows += 1
+      for (const info of tables) {
+        const selected = (await tx.select().from(info.table as never)) as Record<string, unknown>[]
+        for (const row of selected) {
+          const out: Record<string, unknown> = {}
+          for (const column of info.columns) out[column] = encode(row[column])
+          await write(JSON.stringify({ kind: 'row', table: info.name, row: out } satisfies ArchiveLine))
+          rows += 1
+        }
       }
-    }
-  })
+    })
+  } finally {
+    release()
+  }
+  await write(JSON.stringify({ kind: 'end', rows, files } satisfies ArchiveLine))
   return { rows, files }
 }
 
@@ -180,7 +191,8 @@ export async function importArchive(
 
   for (const name of IN_USE) {
     const [found] = await rawRows(ctx.db, sql`SELECT 1 AS one FROM ${sql.identifier(name)} LIMIT 1`)
-    if (found !== undefined) throw new ImportError(`this instance already has ${name.replace('_', ' ')}; import into a fresh one`)
+    if (found !== undefined)
+      throw new ImportError(`this instance already has ${name.replace('_', ' ')}; import into a fresh one`)
   }
 
   let files = 0
@@ -208,7 +220,13 @@ export async function importArchive(
       batch = []
     }
     const seen = new Set<string>()
+    let end: Extract<ArchiveLine, { kind: 'end' }> | undefined
     const take = async (line: ArchiveLine): Promise<void> => {
+      if (end !== undefined) throw new ImportError('the export is damaged: lines after its end')
+      if (line.kind === 'end') {
+        end = line
+        return
+      }
       if (line.kind !== 'row') throw new ImportError('files must come before rows')
       if (current?.name !== line.table) {
         await flush()
@@ -230,6 +248,8 @@ export async function importArchive(
       await take(parse(next.value))
     }
     await flush()
+    if (end === undefined) throw new ImportError('the export is incomplete: it stops before its end')
+    if (end.rows !== rows || end.files !== files) throw new ImportError('the export is damaged: lines are missing')
     if (DB_KIND === 'postgres') {
       // Identity columns carry on after the highest imported id.
       for (const info of tables) {
@@ -243,6 +263,64 @@ export async function importArchive(
     }
   })
   return { rows, files }
+}
+
+/** What a check of an export found — ADR-0039. */
+export interface ArchiveCheck {
+  exportedAt: string
+  rows: number
+  files: number
+  /** Whether this version of Philo can import it: the same tables and columns. */
+  importable: boolean
+}
+
+/**
+ * Reads an export through without writing anything — ADR-0039: the header,
+ * every line, every file against its digest, and the closing count. Throws
+ * an `ImportError` naming the first problem.
+ */
+export async function verifyArchive(lines: AsyncIterable<string>): Promise<ArchiveCheck> {
+  const iterator = lines[Symbol.asyncIterator]()
+  const first = await iterator.next()
+  if (first.done === true) throw new ImportError('the export is empty')
+  const header = parse(first.value)
+  if (header.kind !== 'header' || header.format !== ARCHIVE_FORMAT) throw new ImportError('not a Philo export')
+  if (header.version !== ARCHIVE_VERSION) throw new ImportError(`export format ${header.version} is not supported`)
+  let importable = true
+  try {
+    checkColumns(header.tables, tablesInOrder())
+  } catch {
+    importable = false
+  }
+  let rows = 0
+  let files = 0
+  let end: Extract<ArchiveLine, { kind: 'end' }> | undefined
+  for (;;) {
+    const next = await iterator.next()
+    if (next.done === true) break
+    const line = parse(next.value)
+    if (end !== undefined) throw new ImportError('the export is damaged: lines after its end')
+    if (line.kind === 'file') {
+      if (rows > 0) throw new ImportError('files must come before rows')
+      const data = Buffer.from(line.data, 'base64')
+      if (createHash('sha256').update(data).digest('hex') !== line.sha256) {
+        throw new ImportError(`the export is damaged: file ${line.key} does not match its digest`)
+      }
+      files += 1
+    } else if (line.kind === 'row') {
+      if (typeof line.table !== 'string' || typeof line.row !== 'object' || line.row === null) {
+        throw new ImportError('the export is damaged: a row is malformed')
+      }
+      rows += 1
+    } else if (line.kind === 'end') {
+      end = line
+    } else {
+      throw new ImportError('the export is damaged: a line of an unknown kind')
+    }
+  }
+  if (end === undefined) throw new ImportError('the export is incomplete: it stops before its end')
+  if (end.rows !== rows || end.files !== files) throw new ImportError('the export is damaged: lines are missing')
+  return { exportedAt: header.exportedAt, rows, files, importable }
 }
 
 /** A refusal to import, with a message meant for the operator. */

@@ -235,6 +235,7 @@ describe('Settings', () => {
       'API keys',
       'Webhooks',
       'Ad opt-outs',
+      'Backups',
     ])
     expect(within(nav).getByRole('link', { name: 'Webhooks' }).getAttribute('aria-current')).toBe('page')
     expect(await screen.findByRole('heading', { name: 'Webhooks' })).toBeDefined()

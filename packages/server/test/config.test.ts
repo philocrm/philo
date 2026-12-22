@@ -61,6 +61,7 @@ describe('loadConfig', () => {
       attachmentQuota: { leadBytes: 50 * 1024 * 1024, totalBytes: 2048 * 1024 * 1024 },
       smtpReceiver: undefined,
       storage: { kind: 'fs' },
+      backup: { kind: 'disk', dir: '/srv/philo-data/backups' },
     })
   })
 

@@ -35,6 +35,32 @@ async function named(db: Executor, keys: string[]): Promise<Set<string>> {
 }
 
 const draining = new WeakMap<BlobStore, Promise<number>>()
+/** Backups running on each store: while any is, no bytes are deleted — ADR-0039. */
+const holds = new WeakMap<BlobStore, number>()
+
+/**
+ * Keeps every file's bytes in place until the returned release is called, so a
+ * backup reading a snapshot finds each file the snapshot names. Deletions
+ * queued meanwhile run on release.
+ */
+export function holdFileDeletes(ctx: PhiloTenantContext): () => void {
+  holds.set(ctx.blobs, (holds.get(ctx.blobs) ?? 0) + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const left = (holds.get(ctx.blobs) ?? 1) - 1
+    if (left > 0) holds.set(ctx.blobs, left)
+    else {
+      holds.delete(ctx.blobs)
+      if (isOpen(ctx.db)) kickBlobDeletions(ctx)
+    }
+  }
+}
+
+function deletesHeld(blobs: BlobStore): boolean {
+  return (holds.get(blobs) ?? 0) > 0
+}
 
 /**
  * Deletes the bytes of rows that are gone, as the delete triggers queued them.
@@ -45,10 +71,11 @@ export function drainBlobDeletions(ctx: PhiloTenantContext): Promise<number> {
   const { db, blobs } = ctx
   const running = draining.get(blobs)
   if (running !== undefined) return running
+  if (deletesHeld(blobs)) return Promise.resolve(0)
   const run = (async () => {
     let deleted = 0
     for (;;) {
-      if (!isOpen(db)) return deleted
+      if (!isOpen(db) || deletesHeld(blobs)) return deleted
       const queued = (await db.select({ key: blobDeletions.blobKey }).from(blobDeletions).limit(BATCH)).map((row) => row.key)
       if (queued.length === 0) return deleted
       const stillNamed = await named(db, queued)
@@ -76,11 +103,13 @@ export function kickBlobDeletions(ctx: PhiloTenantContext): void {
  */
 export async function sweepOrphanBlobs(ctx: PhiloTenantContext, now = new Date()): Promise<number> {
   const { db, blobs } = ctx
+  if (deletesHeld(blobs)) return 0
   let swept = 0
   let candidates: string[] = []
   const flush = async () => {
     const stillNamed = await named(db, candidates)
     for (const key of candidates) {
+      if (deletesHeld(blobs)) break
       if (!stillNamed.has(key)) {
         await blobs.delete(key)
         swept += 1

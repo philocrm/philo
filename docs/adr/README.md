@@ -59,3 +59,4 @@ named `NNNN-short-kebab-title.md`.
 - [0036 — Booking links: availability in Philo, a page per meeting type](0036-booking-links.md)
 - [0037 — First-party website activity: one script, visits joined to leads](0037-website-activity.md)
 - [0038 — Live chat and the desk: web chat as a channel, claims, answer policy](0038-live-chat-and-desk.md)
+- [0039 — Operator tooling: backups, upgrades, sign-in factors, audit log](0039-operator-tooling.md)

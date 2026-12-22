@@ -13,7 +13,7 @@ import type { CliIo } from './main.ts'
 /**
  * `philo export <file>` — ADR-0027. Writes the instance this environment
  * configures (database and file store) to a gzipped export, to import into
- * another with `philo import`. Stop Philo first.
+ * another with `philo import`. Safe while Philo runs: it reads a snapshot (ADR-0039).
  */
 export async function runExport(file: string, env: NodeJS.ProcessEnv, io: CliIo): Promise<number> {
   if (existsSync(file)) {

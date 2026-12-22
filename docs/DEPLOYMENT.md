@@ -108,6 +108,8 @@ stages, email templates) lives in the database and is edited in the app.
 | `PHILO_S3_ENDPOINT` | AWS for the region | An S3-compatible service's origin, such as `https://files.example.com`. Unset, Philo talks to AWS. |
 | `PHILO_S3_PATH_STYLE` | `true` with an endpoint, else `false` | `true` addresses the bucket in the path (`endpoint/bucket/key`), which most S3-compatible services want. `false` puts it in the host name, as AWS prefers. |
 | `PHILO_S3_PREFIX` | empty | Text put in front of every object's name, such as `philo/`, to share a bucket. |
+| `PHILO_BACKUP_TARGET` | `disk` | Where backups go (ADR-0039): `disk`, a directory, or `s3`, the file store's bucket under `backups/` beside the files (needs `PHILO_STORAGE=s3`; uses the same encryption key). |
+| `PHILO_BACKUP_DIR` | `<data dir>/backups` | The directory for `PHILO_BACKUP_TARGET=disk`. Put it on another disk or a mounted network share, so losing the data disk doesn't lose the backups too. |
 | `PHILO_S3_ENCRYPTION_KEY` | unset | A 256-bit key, base64 (`openssl rand -base64 32`), that every object is written and read with (S3 SSE-C). The service keeps only its hash, so the files cannot be read back without it: keep it with your backups, because losing it loses every file. Changing it makes existing files unreadable. Needs `PHILO_STORAGE=s3` and an `https://` endpoint (AWS refuses SSE-C over plain http). Unset, the bucket's own encryption applies. |
 | `PHILO_S3_ACCESS_KEY_ID` / `PHILO_S3_SECRET_ACCESS_KEY` | unset | Required with `PHILO_STORAGE=s3`. The key needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket, nothing more. |
 | `PHILO_SMTP_LISTEN` | unset | Runs Philo's own receiver for replies on `host:port`, such as `0.0.0.0:2525` ([ADR-0020](adr/0020-inbound-smtp-receiver.md)). Unset, Philo sends but does not receive. See [Receiving replies](#receiving-replies). |
@@ -698,7 +700,35 @@ could work.
 
 ## Backup
 
-Backup is copying the data directory: the database, which also holds the keys
+**Built-in backups (recommended).** An admin turns them on under Settings →
+Backups: a time of day and how many to keep (default 7). Each backup is the
+whole instance in one file, from either database and file store: every row,
+every file and the sign-in keys. It is taken from a snapshot while Philo keeps
+running, read back and checked before older ones are removed, and kept where
+`PHILO_BACKUP_TARGET` and `PHILO_BACKUP_DIR` say. If a scheduled backup
+fails, every admin is told. The same runs from the command line:
+
+```bash
+docker exec philo philo backup            # take one now
+docker exec philo philo verify /data/backups/philo-20260131-030000Z.philo.gz
+```
+
+The default directory is inside the data volume. Copy it somewhere else as
+well (rclone, restic, your NAS's sync), or point `PHILO_BACKUP_DIR` at
+another disk, or keep backups in your bucket with `PHILO_BACKUP_TARGET=s3`.
+
+To restore, start a fresh Philo of the **same version** on an empty volume or
+database, then import the file before anyone signs in:
+
+```bash
+docker run --rm -v philo-new:/data -v "$PWD":/backup \
+  ghcr.io/philocrm/philo:<version> philo import /backup/philo-20260131-030000Z.philo.gz
+```
+
+`philo import` refuses a damaged or cut-short file and an instance already in
+use, so it can't overwrite live data by mistake. Rehearse it once.
+
+**Or copy the data directory yourself.** Backup is copying the data directory: the database, which also holds the keys
 (ADR-0029), and `files/`, where attachment bytes live (ADR-0027). The only wrinkle is that
 SQLite runs in WAL mode, so a plain `cp` of a live database can capture a torn
 state.

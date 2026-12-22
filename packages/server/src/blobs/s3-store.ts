@@ -86,11 +86,7 @@ export class S3BlobStore implements BlobStore {
 
   /** The bucket's own URL, with a trailing slash. */
   private bucketUrl(): string {
-    const { endpoint, bucket, pathStyle } = this.config
-    if (pathStyle) return `${endpoint}/${encodeURIComponent(bucket)}/`
-    const url = new URL(endpoint)
-    url.hostname = `${bucket}.${url.hostname}`
-    return url.toString()
+    return s3BucketUrl(this.config)
   }
 
   private objectUrl(key: string): string {
@@ -151,13 +147,22 @@ export class S3BlobStore implements BlobStore {
   }
 }
 
+/** A bucket's own URL, with a trailing slash: in the path or the host name. */
+export function s3BucketUrl(config: Pick<S3StoreConfig, 'endpoint' | 'bucket' | 'pathStyle'>): string {
+  const { endpoint, bucket, pathStyle } = config
+  if (pathStyle) return `${endpoint}/${encodeURIComponent(bucket)}/`
+  const url = new URL(endpoint)
+  url.hostname = `${bucket}.${url.hostname}`
+  return url.toString()
+}
+
 /** A key prefix as a URL path: each segment encoded, the slashes kept. */
-function encodePath(prefix: string): string {
+export function encodePath(prefix: string): string {
   return prefix.split('/').map(encodeURIComponent).join('/')
 }
 
 /** Throws for a failed answer, naming S3's error code but not its message. */
-async function expectOk(res: Response, operation: string, drain = true): Promise<void> {
+export async function expectOk(res: Response, operation: string, drain = true): Promise<void> {
   if (res.ok) {
     if (drain) await res.body?.cancel()
     return
@@ -167,8 +172,13 @@ async function expectOk(res: Response, operation: string, drain = true): Promise
   throw new Error(`s3 ${operation} answered ${res.status}${code === undefined ? '' : ` ${decodeXml(code)}`}`)
 }
 
+/** An object a listing names, with its size in bytes. */
+export interface ListedObject extends StoredBlob {
+  size: number
+}
+
 interface Listing {
-  objects: StoredBlob[]
+  objects: ListedObject[]
   next: string | undefined
 }
 
@@ -178,14 +188,15 @@ interface Listing {
  * a parser.
  */
 export function parseListing(xml: string): Listing {
-  const objects: StoredBlob[] = []
+  const objects: ListedObject[] = []
   for (const [, body] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
     const key = /<Key>([^<]*)<\/Key>/.exec(body ?? '')?.[1]
     const modified = /<LastModified>([^<]*)<\/LastModified>/.exec(body ?? '')?.[1]
     if (key === undefined || modified === undefined) continue
     const storedAt = new Date(modified)
     if (Number.isNaN(storedAt.getTime())) continue
-    objects.push({ key: decodeXml(key), storedAt })
+    const size = Number(/<Size>(\d+)<\/Size>/.exec(body ?? '')?.[1] ?? 0)
+    objects.push({ key: decodeXml(key), storedAt, size })
   }
   const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml)
   const token = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1]

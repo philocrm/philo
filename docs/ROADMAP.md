@@ -417,7 +417,7 @@ analytics across sites, an AI voice agent that pre-screens new leads by phone.
 
 ## Phase 18: operator tooling (any time)
 
-- [ ] 18.1 Scheduled backups to disk or S3-compatible storage, and a tested
+- [x] 18.1 Scheduled backups to disk or S3-compatible storage, and a tested
       restore command
 - [ ] 18.2 Upgrade check that runs migrations safely, and a health page
 - [ ] 18.3 Passkeys and TOTP
