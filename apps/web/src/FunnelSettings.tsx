@@ -9,6 +9,7 @@ import {
   type FunnelRecord,
 } from './api.ts'
 import { EmailTemplates } from './EmailTemplates.tsx'
+import { FunnelBookings } from './FunnelBookings.tsx'
 import { FunnelChecklist } from './FunnelChecklist.tsx'
 import { FunnelConversions } from './FunnelConversions.tsx'
 import { FunnelFields } from './FunnelFields.tsx'
@@ -34,6 +35,7 @@ export const FUNNEL_SECTIONS = {
   checklist: 'Checklist',
   rules: 'Rules',
   sequences: 'Follow-ups',
+  bookings: 'Booking links',
   tracking: 'Ad tracking',
   emails: 'Email templates',
   import: 'Import leads',
@@ -126,6 +128,9 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
           {section === 'rules' && <FunnelRules key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />}
           {section === 'sequences' && (
             <FunnelSequences key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
+          )}
+          {section === 'bookings' && (
+            <FunnelBookings key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />
           )}
           {section === 'tracking' && (
             <FunnelConversions key={funnel.id} funnelId={funnel.id} onSessionExpired={onSessionExpired} />

@@ -31,6 +31,10 @@ import {
   type NextStepSuggestion,
   type LeadChannel,
   type LeadSequenceRun,
+  type Booking,
+  type BookingLink,
+  type BookingType,
+  type BookingTypeInput,
   type SequenceStepInput,
   type SequenceStepPreview,
   type StageSequence,
@@ -93,6 +97,11 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  Booking,
+  BookingLink,
+  BookingType,
+  BookingTypeInput,
+  WeeklyAvailability,
   LeadSequenceRun,
   SequenceStep,
   SequenceStepInput,
@@ -1235,5 +1244,56 @@ export function sequenceErrorMessage(error: unknown): string {
       return `Step ${step ?? ''} has a placeholder that does not work. Check the {{ }} parts.`.replace('Step  ', 'A step ')
     }
   }
+  return apiErrorMessage(error)
+}
+
+// Booking links — ADR-0036.
+
+export function fetchBookingTypes(signal?: AbortSignal): Promise<BookingType[]> {
+  return philo.bookingTypes.list(signal)
+}
+
+/** Admin only. */
+export function createBookingType(
+  input: BookingTypeInput & { funnelId: number; slug: string; name: string; durationMinutes: number },
+): Promise<BookingType> {
+  return philo.bookingTypes.create(input)
+}
+
+/** Admin only. */
+export function updateBookingType(id: number, patch: BookingTypeInput): Promise<BookingType> {
+  return philo.bookingTypes.update(id, patch)
+}
+
+/** Admin only. Its past bookings go with it. */
+export function deleteBookingType(id: number): Promise<void> {
+  return philo.bookingTypes.delete(id)
+}
+
+export function fetchLeadBookings(leadId: number, signal?: AbortSignal): Promise<Booking[]> {
+  return philo.leads.bookings(leadId, signal)
+}
+
+export function fetchLeadBookingLinks(leadId: number, signal?: AbortSignal): Promise<BookingLink[]> {
+  return philo.leads.bookingLinks(leadId, signal)
+}
+
+export function cancelBooking(id: number): Promise<Booking> {
+  return philo.bookings.cancel(id)
+}
+
+const BOOKING_ERRORS: Record<string, string> = {
+  invalid_slug: 'The link name may use only lowercase letters, digits and dashes, 2 to 40 characters.',
+  slug_taken: 'Another meeting type already uses that link name.',
+  invalid_availability:
+    'The weekly hours are not valid. Write each day as times like 09:00-12:00, 13:00-17:00, with no overlaps.',
+  invalid_stage: 'That stage is not in this funnel.',
+  invalid_host: 'That person cannot host meetings.',
+  too_many_types: 'There are already 50 meeting types.',
+  already_cancelled: 'That meeting was already cancelled.',
+}
+
+export function bookingErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && BOOKING_ERRORS[error.code] !== undefined) return BOOKING_ERRORS[error.code]!
   return apiErrorMessage(error)
 }

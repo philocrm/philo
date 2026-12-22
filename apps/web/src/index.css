@@ -2613,3 +2613,51 @@ fieldset.field > legend {
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+
+/* Booking links — ADR-0036. */
+.booking-types,
+.lead-bookings-list,
+.lead-bookings-links {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.booking-type,
+.lead-bookings-list li,
+.lead-bookings-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border, #e5e5e5);
+}
+.booking-type-form,
+.lead-bookings {
+  display: grid;
+  gap: 0.9rem;
+}
+.booking-type-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.9rem 1rem;
+}
+.booking-type-numbers input {
+  box-sizing: border-box;
+  width: 100%;
+}
+.booking-hours {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.booking-hours legend {
+  margin-bottom: 0.25rem;
+}
+.booking-hours-day {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  align-items: center;
+  gap: 0.5rem;
+}

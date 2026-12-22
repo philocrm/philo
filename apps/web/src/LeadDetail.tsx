@@ -50,6 +50,7 @@ import { LeadBriefPanel } from './LeadBrief.tsx'
 import { LeadChecklistPanel } from './LeadChecklist.tsx'
 import { LeadFieldsPanel } from './LeadFields.tsx'
 import { LeadMessagesPanel } from './LeadMessages.tsx'
+import { LeadBookingsPanel } from './LeadBookings.tsx'
 import { LeadSequencePanel } from './LeadSequence.tsx'
 import {
   EMPTY_NOTE_NEXT_STEP,
@@ -377,6 +378,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
       )}
 
       <LeadSequencePanel leadId={leadId} version={`${record.stageId}:${record.updatedAt}`} />
+      <LeadBookingsPanel leadId={leadId} version={`${record.stageId}:${record.updatedAt}`} />
 
       <AttributionPanel attribution={record.attribution} />
 

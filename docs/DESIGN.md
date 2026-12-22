@@ -481,7 +481,11 @@ iCalendar `REQUEST` (`bookings/ics.ts`) and a cancel link `/b/cancel/{token}`.
 Cancelling, from that link or by a person, writes `booking_cancelled`, clears
 the next step if it is still the meeting, and sends a `CANCEL`. Templates may
 use `{{booking_link.<slug>}}`, the lead's own link, in stage emails and
-sequence steps.
+sequence steps. In the PWA, funnel settings have a "Booking links" section
+(meeting types with weekly hours, one line per day), and the lead page shows a
+"Meetings" panel with the lead's meetings, a cancel button for upcoming ones,
+and their own links to copy. The panel is hidden when there are no types and
+no meetings.
 
 ## AI layer
 

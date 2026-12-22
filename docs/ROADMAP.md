@@ -375,7 +375,7 @@ Depends on phase 4.
       email, CalDAV free/busy; a booking sets the next step and may move
       the stage (ADR-0036)
 - [x] 15.1 Service and booking page
-- [ ] 15.2 PWA availability settings and bookings on the lead
+- [x] 15.2 PWA availability settings and bookings on the lead
 - [ ] 15.3 CalDAV free/busy
 
 Hosted: two-way Google and Microsoft calendar and mail sync, meeting links.

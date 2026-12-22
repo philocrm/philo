@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -140,6 +140,10 @@ export interface FakeApi {
   /** Stage sequences by stage id, and each lead's run — ADR-0035. */
   sequences: Record<number, StageSequence>
   leadRuns: Record<number, LeadSequenceRun>
+  /** Meeting types, and each lead's bookings and own links — ADR-0036. */
+  bookingTypes: BookingType[]
+  leadBookings: Record<number, Booking[]>
+  leadBookingLinks: Record<number, BookingLink[]>
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
@@ -2147,6 +2151,67 @@ async function handle(
       return jsonResponse(200, { sequence: api.sequences[stageId] })
     }
   }
+  if (path === '/api/v1/booking-types' && method === 'GET') return jsonResponse(200, { types: api.bookingTypes })
+  const typePath = /^\/api\/v1\/booking-types(?:\/(\d+))?$/.exec(path)
+  if (typePath !== null) {
+    const input = (body ?? {}) as Partial<BookingType> & { slug?: string }
+    if (input.slug !== undefined && api.bookingTypes.some((type) => type.slug === input.slug && type.id !== Number(typePath[1]))) {
+      return jsonResponse(409, { error: 'slug_taken' })
+    }
+    if (typePath[1] === undefined && method === 'POST') {
+      const id = api.bookingTypes.reduce((next, type) => Math.max(next, type.id + 1), 1)
+      const type: BookingType = {
+        id,
+        funnelId: input.funnelId ?? 1,
+        slug: input.slug ?? '',
+        name: input.name ?? '',
+        durationMinutes: input.durationMinutes ?? 30,
+        bufferMinutes: input.bufferMinutes ?? 0,
+        minNoticeMinutes: input.minNoticeMinutes ?? 240,
+        horizonDays: input.horizonDays ?? 30,
+        availability: input.availability ?? {},
+        location: input.location ?? '',
+        hostUserId: input.hostUserId ?? null,
+        stageId: input.stageId ?? null,
+        caldavSet: false,
+        enabled: input.enabled ?? true,
+        url: `http://localhost:3000/b/${input.slug ?? ''}`,
+      }
+      api.bookingTypes.push(type)
+      return jsonResponse(201, { type })
+    }
+    const index = api.bookingTypes.findIndex((type) => type.id === Number(typePath[1]))
+    if (index === -1) return jsonResponse(404, { error: 'not_found' })
+    if (method === 'PATCH') {
+      const updated = { ...api.bookingTypes[index]!, ...input } as BookingType
+      updated.url = `http://localhost:3000/b/${updated.slug}`
+      api.bookingTypes[index] = updated
+      return jsonResponse(200, { type: updated })
+    }
+    if (method === 'DELETE') {
+      api.bookingTypes.splice(index, 1)
+      return new Response(null, { status: 204 })
+    }
+  }
+  const leadBookingsPath = /^\/api\/v1\/leads\/(\d+)\/(bookings|booking-links)$/.exec(path)
+  if (leadBookingsPath !== null && method === 'GET') {
+    const leadId = Number(leadBookingsPath[1])
+    return leadBookingsPath[2] === 'bookings'
+      ? jsonResponse(200, { bookings: api.leadBookings[leadId] ?? [] })
+      : jsonResponse(200, { links: api.leadBookingLinks[leadId] ?? [] })
+  }
+  const cancelPath = /^\/api\/v1\/bookings\/(\d+)\/cancel$/.exec(path)
+  if (cancelPath !== null && method === 'POST') {
+    for (const list of Object.values(api.leadBookings)) {
+      const booking = list.find((row) => row.id === Number(cancelPath[1]))
+      if (booking === undefined) continue
+      if (booking.status === 'cancelled') return jsonResponse(409, { error: 'already_cancelled' })
+      booking.status = 'cancelled'
+      booking.cancelledAt = '2026-12-22T12:00:00.000Z'
+      return jsonResponse(200, { booking: { ...booking } })
+    }
+    return jsonResponse(404, { error: 'not_found' })
+  }
   const leadSequencePath = /^\/api\/v1\/leads\/(\d+)\/sequence(\/stop)?$/.exec(path)
   if (leadSequencePath !== null) {
     const leadId = Number(leadSequencePath[1])
@@ -2560,6 +2625,9 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     gateway: { connected: false, url: null, inboundUrl: null },
     sequences: {},
     leadRuns: {},
+    bookingTypes: [],
+    leadBookings: {},
+    leadBookingLinks: {},
     aiApiKey: '',
     aiBriefs: {},
     aiFieldsAnswer: { status: 200, body: { suggestions: [] } },

@@ -57,8 +57,8 @@ function tokenKey(slug: string): string {
 function byDay(slots: Date[], timezone: string): DaySlots[] {
   const dayLabel = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
-    weekday: 'long',
-    month: 'long',
+    weekday: 'short',
+    month: 'short',
     day: 'numeric',
   })
   const timeLabel = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
