@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import {
   fetchStages,
   fetchStageSequence,
@@ -111,21 +111,35 @@ interface SequenceEditorProps {
 
 function SequenceEditor({ stageId, onSessionExpired }: SequenceEditorProps) {
   const saved = useResource(useCallback((signal: AbortSignal) => fetchStageSequence(stageId, signal), [stageId]))
-  const [enabled, setEnabled] = useState(false)
-  const [businessHours, setBusinessHours] = useState(true)
-  const [steps, setSteps] = useState<DraftStep[]>([])
+  useSessionGuard(saved.error, onSessionExpired)
+  if (saved.data === undefined) {
+    return saved.error === undefined ? (
+      <p className="empty">Loading…</p>
+    ) : (
+      <p className="notice notice-error" role="alert">
+        {sequenceErrorMessage(saved.error)}
+      </p>
+    )
+  }
+  return <SequenceForm stageId={stageId} initial={saved.data} onSessionExpired={onSessionExpired} />
+}
+
+interface SequenceFormProps {
+  stageId: number
+  /** The saved sequence. The form starts from it once; a later reload must not wipe edits. */
+  initial: StageSequence
+  onSessionExpired: () => void
+}
+
+function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps) {
+  const [enabled, setEnabled] = useState(initial.enabled)
+  const [businessHours, setBusinessHours] = useState(initial.businessHours)
+  const [steps, setSteps] = useState<DraftStep[]>(() => initial.steps.map(toDraft))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
   const [status, setStatus] = useState<string | undefined>(undefined)
   const [previews, setPreviews] = useState<SequenceStepPreview[] | undefined>(undefined)
-  useSessionGuard(saved.error ?? error, onSessionExpired)
-
-  useEffect(() => {
-    if (saved.data === undefined) return
-    setEnabled(saved.data.enabled)
-    setBusinessHours(saved.data.businessHours)
-    setSteps(saved.data.steps.map(toDraft))
-  }, [saved.data])
+  useSessionGuard(error, onSessionExpired)
 
   function change(index: number, patch: Partial<DraftStep>) {
     setSteps((current) => current.map((step, at) => (at === index ? { ...step, ...patch } : step)))
@@ -145,7 +159,6 @@ function SequenceEditor({ stageId, onSessionExpired }: SequenceEditorProps) {
     setStatus(undefined)
     try {
       const result = await saveStageSequence(stageId, { enabled, businessHours, steps: steps.map(toInput) })
-      saved.set(result)
       setStatus(
         result.enabled
           ? 'Saved. Leads that enter this stage from now on get these steps.'
@@ -168,16 +181,6 @@ function SequenceEditor({ stageId, onSessionExpired }: SequenceEditorProps) {
     } finally {
       setBusy(false)
     }
-  }
-
-  if (saved.data === undefined) {
-    return saved.error === undefined ? (
-      <p className="empty">Loading…</p>
-    ) : (
-      <p className="notice notice-error" role="alert">
-        {sequenceErrorMessage(saved.error)}
-      </p>
-    )
   }
 
   return (
