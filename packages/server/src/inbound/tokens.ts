@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { leads } from '../db/schema.ts'
-import type { EmailSettings } from '../email/settings.ts'
+import { ackReplyTo, type EmailSettings } from '../email/settings.ts'
 import { isReceiving } from './state.ts'
 
 /** RFC 4648 base32, lowercased: case never matters in what a mail client types back. */
@@ -53,11 +53,6 @@ export async function ensureReplyToken(db: Db, leadId: number): Promise<string |
 export async function leadIdForToken(db: Db, token: string): Promise<number | undefined> {
   const [row] = await db.select({ id: leads.id }).from(leads).where(eq(leads.replyToken, token)).limit(1)
   return row?.id
-}
-
-/** email/service.ts's ackReplyTo, repeated so the two modules do not import each other. */
-function ackReplyTo(config: EmailSettings): string {
-  return config.replyTo === '' ? config.fromAddress : config.replyTo
 }
 
 /**

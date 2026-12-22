@@ -180,6 +180,8 @@ describe('booking page', () => {
     expect(page.status).toBe(200)
     expect(page.headers.get('content-security-policy')).toContain("default-src 'none'")
     const start = await firstSlot(testApp, '/b/intro')
+    const changes: string[] = []
+    testApp.tenant.feed.listen((event) => changes.push(event.type))
 
     const res = await testApp.app.request(
       `/b/intro?day=x`,
@@ -187,6 +189,7 @@ describe('booking page', () => {
     )
     expect(res.status).toBe(200)
     expect(await res.text()).toContain('booked')
+    expect(changes).toEqual(['lead.created', 'lead.updated'])
 
     const [lead] = await testApp.db.select().from(leads)
     expect(lead).toMatchObject({ name: 'Dana Reed', email: 'dana@example.com', nextStepNote: 'Intro call' })

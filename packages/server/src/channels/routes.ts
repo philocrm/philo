@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { AttachmentQuota } from '../leads/attachments.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { fileChannelInbound } from './inbound.ts'
+import { readCapped } from '../request-body.ts'
 import { readGatewayBody, readGatewaySettings, verifyGatewayRequest } from './webhook.ts'
 
 const MAX_BODY = 64 * 1024
@@ -14,10 +15,10 @@ const MAX_BODY = 64 * 1024
 export function createChannelInboundRoutes(deps: { tenant: PhiloTenantContext; quota: AttachmentQuota }) {
   const routes = new Hono()
   routes.post('/webhook/:key', async (c) => {
-    const length = Number(c.req.header('content-length') ?? '0')
-    if (length > MAX_BODY) return c.json({ error: 'too_large' }, 413)
-    const body = await c.req.text()
-    if (body.length > MAX_BODY) return c.json({ error: 'too_large' }, 413)
+    // Counted as it arrives: a chunked body declares no length.
+    const raw = await readCapped(c.req.raw.body, MAX_BODY)
+    if (raw === undefined) return c.json({ error: 'too_large' }, 413)
+    const body = raw.toString('utf8')
     const config = await readGatewaySettings(deps.tenant.db)
     const ok = verifyGatewayRequest(
       config,

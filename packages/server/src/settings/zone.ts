@@ -23,10 +23,38 @@ export const DEFAULT_DIGEST_HOUR = 8
 export function isTimezone(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 100) return false
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone.length > 0
+    clockFormat(value)
+    return true
   } catch {
     return false
   }
+}
+
+const formats = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * The formatter that reads `timezone`'s wall clock. Building one is far slower
+ * than using it, and a booking page reads the clock thousands of times, so each
+ * zone's is kept. Throws for a zone this runtime does not know.
+ */
+function clockFormat(timezone: string): Intl.DateTimeFormat {
+  let format = formats.get(timezone)
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    // Visitors name their own zone, in any letter case, so the map needs a bound.
+    if (formats.size >= 500) formats.clear()
+    formats.set(timezone, format)
+  }
+  return format
 }
 
 /**
@@ -58,8 +86,9 @@ export function isDigestHour(value: unknown): value is number {
 }
 
 export async function readDigestHour(db: Db): Promise<number> {
-  const stored = Number(await readSetting(db, DIGEST_HOUR_KEY))
-  return isDigestHour(stored) && await readSetting(db, DIGEST_HOUR_KEY) !== undefined ? stored : DEFAULT_DIGEST_HOUR
+  const stored = await readSetting(db, DIGEST_HOUR_KEY)
+  const hour = Number(stored)
+  return stored !== undefined && isDigestHour(hour) ? hour : DEFAULT_DIGEST_HOUR
 }
 
 export async function writeDigestHour(db: Db, hour: number): Promise<void> {
@@ -95,15 +124,7 @@ export interface LocalClock {
 }
 
 export function localClock(timezone: string, at: Date = new Date()): LocalClock {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(at)
+  const parts = clockFormat(timezone).formatToParts(at)
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '00'
   const today = `${part('year')}-${part('month')}-${part('day')}`
   const hour = part('hour')
@@ -112,28 +133,10 @@ export function localClock(timezone: string, at: Date = new Date()): LocalClock 
 
 /** How far `timezone`'s wall clock is ahead of UTC at `at`, in milliseconds. */
 function zoneOffset(timezone: string, at: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(at))
+  const parts = clockFormat(timezone).formatToParts(new Date(at))
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0)
   const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
   return wall - Math.floor(at / 1000) * 1000
-}
-
-/** The instant the business's wall clock first reads `year-month-day 00:00`. */
-function localMidnight(timezone: string, year: number, month: number, day: number): number {
-  const wall = Date.UTC(year, month, day)
-  // Twice, so a midnight on the far side of a DST change lands on its own offset.
-  let at = wall - zoneOffset(timezone, wall)
-  at = wall - zoneOffset(timezone, at)
-  return at
 }
 
 /**
@@ -148,9 +151,9 @@ export function localDayBounds(day: string, timezone: string): { start: Date; en
   const [year, month, date] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])]
   const check = new Date(Date.UTC(year, month, date))
   if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== date) return undefined
-  const start = localMidnight(timezone, year, month, date)
-  const next = localMidnight(timezone, year, month, date + 1)
-  return { start: new Date(start), end: new Date(next - 1) }
+  const start = wallTime(timezone, year, month, date, 0, 0)
+  const next = wallTime(timezone, year, month, date + 1, 0, 0)
+  return { start, end: new Date(next.getTime() - 1) }
 }
 
 /** Monday to Friday, 9:00 to 17:00 on the business's clock — ADR-0035. */
@@ -168,7 +171,7 @@ export function nextBusinessTime(timezone: string, at: Date): Date {
     if (workday && hour >= BUSINESS_HOURS.start && hour < BUSINESS_HOURS.end) return new Date(t)
     const sameDay = workday && hour < BUSINESS_HOURS.start
     const day = wall.getUTCDate() + (sameDay ? 0 : 1)
-    t = localMidnight(timezone, wall.getUTCFullYear(), wall.getUTCMonth(), day) + BUSINESS_HOURS.start * 3_600_000
+    t = wallTime(timezone, wall.getUTCFullYear(), wall.getUTCMonth(), day, BUSINESS_HOURS.start, 0).getTime()
   }
   return new Date(t)
 }

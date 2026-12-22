@@ -43,3 +43,20 @@ export interface InboundMail {
   attachments: InboundAttachment[]
 }
 
+export function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/** A sender-supplied Message-ID kept only when it looks like one. */
+export function cleanMessageId(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const id = raw.trim()
+  return id.length > 2 && id.length <= 998 && /^<[^<>\s]+>$/.test(id) ? id : undefined
+}
+
+/** The body with a line naming the attachments that were not kept, which always fits: the body gives way. */
+export function withDroppedNotice(body: string, dropped: readonly string[]): string {
+  const count = dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`
+  const line = clip(`[Philo did not keep ${count} (over the size or storage limit): ${dropped.join(', ')}]`, 2_000)
+  return `${clip(body, MAX_INBOUND_BODY_LENGTH - line.length - 2)}\n\n${line}`
+}

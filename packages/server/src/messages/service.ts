@@ -6,6 +6,7 @@ import { and, asc, desc, eq, isNull, lt, lte, or } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 import { startTenantJob, type Tenants } from '../tenancy/jobs.ts'
 import { leadEvents, leadMessages, leads } from '../db/schema.ts'
 import { replyToFor } from '../inbound/tokens.ts'
@@ -397,11 +398,7 @@ export async function queueMessage(ctx: PhiloTenantContext, input: QueueInput): 
   })
 }
 
-/**
- * A person or agent writing to a lead — plain text, a subject and a body.
- * Refused before anything is stored when it could not go: no address, no
- * SMTP, or a lead quarantined as spam.
- */
+/** What a person or agent wrote, checked: plain text, a one-line subject and a body. */
 function cleanContent(
   input: { subject?: unknown; body?: unknown },
   needsSubject = true,
@@ -420,7 +417,9 @@ function cleanContent(
 
 /**
  * A person or agent writing to a lead. Saved as a draft when asked (`draft`)
- * or when the lead's funnel holds this actor's mail for approval.
+ * or when the lead's funnel holds this actor's mail for approval. Refused
+ * before anything is stored when it could not go: no address, no SMTP, or a
+ * lead quarantined as spam.
  */
 export async function composeMessage(
   ctx: PhiloTenantContext,
@@ -562,7 +561,8 @@ export async function approveDraft(ctx: PhiloTenantContext, id: number, actor: s
   const lead = await findLead(db, row.leadId)
   if (lead === undefined) return err('message_not_found')
   if (lead.isSpam) return err('spam')
-  if (!isEmailConfigured(await funnelMailConfig(db, lead.funnelId))) return err('not_configured')
+  // A chat reply needs no mail server — ADR-0034.
+  if (row.channel === 'email' && !isEmailConfigured(await funnelMailConfig(db, lead.funnelId))) return err('not_configured')
   const now = new Date()
   const [updated] = await db
     .update(leadMessages)
@@ -596,7 +596,7 @@ export async function listDrafts(ctx: PhiloTenantContext, query: { limit?: unkno
 }
 
 /** Messages being sent now, so a sweep and a fresh send never both take one. */
-const inFlight = new Set<number>()
+const inFlightOf = perTenantState(() => new Set<number>())
 
 const MAX_ERROR = 400
 
@@ -661,6 +661,7 @@ async function recordFailure(deps: MessageDeps, row: Row, error: unknown, now: D
  * they are now. Never throws.
  */
 export async function sendMessage(deps: MessageDeps, id: number, now = new Date()): Promise<void> {
+  const inFlight = inFlightOf(deps.tenant)
   if (inFlight.has(id)) return
   inFlight.add(id)
   try {
@@ -687,12 +688,12 @@ export async function sendMessage(deps: MessageDeps, id: number, now = new Date(
         messageId: row.messageId,
       })
       if (accepted.length === 0) throw new Error('the server refused the recipient')
-      await recordSent(deps.tenant, row, new Date())
-      await deps.tenant.feed.publishMessages(deps.tenant.db, row.leadId, [row.id])
     } catch (error: unknown) {
       console.error(`message ${id}: send failed`, error)
       await recordFailure(deps, row, error, now)
+      return
     }
+    await settleSent(deps, row)
   } catch (error: unknown) {
     console.error(`message ${id}: could not be sent or recorded`, error)
   } finally {
@@ -717,24 +718,45 @@ async function sendOnChannel(deps: MessageDeps, row: Row, now: Date): Promise<vo
     await recordFailure(deps, row, new Error(why), now, true)
     return
   }
+  let result: Awaited<ReturnType<ChannelDriver['send']>>
   try {
-    const result = await driver.send({
+    result = await driver.send({
       to: row.toAddr,
       subject: row.subject,
       text: row.bodyText,
       html: null,
       messageId: row.id,
     })
-    if (!result.ok) {
-      await recordFailure(deps, row, new Error(result.error), now, !result.retryable)
-      return
-    }
-    await recordSent(deps.tenant, row, new Date(), result.externalId)
-    await deps.tenant.feed.publishMessages(deps.tenant.db, row.leadId!, [row.id])
   } catch (error: unknown) {
     console.error(`message ${row.id}: ${row.channel} send failed`, error)
     await recordFailure(deps, row, error, now)
+    return
   }
+  if (!result.ok) {
+    await recordFailure(deps, row, new Error(result.error), now, !result.retryable)
+    return
+  }
+  await settleSent(deps, row, result.externalId)
+}
+
+/**
+ * Records a message that has left. Kept apart from the attempt, so a database
+ * that refuses the row is never taken for a send that failed, which would send
+ * the lead the same message again. When it cannot be recorded the row is taken
+ * off the queue instead, and says why.
+ */
+async function settleSent(deps: MessageDeps, row: Row, externalId: string | null = null): Promise<void> {
+  const sentAt = new Date()
+  try {
+    await recordSent(deps.tenant, row, sentAt, externalId)
+  } catch (error: unknown) {
+    console.error(`message ${row.id}: sent, but could not be recorded`, error)
+    await deps.tenant.db
+      .update(leadMessages)
+      .set({ status: 'sent', sentAt, nextAttemptAt: null })
+      .where(eq(leadMessages.id, row.id))
+  }
+  if (row.leadId !== null) await deps.tenant.feed.publishMessages(deps.tenant.db, row.leadId, [row.id])
 }
 
 /** Every queued message that is due, oldest first. Never throws. */

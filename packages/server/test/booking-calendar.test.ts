@@ -50,6 +50,20 @@ const FREEBUSY = [
 const FROM = new Date('2027-01-01T00:00:00Z')
 const TO = new Date('2027-02-01T00:00:00Z')
 
+const recurring = (start: string, rule: string, tzid = 'America/New_York') =>
+  [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:one',
+    `DTSTART;TZID=${tzid}:${start}T090000`,
+    'DURATION:PT30M',
+    `RRULE:${rule}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+const days = (feed: string, from: string, to: string) =>
+  parseEvents(feed, new Date(from), new Date(to)).map((busy) => busy.start.toISOString().slice(0, 13))
+
 describe('parseFreeBusy', () => {
   it('reads busy periods, by end or by length, and skips free ones', () => {
     expect(parseFreeBusy(FREEBUSY)).toEqual([
@@ -126,6 +140,42 @@ describe('parseEvents', () => {
       '2027-03-15T13:00:00.000Z', // EDT: still 9:00 on the wall
       '2027-03-17T13:00:00.000Z',
     ])
+  })
+
+  it('still finds a daily meeting that began many years ago', () => {
+    expect(days(recurring('20150105', 'FREQ=DAILY'), '2027-01-04T00:00:00Z', '2027-01-06T00:00:00Z')).toEqual([
+      '2027-01-04T14',
+      '2027-01-05T14',
+    ])
+    expect(
+      days(recurring('20150105', 'FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR'), '2027-01-02T00:00:00Z', '2027-01-05T00:00:00Z'),
+    ).toEqual(['2027-01-04T14'])
+  })
+
+  it('ends on a rule it cannot follow instead of looping', () => {
+    expect(days(recurring('20270104', 'FREQ=WEEKLY;BYDAY=XX'), '2027-01-01T00:00:00Z', '2027-01-12T00:00:00Z')).toEqual([
+      '2027-01-04T14',
+      '2027-01-11T14',
+    ])
+    expect(
+      days(recurring('20270104', 'FREQ=DAILY;INTERVAL=999999999'), '2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z'),
+    ).toEqual(['2027-01-04T14'])
+  })
+
+  it('counts weeks from Monday, as every second week does, and stops after an UNTIL date', () => {
+    // Tuesday the 5th, then the Sunday that ends that same week, then two weeks on.
+    expect(
+      days(recurring('20270105', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU'), '2027-01-01T00:00:00Z', '2027-01-26T00:00:00Z'),
+    ).toEqual(['2027-01-05T14', '2027-01-10T14', '2027-01-19T14', '2027-01-24T14'])
+    expect(
+      days(recurring('20270104', 'FREQ=DAILY;UNTIL=20270106'), '2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z'),
+    ).toEqual(['2027-01-04T14', '2027-01-05T14', '2027-01-06T14'])
+  })
+
+  it('reads the time zone names Outlook writes', () => {
+    expect(
+      days(recurring('20270104', 'FREQ=DAILY;COUNT=1', 'Eastern Standard Time'), '2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z'),
+    ).toEqual(['2027-01-04T14'])
   })
 })
 

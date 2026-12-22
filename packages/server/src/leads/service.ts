@@ -111,12 +111,13 @@ export type LeadSort = (typeof LEAD_SORTS)[number]
 export const NOT_SPAM_NOTE = 'Marked as not spam.'
 
 /**
- * The `via` a `createLead` entry carries on its `created` event, against
- * intake's `'intake'`. The durable record that a lead was *entered* rather than
- * submitted — `attemptNewLeadEmails` reads it to decide that no new-lead email
- * was ever owed, which memory could not answer across a restart.
+ * The `via` a lead's `created` event carries. Only intake's own means the lead
+ * was *submitted*; every other one (`api`, `import`, `booking`) was entered
+ * through `createLead`. `attemptNewLeadEmails` reads it to decide that no
+ * new-lead email was ever owed, which memory could not answer across a restart.
  */
 export const CREATED_VIA_API = 'api'
+export const CREATED_VIA_INTAKE = 'intake'
 export const CREATED_VIA_IMPORT = 'import'
 
 export type LeadError =

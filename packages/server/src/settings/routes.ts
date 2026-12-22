@@ -30,8 +30,9 @@ import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { parseFunnelParam, readFunnelEmailSettings, resolveFunnelId } from '../funnels/service.ts'
 import { isReceiving } from '../inbound/state.ts'
-import { ackReplyTo, sendTestEmail, type TestEmailError } from '../email/service.ts'
+import { sendTestEmail, type TestEmailError } from '../email/service.ts'
 import {
+  ackReplyTo,
   readEmailSettings,
   validateEmailSettings,
   withFunnelOverrides,

@@ -18,6 +18,8 @@ export const SEQUENCE_SWEEP_MS = 60_000
 const BATCH = 100
 /** A step waiting for a visit looks again this often — ADR-0037. */
 export const VISIT_RECHECK_MS = 5 * 60_000
+/** A step that hit an error before anything was queued is tried again after this. */
+const RETRY_MS = 5 * 60_000
 
 export interface SequenceDeps {
   tenant: PhiloTenantContext
@@ -132,21 +134,31 @@ async function step(
     .returning({ id: leadSequenceRuns.id })
   if (claimed.length === 0) return
 
-  const rendered = await renderStep(ctx, lead, current)
-  if (!rendered.ok) return stop(ctx, run.leadId, 'render_failed', now)
+  let sent: Awaited<ReturnType<typeof composeMessage>>
+  try {
+    const rendered = await renderStep(ctx, lead, current)
+    if (!rendered.ok) return await stop(ctx, run.leadId, 'render_failed', now)
 
-  const sent = await composeMessage(
-    ctx,
-    run.leadId,
-    {
-      channel: current.channel,
-      subject: rendered.subject,
-      body: rendered.body,
-      draft: current.sendMode === 'draft',
-    },
-    sequenceActor(run.stageId),
-    deps.channels ?? channelsOf(ctx),
-  )
+    sent = await composeMessage(
+      ctx,
+      run.leadId,
+      {
+        channel: current.channel,
+        subject: rendered.subject,
+        body: rendered.body,
+        draft: current.sendMode === 'draft',
+      },
+      sequenceActor(run.stageId),
+      deps.channels ?? channelsOf(ctx),
+    )
+  } catch (error: unknown) {
+    // Nothing was queued: give the claim back, or the run would wait forever.
+    await ctx.db
+      .update(leadSequenceRuns)
+      .set({ nextAt: new Date(now.getTime() + RETRY_MS) })
+      .where(and(eq(leadSequenceRuns.id, run.id), eq(leadSequenceRuns.status, 'active')))
+    throw error
+  }
   if (!sent.ok) {
     const reason: StopReason =
       sent.error === 'spam' ? 'spam' : UNREACHABLE.has(sent.error) ? 'unreachable' : 'render_failed'

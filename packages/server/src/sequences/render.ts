@@ -2,10 +2,8 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { LeadRecord } from '../leads/service.ts'
 import { readFunnelEmailSettings } from '../funnels/service.ts'
 import { readEmailSettings, withFunnelOverrides } from '../email/settings.ts'
-import { buildContext, renderSubjectResult } from '../email/render.ts'
-import { bookingLinkContext } from '../bookings/service.ts'
-import { siteTokenContext } from '../tracking/service.ts'
-import { portalLinkContext } from '../portal/service.ts'
+import { buildContext, renderSubjectResult, renderTextResult } from '../email/render.ts'
+import { leadLinks } from '../email/links.ts'
 
 type ContextLead = Pick<LeadRecord, 'id' | 'name' | 'email' | 'phone' | 'source' | 'fields'>
 
@@ -31,12 +29,10 @@ export async function renderStep(
     funnelName: funnel?.name ?? '',
     appUrl: ctx.urls.appUrl,
   })
-  context.booking_link = await bookingLinkContext(ctx, real ? lead.id : null, [step.subject, step.body])
-  context.site_token = await siteTokenContext(ctx, real ? lead.id : null, [step.subject, step.body])
-  context.portal_link = await portalLinkContext(ctx, real ? lead.id : null, [step.subject, step.body])
+  Object.assign(context, await leadLinks(ctx, real ? lead.id : null, [step.subject, step.body]))
   const subject = renderSubjectResult(step.subject, context)
   if (!subject.ok) return { ok: false, message: subject.message }
-  const body = renderSubjectResult(step.body, context)
+  const body = renderTextResult(step.body, context)
   if (!body.ok) return { ok: false, message: body.message }
   return { ok: true, subject: subject.value.trim(), body: body.value.trim() }
 }

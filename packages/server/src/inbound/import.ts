@@ -6,7 +6,15 @@ import { leadEvents, leadMessages, leads, pipelines, users } from '../db/schema.
 import { readEmailSettings } from '../email/settings.ts'
 import { addAttachment, type AttachmentQuota } from '../leads/attachments.ts'
 import { MAX_NOTE_LENGTH } from '../leads/service.ts'
-import { MAX_INBOUND_BODY_LENGTH, MAX_INBOUND_SUBJECT_LENGTH, type InboundAttachment, type InboundMail } from './file.ts'
+import {
+  cleanMessageId,
+  clip,
+  MAX_INBOUND_BODY_LENGTH,
+  MAX_INBOUND_SUBJECT_LENGTH,
+  withDroppedNotice,
+  type InboundAttachment,
+  type InboundMail,
+} from './mail.ts'
 import { splitForward, stripForwardPrefix } from './forward.ts'
 import { sensitiveReasons, withSensitiveFlags, type SensitiveReason } from './sensitive.ts'
 
@@ -124,16 +132,6 @@ export function planImport(
     note: '',
     attachments,
   }
-}
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
-}
-
-function cleanMessageId(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined
-  const id = raw.trim()
-  return id.length > 2 && id.length <= 998 && /^<[^<>\s]+>$/.test(id) ? id : undefined
 }
 
 /**
@@ -272,9 +270,8 @@ export async function importToLead(
   }
   if (dropped.length > 0 && stored.ids[0] !== undefined) {
     const [first] = await db.select({ bodyText: leadMessages.bodyText }).from(leadMessages).where(eq(leadMessages.id, stored.ids[0]))
-    const line = `[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (over the size or storage limit): ${dropped.join(', ')}]`
     await db.update(leadMessages)
-      .set({ bodyText: clip(`${first?.bodyText ?? ''}\n\n${line}`, MAX_INBOUND_BODY_LENGTH) })
+      .set({ bodyText: withDroppedNotice(first?.bodyText ?? '', dropped) })
       .where(eq(leadMessages.id, stored.ids[0]))
   }
   return { ...stored, dropped }

@@ -1,6 +1,7 @@
 import { fetchGuarded, type DeliveryTuning } from '../webhooks/deliver.ts'
-import { isTimezone, wallTime } from '../settings/zone.ts'
+import { isTimezone, localClock, wallTime } from '../settings/zone.ts'
 import type { Busy } from './availability.ts'
+import { WINDOWS_ZONES } from './windows-zones.ts'
 import type { ExternalBusy } from './service.ts'
 
 /**
@@ -13,15 +14,17 @@ import type { ExternalBusy } from './service.ts'
  * never writes to the calendar.
  *
  * A calendar that cannot be read does not stop bookings: its busy times are
- * left out, and the error is logged. Answers are kept a minute, so a booking
- * page's two requests (the day list, then the booking) ask once.
+ * left out, and the error is logged. Answers and failures are kept a minute,
+ * so a booking page's two requests (the day list, then the booking) ask once
+ * and a calendar that is down does not hold up every visitor.
  */
 
 const MAX_BYTES = 2 * 1024 * 1024
 const CACHE_MS = 60_000
 const TIMEOUT_MS = 5_000
-/** A feed's recurring event is expanded at most this many times. */
-const MAX_OCCURRENCES = 2_000
+const DAY_MS = 86_400_000
+/** A rule is followed at most this many days from its start: longer than any calendar that is kept. */
+const MAX_RULE_DAYS = 60 * 366
 
 export interface CalendarTuning extends DeliveryTuning {
   cacheMs?: number | undefined
@@ -39,15 +42,17 @@ export function calendarBusy(tuning: CalendarTuning = {}): ExternalBusy {
     const key = `${type.id}\n${url}\n${from.toISOString().slice(0, 13)}`
     const hit = cache.get(key)
     if (hit !== undefined && Date.now() - hit.at < cacheMs) return hit.busy
-    try {
-      const busy = await readCalendar(url, from, to, { timeoutMs: TIMEOUT_MS, ...tuning })
+    const keep = (busy: Busy[]) => {
       if (cache.size > 500) cache.clear()
       cache.set(key, { at: Date.now(), busy })
       return busy
+    }
+    try {
+      return keep(await readCalendar(url, from, to, { timeoutMs: TIMEOUT_MS, ...tuning }))
     } catch (error) {
       // The URL may carry a password, so only the host is named.
       log(`booking type ${type.id}: calendar at ${safeHost(url)} could not be read (${(error as Error).message})`)
-      return []
+      return keep([])
     }
   }
 }
@@ -133,6 +138,13 @@ function property(line: string): Property | undefined {
 
 const STAMP = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/
 
+/** The IANA zone a TZID names, Outlook's own names included. */
+function zoneOf(tzid: string | undefined): string | undefined {
+  if (tzid === undefined) return undefined
+  const name = WINDOWS_ZONES[tzid] ?? tzid
+  return isTimezone(name) ? name : undefined
+}
+
 /** A DATE or DATE-TIME; a floating time is read on `fallbackZone`. */
 function instant(value: string, tzid: string | undefined, fallbackZone: string): Date | undefined {
   const match = STAMP.exec(value)
@@ -140,7 +152,7 @@ function instant(value: string, tzid: string | undefined, fallbackZone: string):
   const [, y, m, d, hh, mm, ss, z] = match
   if (hh === undefined) return undefined
   if (z === 'Z') return new Date(Date.UTC(+y!, +m! - 1, +d!, +hh, +mm!, +ss!))
-  const zone = tzid !== undefined && isTimezone(tzid) ? tzid : fallbackZone
+  const zone = zoneOf(tzid) ?? fallbackZone
   return new Date(wallTime(zone, +y!, +m! - 1, +d!, +hh, +mm!).getTime() + +ss! * 1000)
 }
 
@@ -211,7 +223,7 @@ export function parseEvents(text: string, from: Date, to: Date): Busy[] {
     if (status === 'CANCELLED' || transp === 'TRANSPARENT') continue
     const startProp = get('DTSTART')
     if (startProp === undefined) continue
-    const zone = startProp.params['TZID'] ?? 'UTC'
+    const zone = zoneOf(startProp.params['TZID']) ?? 'UTC'
     const allDay = startProp.params['VALUE'] === 'DATE' || /^\d{8}$/.test(startProp.value)
     if (allDay && transp !== 'OPAQUE') continue
     const start = allDay
@@ -242,7 +254,7 @@ export function parseEvents(text: string, from: Date, to: Date): Busy[] {
       }
     }
     const uid = get('UID')?.value ?? ''
-    for (const at of occurrences(rrule.value, start, zone, to)) {
+    for (const at of occurrences(rrule.value, start, zone, new Date(from.getTime() - length), to)) {
       if (excluded.has(at.getTime()) || moved.has(`${uid}\n${at.getTime()}`)) continue
       if (at.getTime() + length <= from.getTime()) continue
       busy.push({ start: at, end: new Date(at.getTime() + length) })
@@ -251,8 +263,12 @@ export function parseEvents(text: string, from: Date, to: Date): Busy[] {
   return busy
 }
 
-/** Starts of a DAILY or WEEKLY rule up to `to`, on the event's own clock so DST keeps the hour. */
-function occurrences(rule: string, start: Date, zone: string, to: Date): Date[] {
+/**
+ * Starts of a DAILY or WEEKLY rule between `from` and `to`, on the event's own
+ * clock so DST keeps the hour. Days outside that span are only counted, never
+ * turned into instants, so a meeting that began years ago costs little.
+ */
+function occurrences(rule: string, start: Date, zone: string, from: Date, to: Date): Date[] {
   const parts = Object.fromEntries(
     rule.split(';').map((part) => {
       const [key, value] = part.split('=')
@@ -261,50 +277,47 @@ function occurrences(rule: string, start: Date, zone: string, to: Date): Date[] 
   )
   const freq = parts['FREQ']
   if (freq !== 'DAILY' && freq !== 'WEEKLY') return [start]
-  const interval = Math.max(1, Number(parts['INTERVAL'] ?? 1) || 1)
+  const interval = Math.max(1, Math.floor(Number(parts['INTERVAL'] ?? 1)) || 1)
   const count = parts['COUNT'] === undefined ? Infinity : Number(parts['COUNT'])
-  const until = parts['UNTIL'] === undefined ? undefined : (instant(parts['UNTIL'], undefined, zone) ?? undefined)
-  const clock = isTimezone(zone) ? zone : 'UTC'
-  const wall = new Intl.DateTimeFormat('en-US', {
-    timeZone: clock,
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-    hourCycle: 'h23',
-  }).formatToParts(start)
-  const part = (type: string) => Number(wall.find((one) => one.type === type)?.value)
-  const [year, month, day, hour, minute] = [part('year'), part('month') - 1, part('day'), part('hour'), part('minute')]
+  const until = parts['UNTIL'] === undefined ? undefined : untilOf(parts['UNTIL'], zone)
+  // The start on the event's own clock, down to the minute.
+  const [date, time] = localClock(zone, start).now.split('T')
+  const [year, month, day] = date!.split('-').map(Number) as [number, number, number]
+  const [hour, minute] = time!.split(':').map(Number) as [number, number]
   const seconds = start.getUTCSeconds()
-  const days =
-    freq === 'WEEKLY' && parts['BYDAY'] !== undefined
-      ? parts['BYDAY']
-          .split(',')
-          .map((code) => DAY_CODES.indexOf(code.slice(-2).toUpperCase()))
-          .filter((index) => index !== -1)
-      : undefined
-  const startWeekday = new Date(Date.UTC(year, month, day)).getUTCDay()
+  const firstDay = Date.UTC(year, month - 1, day)
+  const startWeekday = new Date(firstDay).getUTCDay()
+  const named = (parts['BYDAY'] ?? '')
+    .split(',')
+    .map((code) => DAY_CODES.indexOf(code.slice(-2).toUpperCase()))
+    .filter((index) => index !== -1)
+  // Codes this does not know count as none given: the start's own weekday.
+  const days = new Set(freq === 'DAILY' ? [0, 1, 2, 3, 4, 5, 6] : [startWeekday])
+  if (named.length > 0) {
+    days.clear()
+    for (const index of named) days.add(index)
+  }
+  // Which weeks INTERVAL skips depends on the day a week starts: Monday unless the rule says otherwise.
+  const weekStart = Math.max(0, DAY_CODES.indexOf((parts['WKST'] ?? 'MO').toUpperCase()))
+  const intoWeek = (startWeekday - weekStart + 7) % 7
   const found: Date[] = []
   let taken = 0
-  for (let offset = 0; found.length < MAX_OCCURRENCES; offset++) {
-    const date = new Date(Date.UTC(year, month, day + offset))
-    let matches: boolean
-    if (freq === 'DAILY') matches = offset % interval === 0
-    else {
-      const week = Math.floor((offset + startWeekday) / 7)
-      matches = week % interval === 0 && (days === undefined ? offset % 7 === 0 : days.includes(date.getUTCDay()))
-    }
-    if (!matches) continue
-    const at = new Date(
-      wallTime(clock, date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), hour, minute).getTime() +
-        seconds * 1000,
-    )
-    if (at < start) continue
-    if (until !== undefined && at > until) break
-    if (taken >= count || at > to) break
+  for (let offset = 0; offset < MAX_RULE_DAYS && taken < count; offset++) {
+    const at = firstDay + offset * DAY_MS
+    // A day's slack each way: these are wall-clock days, `from` and `to` are instants.
+    if (at > to.getTime() + DAY_MS) break
+    const period = freq === 'DAILY' ? offset : Math.floor((offset + intoWeek) / 7)
+    if (period % interval !== 0 || !days.has((startWeekday + offset) % 7)) continue
     taken++
-    found.push(at)
+    if (at < from.getTime() - 2 * DAY_MS) continue
+    const starts = new Date(wallTime(zone, year, month - 1, day + offset, hour, minute).getTime() + seconds * 1000)
+    if ((until !== undefined && starts > until) || starts > to) break
+    found.push(starts)
   }
   return found
+}
+
+/** UNTIL as the last instant it allows: a date alone includes that whole day. */
+function untilOf(value: string, zone: string): Date | undefined {
+  return instant(/^\d{8}$/.test(value) ? `${value}T235959` : value, undefined, zone)
 }

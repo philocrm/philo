@@ -171,6 +171,43 @@ describe('running a sequence', () => {
     await settle(testApp.db)
   })
 
+  it('sends a long message whole, with its line breaks', async () => {
+    const { testApp, admin, user, second } = await setup()
+    const long = 'A sentence that takes up some room. '.repeat(12).trim()
+    await setSequence(testApp, admin, second, {
+      enabled: true,
+      businessHours: false,
+      steps: [{ delayMinutes: 0, subject: 'Hi', body: `Hi {{lead.name}},\n\n${long}\n\nThanks` }],
+    })
+    const leadId = await createLead(testApp, user)
+    await moveLeadStage(testApp.tenant, leadId, second, 'user:1')
+    const due = (await runOf(testApp, leadId))!.nextAt!
+    await runDueSequences({ tenant: testApp.tenant, now: () => new Date(due.getTime() + 1000) })
+    const [message] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.leadId, leadId))
+    expect(message!.bodyText).toBe(`Hi Dana,\n\n${long}\n\nThanks`)
+  })
+
+  it('tries a step again when an error stopped it before anything was queued', async () => {
+    const { testApp, admin, user, second } = await setup()
+    await setSequence(testApp, admin, second, {
+      enabled: true,
+      businessHours: false,
+      steps: [{ delayMinutes: 0, channel: 'chat', body: 'Hello' }],
+    })
+    const leadId = await createLead(testApp, user)
+    await moveLeadStage(testApp.tenant, leadId, second, 'user:1')
+    const now = new Date((await runOf(testApp, leadId))!.nextAt!.getTime() + 1000)
+    const channels = {
+      get() {
+        throw new Error('not now')
+      },
+    } as unknown as ReadonlyMap<string, never>
+    await runDueSequences({ tenant: testApp.tenant, channels, now: () => now })
+    const run = await runOf(testApp, leadId)
+    expect(run).toMatchObject({ status: 'active', nextStep: 0 })
+    expect(run!.nextAt!.getTime()).toBe(now.getTime() + 5 * 60_000)
+  })
+
   it('does not start for a sequence that is off, and turning one off stops its runs', async () => {
     const { testApp, admin, user, second } = await setup()
     await setSequence(testApp, admin, second, { enabled: false, steps: TWO_STEPS })

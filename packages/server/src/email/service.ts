@@ -3,9 +3,10 @@ import { activeAdmins, ROLES_ON_ACCOUNTS, type AccessPolicy } from '../auth/acce
 import { readFunnelEmailSettings, type FunnelEmailSettings } from '../funnels/service.ts'
 import type { Executor } from '../db/transaction.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { perTenantState } from '../tenancy/state.ts'
 import { replyToFor } from '../inbound/tokens.ts'
 import { emailTemplates, leadEvents, leads } from '../db/schema.ts'
-import { getLead, CREATED_VIA_API, type LeadDetail, type LeadEventRecord } from '../leads/service.ts'
+import { getLead, CREATED_VIA_INTAKE, type LeadDetail, type LeadEventRecord } from '../leads/service.ts'
 import type { LeadCreatedHook } from '../notify.ts'
 import { buildContext, renderBody, renderSubject, type TemplateContext } from './render.ts'
 import { templateText } from './text.ts'
@@ -26,7 +27,7 @@ import {
   type EmailSettings,
 } from './settings.ts'
 import { smtpSender, type EmailSenderFactory, type SendEmail } from './transport.ts'
-import { portalLinkContext } from '../portal/service.ts'
+import { leadLinks } from './links.ts'
 
 /** A stage's email, sent only when the person moving a lead confirms it — ADR-0019. */
 export type StageEmailTrigger = `stage_changed:${number}`
@@ -110,9 +111,9 @@ function settled(events: LeadEventRecord[], trigger: EmailTrigger): boolean {
 }
 
 /**
- * Whether the lead was entered rather than submitted — `createLead` stamps
- * `CREATED_VIA_API` on its `created` event. Nothing was ever owed for one:
- * DESIGN.md (Email) sends only for a submission that arrived.
+ * Whether the lead was entered rather than submitted — by a person, an agent,
+ * a CSV import or a booking. Nothing was ever owed for one: DESIGN.md (Email)
+ * sends only for a submission that arrived.
  *
  * Read from the timeline rather than trusted to the caller, because the hook is
  * not the only road here. The sweep below asks the same question of every recent
@@ -120,7 +121,7 @@ function settled(events: LeadEventRecord[], trigger: EmailTrigger): boolean {
  * indistinguishable from one whose process died mid-send.
  */
 function wasEntered(events: LeadEventRecord[]): boolean {
-  return events.some((event) => event.type === 'created' && event.payload['via'] === CREATED_VIA_API)
+  return events.some((event) => event.type === 'created' && event.payload['via'] !== CREATED_VIA_INTAKE)
 }
 
 async function recordSent(db: Executor, leadId: number, trigger: EmailTrigger, subject: string, to: string[]): Promise<void> {
@@ -189,16 +190,6 @@ function deliverable(addresses: (string | null)[]): string[] {
     .filter((address): address is string => address !== undefined)
 }
 
-/**
- * Where a reply to the acknowledgment lands — DESIGN.md (Email): a real inbox.
- * The From address is the fallback because it is the only other one the instance
- * knows. Shared with the settings screen's template test-send, so a rehearsal
- * carries the same header the real message will.
- */
-export function ackReplyTo(config: EmailSettings): string {
-  return config.replyTo === '' ? config.fromAddress : config.replyTo
-}
-
 async function plansFor(
   deps: EmailDeps,
   lead: LeadDetail,
@@ -231,6 +222,7 @@ const SKIPPED = { status: 'skipped' } as const
  * the row cannot be mistaken for a message that failed to leave.
  */
 async function sendOne(
+  ctx: PhiloTenantContext,
   send: SendEmail,
   lead: LeadDetail,
   context: TemplateContext,
@@ -245,6 +237,11 @@ async function sendOne(
   // row means it was deleted, which is the same decision by another route.
   if (template === undefined || !template.enabled) return SKIPPED
 
+  // The lead's own links go only to the lead: a colleague opening one from the
+  // notification would be taken for them.
+  if (plan.trigger !== 'new_lead_notify') {
+    context = { ...context, ...(await leadLinks(ctx, lead.id, [template.subject, template.body, template.textBody ?? ''])) }
+  }
   const subject = renderSubject(template.subject, context)
   const html = renderBody(template.body, context)
   if (subject === undefined || html === undefined) return SKIPPED
@@ -321,13 +318,12 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
       funnelName: funnel?.name ?? '',
       appUrl: deps.tenant.urls.appUrl,
     })
-    context.portal_link = await portalLinkContext(deps.tenant, leadId, [JSON.stringify(templates)])
     const send = (deps.createSender ?? smtpSender)(config)
 
     for (const plan of await plansFor(deps, lead, config, funnel)) {
       let outcome: SendOutcome
       try {
-        outcome = await sendOne(send, lead, context, templates, plan)
+        outcome = await sendOne(deps.tenant, send, lead, context, templates, plan)
       } catch (error: unknown) {
         console.error(`lead ${leadId}: ${plan.trigger} email failed`, error)
         failures.push({ trigger: plan.trigger, error })
@@ -345,11 +341,11 @@ async function attemptNewLeadEmails(deps: EmailDeps, leadId: number): Promise<Se
 
 /**
  * Leads currently being worked, so the boot sweep and a live intake cannot both
- * be mid-send for the same one. Single-tenant means one process, so a set in
- * memory is the whole of the coordination this needs — and `alreadySent` is
- * still the durable guard behind it.
+ * be mid-send for the same one. One process serves a tenant, so a set in memory
+ * is the whole of the coordination this needs — and `alreadySent` is still the
+ * durable guard behind it.
  */
-const inFlight = new Set<number>()
+const inFlightOf = perTenantState(() => new Set<number>())
 
 /**
  * Both new-lead emails, retried on failure until they get through or the
@@ -364,6 +360,7 @@ export async function sendNewLeadEmails(deps: EmailDeps, leadId: number, attempt
   // Dropping this call rather than queueing it is safe because the pass already
   // running will book its own retry for anything it fails to send — so the lead
   // stays covered by that chain instead of gaining a second one.
+  const inFlight = inFlightOf(deps.tenant)
   if (inFlight.has(leadId)) return
   inFlight.add(leadId)
   let failures: SendFailure[]

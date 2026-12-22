@@ -436,6 +436,7 @@ export async function updateRule(
       shape.value.condition !== rule.condition ||
       shape.value.hours !== rule.hours ||
       shape.value.toStageId !== rule.toStageId ||
+      shape.value.visitPath !== rule.visitPath ||
       JSON.stringify(shape.value.answers) !== JSON.stringify(rule.answers)
     if (enabled && tested) {
       const problem = checkExpected(patch.expectedCount, (await previewShape(tx, shape.value, now)).total)

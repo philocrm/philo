@@ -1,11 +1,11 @@
 import type { ChannelDriver, ChannelOutbound, ChannelSendResult } from '@philo/contracts'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fileChannelInbound } from '../src/channels/inbound.ts'
 import { identityOfLead, linkIdentity } from '../src/channels/identities.ts'
 import { leadEvents, leadMessages, leads } from '../src/db/schema.ts'
 import { DEFAULT_ATTACHMENT_QUOTA } from '../src/leads/attachments.ts'
-import { queueMessage, sendMessage } from '../src/messages/service.ts'
+import { approveDraft, draftHashOf, queueMessage, sendMessage } from '../src/messages/service.ts'
 import { assignUnmatched } from '../src/inbound/queue.ts'
 import { cleanupTestApps, createTestApp, jsonPost, settle, type TestApp } from './support/app.ts'
 
@@ -154,6 +154,40 @@ describe('sending on a chat channel', () => {
     expect(sent).toEqual([{ to: '555', subject: '', text: 'See you Tuesday', html: null, messageId: id }])
     const [row] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.id, id))
     expect([row!.status, row!.externalId]).toEqual(['sent', 'ext-1'])
+  })
+
+  it('approves a chat draft without a mail server', async () => {
+    const testApp = await createTestApp()
+    const lead = await newLead(testApp)
+    const draft = await queueMessage(testApp.tenant, {
+      leadId: lead.id,
+      kind: 'composed',
+      channel: 'chat',
+      from: 'chat',
+      to: '555',
+      subject: '',
+      bodyText: 'See you Tuesday',
+      bodyHtml: null,
+      actor: 'api_key:1',
+      draft: true,
+    })
+    const approved = await approveDraft(testApp.tenant, draft.id, 'user:1', draftHashOf('', 'See you Tuesday'))
+    expect(approved).toMatchObject({ ok: true, value: { status: 'queued' } })
+  })
+
+  // The refusal is a SQLite trigger.
+  it.skipIf(process.env['PHILO_DB'] === 'postgres')('does not send again when a sent message could not be recorded', async () => {
+    const { driver, sent } = fakeDriver()
+    const testApp = await createTestApp()
+    const lead = await newLead(testApp)
+    await linkIdentity(testApp.db, lead.id, 'chat', '555')
+    const id = await queued(testApp, lead.id)
+    // The timeline refuses its row, so the whole record is rolled back.
+    await testApp.db.run(sql`CREATE TRIGGER refuse BEFORE INSERT ON lead_events WHEN NEW.type = 'message_sent' BEGIN SELECT RAISE(ABORT, 'no'); END`)
+    await sendMessage({ tenant: testApp.tenant, channels: new Map([['chat', driver]]) }, id)
+    expect(sent).toHaveLength(1)
+    const [row] = await testApp.db.select().from(leadMessages).where(eq(leadMessages.id, id))
+    expect(row).toMatchObject({ status: 'sent', nextAttemptAt: null })
   })
 
   it('fails at once with no driver, an opted-out identity, or a refusal the driver calls final', async () => {

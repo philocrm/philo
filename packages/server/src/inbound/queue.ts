@@ -8,6 +8,7 @@ import { heldAttachments, leadEvents, leadMessages, leads } from '../db/schema.t
 import { addAttachment, streamOf, type AttachmentQuota } from '../leads/attachments.ts'
 import { MAX_MESSAGE_PAGE, toRecord, type MessageRecord } from '../messages/service.ts'
 import { err, ok, type Result } from '../result.ts'
+import { withDroppedNotice } from './mail.ts'
 
 /*
  * The review queue — ADR-0019: inbound mail that named no lead. Any user
@@ -214,7 +215,7 @@ export async function assignUnmatched(
     if (!added.ok) dropped.push(file.filename)
   }
   if (dropped.length === 0) return ok(toRecord(row))
-  const bodyText = `${row.bodyText}\n\n[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (over the size or storage limit): ${dropped.join(', ')}]`
+  const bodyText = withDroppedNotice(row.bodyText, dropped)
   await db.update(leadMessages).set({ bodyText }).where(eq(leadMessages.id, messageId))
   return ok(toRecord({ ...row, bodyText }))
 }

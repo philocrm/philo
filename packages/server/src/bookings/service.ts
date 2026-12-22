@@ -351,15 +351,16 @@ async function leadFor(ctx: PhiloTenantContext, type: TypeRow, booker: Booker): 
   const email = typeof booker.email === 'string' ? normalizeEmailAddress(booker.email.trim()) : undefined
   const name = typeof booker.name === 'string' ? booker.name.trim() : ''
   if (email === undefined || name === '') return err('invalid_contact')
-  // The newest lead with this address, quarantined ones aside, is this person.
+  // The newest lead with this address, quarantined ones aside, is this person. Both are stored lowercase.
   const [existing] = await ctx.db
     .select({ id: leads.id })
     .from(leads)
-    .where(and(sql`lower(${leads.email}) = ${email.toLowerCase()}`, eq(leads.isSpam, false)))
+    .where(and(eq(leads.email, email), eq(leads.isSpam, false)))
     .orderBy(desc(leads.createdAt), desc(leads.id))
     .limit(1)
   if (existing !== undefined) return ok(existing.id)
   const phone = typeof booker.phone === 'string' && booker.phone.trim() !== '' ? booker.phone.trim() : undefined
+  const actor = `booking:${type.slug}`
   const created = await createLead(
     ctx,
     {
@@ -369,10 +370,12 @@ async function leadFor(ctx: PhiloTenantContext, type: TypeRow, booker: Booker): 
       funnelId: type.pipelineId,
       source: `Booking: ${type.name}`,
     },
-    `booking:${type.slug}`,
+    actor,
     { via: 'booking' },
   )
-  return created.ok ? ok(created.value.id) : err('invalid_contact')
+  if (!created.ok) return err('invalid_contact')
+  await ctx.feed.publishLead(ctx.db, 'lead.created', created.value.id, 'system')
+  return ok(created.value.id)
 }
 
 /**

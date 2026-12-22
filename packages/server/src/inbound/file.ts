@@ -7,9 +7,12 @@ import { heldAttachments, leadEvents, leadMessages, leads } from '../db/schema.t
 import { addAttachment, cleanContentType, cleanFilename, MAX_ATTACHMENT_BYTES, storedBytes, type AttachmentQuota } from '../leads/attachments.ts'
 import { importToLead, insiderAddresses, planImport } from './import.ts'
 import {
+  cleanMessageId,
+  clip,
   MAX_INBOUND_BODY_LENGTH,
   MAX_INBOUND_SUBJECT_LENGTH,
   UNMATCHED_RETENTION_MS,
+  withDroppedNotice,
   type InboundMail,
 } from './mail.ts'
 import { sensitiveReasons, withSensitiveFlags } from './sensitive.ts'
@@ -63,27 +66,14 @@ async function leadByThread(db: Executor, mail: InboundMail): Promise<number | u
   return row?.leadId ?? undefined
 }
 
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
-}
-
-/** A sender-supplied Message-ID kept only when it looks like one. */
-function cleanMessageId(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined
-  const id = raw.trim()
-  return id.length > 2 && id.length <= 998 && /^<[^<>\s]+>$/.test(id) ? id : undefined
-}
-
 /**
  * Stores the message, and on a lead writes `message_received` and moves
  * `last_reply_at` — all in one transaction, so the receiver's 250 means it is
  * all there. Attachments on a matched lead follow as lead attachments under
  * the usual limits; one that does not fit is named in the message instead.
- * Throws on a database failure, which the receiver answers with a 451.
- */
-/**
- * Files a received message. Async only for its attachments, whose bytes are
- * stored before their rows commit — ADR-0027; the message itself commits first.
+ * Throws on a database failure, which the receiver answers with a 451. The
+ * message commits first; its attachments' bytes are stored before their rows
+ * are — ADR-0027.
  */
 export async function fileInbound(
   ctx: PhiloTenantContext,
@@ -117,7 +107,7 @@ export async function fileInbound(
   const to = byToken?.to ?? mail.recipients.find((address) => address === `${INBOX_LOCAL_PART}@${mail.replyDomain}`) ?? mail.recipients[0] ?? ''
   const messageId = cleanMessageId(mail.messageId) ?? `<${crypto.randomUUID()}@${mail.replyDomain || 'philo.invalid'}>`
 
-  let body = mail.text.replace(/\r\n?/g, '\n').trim()
+  const body = mail.text.replace(/\r\n?/g, '\n').trim()
   const dropped: string[] = []
   const files = mail.attachments.filter((file) => file.content.byteLength > 0)
 
@@ -201,10 +191,8 @@ export async function fileInbound(
     }
   }
   if (dropped.length > 0) {
-    const reason = 'over the size or storage limit'
-    body = `${body}\n\n[Philo did not keep ${dropped.length === 1 ? 'an attachment' : `${dropped.length} attachments`} (${reason}): ${dropped.join(', ')}]`
     await db.update(leadMessages)
-      .set({ bodyText: clip(body, MAX_INBOUND_BODY_LENGTH) })
+      .set({ bodyText: withDroppedNotice(body, dropped) })
       .where(eq(leadMessages.id, outcome.id))
   }
   return outcome

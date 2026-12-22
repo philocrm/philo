@@ -22,6 +22,7 @@ import { translator } from '../i18n/catalog.ts'
 import { checkFormToken, tokenSecret } from '../forms/token.ts'
 import { addAttachment, MAX_ATTACHMENT_BYTES, type AttachmentQuota } from '../leads/attachments.ts'
 import { DedupeWindow } from './dedupe.ts'
+import { CREATED_VIA_INTAKE } from '../leads/service.ts'
 import { TokenBucket, type TokenBucketOptions } from './rate-limit.ts'
 import {
   isContactable,
@@ -315,7 +316,7 @@ async function createLead(
     await tx.insert(leadEvents).values({
         leadId: lead.id,
         type: 'created',
-        payload: JSON.stringify({ via: 'intake', form: form.name, isSpam: submission.isSpam }),
+        payload: JSON.stringify({ via: CREATED_VIA_INTAKE, form: form.name, isSpam: submission.isSpam }),
         actor: `form:${form.formKey}`,
       })
     // ADR-0035: a quarantined lead starts its sequence only once promoted.

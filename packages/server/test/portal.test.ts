@@ -12,6 +12,7 @@ import {
   webChats,
 } from '../src/db/schema.ts'
 import { perTenant } from '../src/db/dialect.ts'
+import { portalForm, submitPortalAnswers } from '../src/portal/answers.ts'
 import { openPortal, portalLinkContext, portalLinkForMessage } from '../src/portal/service.ts'
 import { cleanupTestApps, createTestApp, jsonPost, setupAdmin, TEST_PUBLIC_BASE_URL, type TestApp } from './support/app.ts'
 
@@ -252,6 +253,25 @@ describe('the lead portal', () => {
       expect(after).not.toContain('Years driving')
       expect(after).not.toContain('A photo of your licence')
       expect(after).not.toContain('>7<')
+    })
+
+    it('keeps asking for a file that could not be stored', async () => {
+      const { testApp, authorization, leadId } = await setup()
+      await withRequests(testApp, authorization, leadId)
+      const changes: string[] = []
+      testApp.tenant.feed.listen((event) => changes.push(event.type))
+      const scan = new File([new Uint8Array(20)], 'licence.png', { type: 'image/png' })
+      const result = await submitPortalAnswers(
+        testApp.tenant,
+        leadId,
+        { field__years: '7', file__licence_scan: scan },
+        { quota: { leadBytes: 1, totalBytes: 1 }, language: 'en' },
+      )
+      expect(result).toMatchObject({ ok: false, errors: { file__licence_scan: expect.any(String) } })
+      const open = (await portalForm(testApp.db, leadId)).questions.map((question) => question.id)
+      expect(open).toContain('file__licence_scan')
+      expect(open).not.toContain('field__years')
+      expect(changes).toEqual(['lead.updated'])
     })
 
     it('keeps the answers and says what is wrong when one does not fit', async () => {

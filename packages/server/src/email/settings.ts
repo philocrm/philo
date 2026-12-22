@@ -328,3 +328,13 @@ export async function writeEmailSettings(ctx: PhiloTenantContext, config: EmailS
     }
   })
 }
+
+/**
+ * Where a reply to the acknowledgment lands — DESIGN.md (Email): a real inbox.
+ * The From address is the fallback because it is the only other one the instance
+ * knows. Shared with the settings screen's template test-send, so a rehearsal
+ * carries the same header the real message will.
+ */
+export function ackReplyTo(config: EmailSettings): string {
+  return config.replyTo === '' ? config.fromAddress : config.replyTo
+}

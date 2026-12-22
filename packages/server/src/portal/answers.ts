@@ -111,7 +111,6 @@ export async function submitPortalAnswers(
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors, values: read.values }
 
-  const fileRequests = [...new Set(read.files.map((file) => file.questionId.replace(/^file__/, '')))]
   const keys = Object.keys(fieldValues)
   if (keys.length === 0 && read.files.length === 0) {
     return { ok: false, errors: { _form: t('portal', 'nothingSent') }, values: read.values }
@@ -122,6 +121,8 @@ export async function submitPortalAnswers(
     if (!updated.ok) return { ok: false, errors: { _form: t('portal', 'notSaved') }, values: read.values }
   }
   let stored = 0
+  // A request counts as answered only by a file that was kept; the rest stay open and say so.
+  const answered = new Set<string>()
   for (const file of read.files) {
     const added = await addAttachment(
       ctx,
@@ -130,21 +131,28 @@ export async function submitPortalAnswers(
       PORTAL_ACTOR,
       options.quota,
     )
-    if (added.ok) stored += 1
+    if (added.ok) {
+      stored += 1
+      answered.add(file.questionId)
+    } else {
+      console.error(`portal answers for lead ${leadId}: a file was not stored (${added.error})`)
+      errors[file.questionId] = t('portal', 'notSaved')
+    }
   }
-  if (read.files.length > 0 && stored === 0 && keys.length === 0) {
-    return { ok: false, errors: { _form: t('portal', 'notSaved') }, values: read.values }
-  }
+  for (const id of answered) delete errors[id]
+  if (stored === 0 && keys.length === 0) return { ok: false, errors, values: read.values }
 
   // Keys and request ids only: what was asked, never what was answered.
   await ctx.db.insert(leadEvents).values({
     leadId,
     type: 'portal_answered',
-    payload: JSON.stringify({ fields: keys, files: fileRequests, fileCount: stored }),
+    payload: JSON.stringify({ fields: keys, files: [...answered].map((id) => id.replace(/^file__/, '')), fileCount: stored }),
     actor: PORTAL_ACTOR,
     createdAt: new Date(),
   })
+  await ctx.feed.publishLead(ctx.db, 'lead.updated', leadId, 'system')
   await alertStaff(ctx, leadId)
+  if (Object.keys(errors).length > 0) return { ok: false, errors, values: read.values }
   return { ok: true, saved: keys.length + stored }
 }
 

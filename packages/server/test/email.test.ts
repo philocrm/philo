@@ -1,6 +1,7 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emailTemplates, leadEvents, leads, users } from '../src/db/schema.ts'
+import { emailTemplates, leadEvents, leads, settings, users } from '../src/db/schema.ts'
+import { createLead } from '../src/leads/service.ts'
 import { MAX_SUBJECT_LENGTH } from '../src/email/render.ts'
 import {
   createLeadEmailHook,
@@ -564,6 +565,42 @@ describe('sweepUnsentEmails', () => {
     // than making it again — two attempts and two notes, not six of each.
     expect(attempts).toBe(2)
     expect(await systemNotes(testApp, leadId)).toHaveLength(2)
+  })
+
+  it.each(['import', 'booking', 'api'])('sends nothing for a lead entered by %s', async (via) => {
+    const testApp = await createTestApp()
+    await setupAdmin(testApp)
+    await configureEmail(testApp)
+    const sender = recordingSender()
+    const created = await createLead(testApp.tenant, { name: 'Dana', email: 'dana@example.com' }, 'user:1', { via })
+    expect(created.ok).toBe(true)
+
+    await sweepUnsentEmails(onceDeps(testApp, sender.factory))
+
+    expect(sender.sent).toEqual([])
+  })
+
+  it('gives the lead their own links, and keeps them out of the notification', async () => {
+    const testApp = await createTestApp()
+    await setupAdmin(testApp)
+    await configureEmail(testApp)
+    await testApp.db.insert(settings).values({ key: 'portal.enabled', value: 'true' }).onConflictDoNothing()
+    await testApp.db
+      .update(emailTemplates)
+      .set({ body: '{{portal_link}} {{track_link "https://www.example.com/pricing"}}' })
+      .where(inArray(emailTemplates.trigger, ['new_lead_ack', 'new_lead_notify']))
+    const sender = recordingSender()
+    const leadId = await submitLead(testApp, { name: 'Dana', email: 'dana@example.com' })
+
+    await sendNewLeadEmails(onceDeps(testApp, sender.factory), leadId)
+
+    const ack = sender.sent.find((email) => email.to.includes('dana@example.com'))
+    const notify = sender.sent.find((email) => !email.to.includes('dana@example.com'))
+    const [lead] = await testApp.db.select({ token: leads.replyToken }).from(leads).where(eq(leads.id, leadId))
+    expect(ack!.html).toMatch(/\/p\/[\w-]{43}/)
+    expect(ack!.html).toContain(lead!.token)
+    expect(notify!.html).not.toContain(lead!.token)
+    expect(notify!.html).not.toContain('/p/')
   })
 
   it('leaves quarantined leads alone', async () => {

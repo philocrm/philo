@@ -83,6 +83,14 @@ describe('a stage rule on website visits', () => {
     expect(created.body.rule?.visitPath).toBe('/pricing')
     expect(await enable(testApp, admin, created.body.rule!.id)).toBe(0)
 
+    // A new path could put other leads in a live rule's way, so it needs the count too.
+    const { funnelId } = await stagesOf(testApp)
+    const patched = await testApp.app.request(`/api/v1/funnels/${funnelId}/rules/${created.body.rule!.id}`, {
+      ...jsonPost({ visitPath: '/' }, { authorization: admin }),
+      method: 'PATCH',
+    })
+    expect(await patched.json()).toMatchObject({ error: 'expected_count_required' })
+
     // A page outside the path does nothing.
     await recordPageView(testApp.tenant, view('/careers'), new Date(start + 60_000))
     expect((await sweepRules(testApp.tenant, new Date(start + 120_000))).moved).toEqual([])
