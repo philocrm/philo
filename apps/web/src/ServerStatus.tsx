@@ -8,6 +8,8 @@ import { useResource, useSessionGuard } from './useResource.ts'
 
 /** Job names as people say them. */
 const JOB_NAMES: Record<string, TranslationKey<'status'>> = {
+  'ai: prune request log': 'oldAiRequests',
+  'audit log: prune': 'oldAudit',
   backups: 'backups',
   'blob store: move out of the database': 'moveFiles',
   'blob store: orphan sweep': 'fileCleanup',

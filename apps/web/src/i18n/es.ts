@@ -1030,6 +1030,8 @@ export const es: PartialCatalog = {
     moveFiles: 'Sacar archivos de la base de datos',
     fileCleanup: 'Limpieza de archivos',
     oldChats: 'Chats antiguos del sitio',
+    oldAiRequests: 'Solicitudes de IA antiguas',
+    oldAudit: 'Entradas antiguas del registro de auditoría',
     unsent: 'Correo sin enviar',
     digest: 'Resumen diario',
     queued: 'Mensajes en cola',

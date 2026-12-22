@@ -1018,6 +1018,8 @@ export const en = {
     moveFiles: 'Moving files out of the database',
     fileCleanup: 'File cleanup',
     oldChats: 'Old website chats',
+    oldAiRequests: 'Old AI requests',
+    oldAudit: 'Old audit log entries',
     unsent: 'Unsent email',
     digest: 'Daily digest',
     queued: 'Queued messages',
