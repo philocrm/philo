@@ -337,8 +337,14 @@ describe('delivery', () => {
     await new Promise((resolve) => setTimeout(resolve, 30))
 
     expect(received).toHaveLength(2)
-    const listed = (await (await h.api('/webhooks')).json()) as { webhooks: { lastDelivery: unknown }[] }
-    expect(listed.webhooks[0]!.lastDelivery).toMatchObject({ ok: true, status: 204, error: null })
+    // The receiver has answered, but the delivery's outcome is written after: wait for it.
+    await vi.waitFor(
+      async () => {
+        const listed = (await (await h.api('/webhooks')).json()) as { webhooks: { lastDelivery: unknown }[] }
+        expect(listed.webhooks[0]!.lastDelivery).toMatchObject({ ok: true, status: 204, error: null })
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('does not resend a lead deleted while its retry waits', async () => {
