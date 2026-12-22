@@ -67,11 +67,10 @@ Three of Philo's existing rules shape the answer:
 ### The web chat channel
 
 - A new core driver, `webchat`, registered beside email and Telegram.
-  Capabilities: no subject or HTML, attachments yes, `firstContact:
+  Capabilities: no subject, HTML or attachments yet, `firstContact:
   lead_first`, no reply window. It sends by publishing to the chat's stream.
   A visitor who has left the page gets the message the next time they open
-  the bubble, and by email when they gave one and the chat is attached to a
-  lead with an address.
+  the bubble. Files and an email copy for a visitor who left are later work.
 - The widget is `GET /chat.js`, added to the page by the same snippet as
   `/t.js` (one script tag can load both). It is plain JavaScript in a shadow
   root, with no framework. It uses the visitor id from ADR-0037 when there is
@@ -82,16 +81,21 @@ Three of Philo's existing rules shape the answer:
   `chat.retention_days` (default 7), `chat.answer_policy`.
 - Public routes, all limited per caller and checked against `chat.origins`:
   `POST /api/chat` starts a chat and returns a chat token, which is a secret
-  held in the widget. `GET /api/chat/{token}/events` is the stream.
-  `POST /api/chat/{token}/messages`, `/typing`, `/contact` and `/close`
-  carry the rest.
+  held in the widget and stored only as a hash. Every other call sends it in
+  the `x-philo-chat` header, never in the path, so it stays out of access
+  logs: `GET /api/chat/events` is the stream, and `POST /api/chat/messages`,
+  `/typing`, `/contact` and `/close` carry the rest. A token works only from
+  the site its chat started on.
 
 ### Attaching to a lead
 
 - A chat attaches when the visitor sends contact details through the widget
-  (name plus email or phone, filed through the default funnel's intake like
-  a form submission, so dedupe and rules apply), or when its visitor id is
-  already joined to a lead.
+  (name plus email or phone), or when its visitor id is already joined to a
+  lead. Contact details always create a new lead in the default funnel, with
+  source `Web chat`. They are never matched to an existing lead by email or
+  phone, because anyone can type someone else's address, and matching would
+  put a stranger's words on that lead. The repeat-lead hint (phase 8) shows
+  the people who may be the same.
 - Attaching moves the anonymous messages into `lead_messages` with channel
   `webchat`, in order, and writes one `chat_started` timeline event.
 - An anonymous chat with no message for `chat.retention_days` is deleted
