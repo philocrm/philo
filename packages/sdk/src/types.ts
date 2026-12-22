@@ -1416,6 +1416,20 @@ export interface TrackingSettingsPatch {
   retentionDays?: number | undefined
 }
 
+/** How the server is doing — ADR-0039, roadmap 18.2. Admins. */
+export interface ServerStatus {
+  version: string
+  database: 'sqlite' | 'postgres'
+  files: 'disk' | 's3'
+  /** Migrations the database has, and how many this version carries. */
+  migrations: { applied: number; known: number }
+  backups: { target: string | null; last: BackupRun | null }
+  /** The recurring jobs' last passes. */
+  jobs: { label: string; at: string; failed: number }[]
+  /** Whether a newer release is out, from a daily check the server can turn off. */
+  update: { checked: boolean; latest: string | null; available: boolean; checkedAt: string | null }
+}
+
 /** How a backup went — ADR-0039. */
 export interface BackupRun {
   at: string
@@ -1595,4 +1609,19 @@ export interface SiteVisit {
   /** Pages viewed, including any past the 100 kept. */
   pageCount: number
   pages: { path: string; at: string }[]
+}
+
+/** One change to the instance's setup — ADR-0039. Field names only, never values. */
+export interface AuditEntry {
+  id: number
+  at: string
+  userId: number | null
+  userName: string
+  /** The credential: `user:<id>`, `api_key:<id>`, `oauth:<client>` or `cli`. */
+  actor: string
+  /** Method and route, like `PATCH /settings/chat`. */
+  action: string
+  /** The record changed, from the path, like `stages 4`. */
+  target: string | null
+  fields: string[]
 }

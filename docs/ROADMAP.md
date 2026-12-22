@@ -419,9 +419,9 @@ analytics across sites, an AI voice agent that pre-screens new leads by phone.
 
 - [x] 18.1 Scheduled backups to disk or S3-compatible storage, and a tested
       restore command
-- [ ] 18.2 Upgrade check that runs migrations safely, and a health page
+- [x] 18.2 Upgrade check that runs migrations safely, and a health page
 - [ ] 18.3 Passkeys and TOTP
-- [ ] 18.4 Audit log of admin and settings changes
+- [x] 18.4 Audit log of admin and settings changes
 - [ ] 18.5 Translations
 
 Hosted: SSO and SCIM, point-in-time restore, custom domains.

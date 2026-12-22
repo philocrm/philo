@@ -1255,3 +1255,20 @@ export const savedReplies = pgTable('saved_replies', {
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at').notNull(),
 })
+
+/** Who changed what in the instance's setup — ADR-0039; see the SQLite schema. */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    createdAt: createdAt(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    userName: text('user_name').notNull(),
+    actor: text('actor').notNull(),
+    action: text('action').notNull(),
+    target: text('target'),
+    fields: text('fields').notNull(),
+  },
+  (table) => [index('audit_events_created_idx').on(table.createdAt), index('audit_events_user_idx').on(table.userId)],
+)

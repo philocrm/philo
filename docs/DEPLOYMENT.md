@@ -108,6 +108,7 @@ stages, email templates) lives in the database and is edited in the app.
 | `PHILO_S3_ENDPOINT` | AWS for the region | An S3-compatible service's origin, such as `https://files.example.com`. Unset, Philo talks to AWS. |
 | `PHILO_S3_PATH_STYLE` | `true` with an endpoint, else `false` | `true` addresses the bucket in the path (`endpoint/bucket/key`), which most S3-compatible services want. `false` puts it in the host name, as AWS prefers. |
 | `PHILO_S3_PREFIX` | empty | Text put in front of every object's name, such as `philo/`, to share a bucket. |
+| `PHILO_UPDATE_CHECK` | on | `off` stops the daily check for a newer release (one request to GitHub's public releases API, shown on Settings → Server status). |
 | `PHILO_BACKUP_TARGET` | `disk` | Where backups go (ADR-0039): `disk`, a directory, or `s3`, the file store's bucket under `backups/` beside the files (needs `PHILO_STORAGE=s3`; uses the same encryption key). |
 | `PHILO_BACKUP_DIR` | `<data dir>/backups` | The directory for `PHILO_BACKUP_TARGET=disk`. Put it on another disk or a mounted network share, so losing the data disk doesn't lose the backups too. |
 | `PHILO_S3_ENCRYPTION_KEY` | unset | A 256-bit key, base64 (`openssl rand -base64 32`), that every object is written and read with (S3 SSE-C). The service keeps only its hash, so the files cannot be read back without it: keep it with your backups, because losing it loses every file. Changing it makes existing files unreadable. Needs `PHILO_STORAGE=s3` and an `https://` endpoint (AWS refuses SSE-C over plain http). Unset, the bucket's own encryption applies. |
@@ -872,10 +873,27 @@ docker stop philo && docker rm philo
 
 Migrations apply automatically at startup, before the server listens — a failed
 migration fails the boot rather than surfacing later as a broken write. Back up
-first: rolling back means restoring the backup, because there is no down
-migration.
+first (`docker exec philo philo backup`): rolling back means restoring the
+backup with the older version, because there is no down migration.
+
+Two guards help (ADR-0039):
+
+- **On SQLite, a copy from before the upgrade.** When a boot is about to apply
+  migrations, Philo first writes a consistent copy of the database to
+  `<data dir>/pre-upgrade/` and keeps the last three. To undo an upgrade, stop
+  Philo, put the copy back as `philo.db` (removing `philo.db-wal` and
+  `philo.db-shm`), and start the older version. On Postgres, take a `pg_dump`
+  before upgrading.
+- **No downgrades.** An older version refuses to start on a database a newer
+  one already migrated, and says so, rather than running against tables it
+  doesn't know.
 
 ## Monitoring
+
+Settings → Server status shows admins the version, whether a newer release is
+out, the database and file store, migrations applied, the last backup, and
+when each background job last ran. The release check is one request a day to
+GitHub's public releases API; `PHILO_UPDATE_CHECK=off` turns it off.
 
 `GET /version` answers `{"name":"philo","version":"..."}` without a credential,
 which is what the image's own `HEALTHCHECK` polls. `docker ps` shows the result.

@@ -28,6 +28,8 @@ import type {
   TrackingSettings,
   BackupSettings,
   BackupSettingsPatch,
+  ServerStatus,
+  AuditEntry,
   ChatSettings,
   ChatSettingsPatch,
   ChatSummary,
@@ -920,7 +922,26 @@ export class PhiloClient {
     },
   }
 
-  /** The web chat widget — ADR-0038. Admin only. */
+  /** How the server is doing — ADR-0039. Admins. */
+  readonly server = {
+    status: async (signal?: AbortSignal): Promise<ServerStatus> => {
+      const body = await this.#http.request<{ status: ServerStatus }>('GET', `${API}/settings/status`, undefined, signal)
+      return body.status
+    },
+  }
+
+  /** Who changed the setup, newest first, 100 at a time — ADR-0039. Admins. */
+  readonly audit = {
+    list: async (options: { before?: number; userId?: number } = {}, signal?: AbortSignal): Promise<AuditEntry[]> => {
+      const query = new URLSearchParams()
+      if (options.before !== undefined) query.set('before', String(options.before))
+      if (options.userId !== undefined) query.set('userId', String(options.userId))
+      const suffix = query.size === 0 ? '' : `?${query}`
+      const body = await this.#http.request<{ entries: AuditEntry[] }>('GET', `${API}/audit${suffix}`, undefined, signal)
+      return body.entries
+    },
+  }
+
   /** Scheduled backups — ADR-0039. Admins. */
   readonly backupSettings = {
     get: async (signal?: AbortSignal): Promise<BackupSettings> => {
@@ -940,6 +961,7 @@ export class PhiloClient {
     },
   }
 
+  /** The web chat widget — ADR-0038. Admin only. */
   readonly chatSettings = {
     get: async (signal?: AbortSignal): Promise<ChatSettings> => {
       const body = await this.#http.request<{ chat: ChatSettings }>('GET', `${API}/settings/chat`, undefined, signal)

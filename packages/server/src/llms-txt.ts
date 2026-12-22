@@ -433,14 +433,20 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   chat joined to a lead it is the lead's message on channel \`webchat\`
   (approval rules apply), else it goes straight to the visitor. POST
   /chats/{id}/typing and /chats/{id}/close. Admins configure the widget at
-  GET/PATCH /settings/backups (admin, ADR-0039): \`{ enabled, hour, keep }\`;
-  the answer adds \`target\` (set by the operator, null when none), \`running\`,
-  \`last\` and \`held\` backups. POST /settings/backups/run starts one (202).
   GET/PATCH /settings/chat: \`{ enabled, origins, greeting, askContact:
   before|after_first|never, retentionDays, answerPolicy:
   people|ai_draft|ai_live, aiNotes }\`, plus \`scriptTag\`. With \`ai_live\` the AI
   answers visitors from \`aiNotes\`, saved replies and booking links, and
   hands the chat to a person when unsure, asked, or after six answers.
+- GET /settings/status (admin, ADR-0039) — \`{ status: { version, database,
+  files, migrations: { applied, known }, backups, jobs, update } }\`.
+  GET/PATCH /settings/backups (admin, ADR-0039): \`{ enabled, hour, keep }\`;
+  the answer adds \`target\` (set by the operator, null when none), \`running\`,
+  \`last\` and \`held\` backups. POST /settings/backups/run starts one (202).
+- GET /audit (admin, ADR-0039) — who changed the setup, newest first, 100
+  at a time (\`?before=<id>\`, \`?userId=\`): \`{ entries: [{ id, at, userId,
+  userName, actor, action, target, fields }] }\`. \`fields\` are the names a
+  change sent, never values. Kept a year.
 - GET /desk — open conversations, ADR-0038: \`{ items, people }\`. Each
   item \`{ key, kind: lead|chat, leadId, chatId, name, channel, lastAt,
   waiting, preview, claim }\`: leads whose last message came in unanswered,

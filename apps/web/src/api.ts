@@ -44,6 +44,8 @@ import {
   type TrackingSettingsPatch,
   type BackupSettings,
   type BackupSettingsPatch,
+  type ServerStatus,
+  type AuditEntry,
   type ChatSettings,
   type ChatSettingsPatch,
   type Chat,
@@ -113,6 +115,8 @@ export type {
   Account,
   TrackingSettings,
   BackupSettings,
+  ServerStatus,
+  AuditEntry,
   ChatSettings,
   Chat,
   ChatMessage,
@@ -1335,6 +1339,16 @@ export function updateTrackingSettings(patch: TrackingSettingsPatch): Promise<Tr
 }
 
 /** Admin only — ADR-0038. */
+/** How the server is doing — ADR-0039. */
+export function fetchServerStatus(signal?: AbortSignal): Promise<ServerStatus> {
+  return philo.server.status(signal)
+}
+
+/** The audit log, a page at a time — ADR-0039. */
+export function fetchAuditLog(options: { before?: number } = {}, signal?: AbortSignal): Promise<AuditEntry[]> {
+  return philo.audit.list(options, signal)
+}
+
 /** Scheduled backups — ADR-0039. */
 export function fetchBackupSettings(signal?: AbortSignal): Promise<BackupSettings> {
   return philo.backupSettings.get(signal)

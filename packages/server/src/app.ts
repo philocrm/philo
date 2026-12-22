@@ -48,6 +48,8 @@ import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
 import type { LiveTuning } from './push/live.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
+import { createAuditRoutes } from './audit/routes.ts'
+import { auditMiddleware } from './audit/service.ts'
 import { createAiRoutes } from './ai/routes.ts'
 import { SlotCeiling, StreamSlots } from './sse.ts'
 import { createStageRoutes } from './stages/routes.ts'
@@ -393,7 +395,10 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     if (isUserRoute(c.req.method, c.req.path)) return next()
     return requireAdmin(c, next)
   })
+  // Who changed the setup, after the guards so the principal is known — ADR-0039.
+  app.use(`${API_PREFIX}/*`, auditMiddleware(options.tenant, API_PREFIX, isUserRoute))
 
+  app.route(`${API_PREFIX}/audit`, createAuditRoutes({ tenant: options.tenant }))
   app.route(`${API_PREFIX}/auth`, createAuthRoutes({ signIn: signInConfig(options) }))
   const webConfig = {
     hostScriptUrl: options.webHost?.scriptUrl ?? null,

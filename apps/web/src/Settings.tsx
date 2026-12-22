@@ -15,6 +15,8 @@ import { GatewaySettings } from './GatewaySettings.tsx'
 import { TrackingSettings } from './TrackingSettings.tsx'
 import { ChatSettings } from './ChatSettings.tsx'
 import { BackupSettings } from './BackupSettings.tsx'
+import { ServerStatus } from './ServerStatus.tsx'
+import { AuditLog } from './AuditLog.tsx'
 import { SavedReplies } from './SavedReplies.tsx'
 import { ApiKeys } from './ApiKeys.tsx'
 import { FunnelList } from './FunnelSettings.tsx'
@@ -49,6 +51,8 @@ export const SETTINGS_SECTIONS = {
   webhooks: 'Webhooks',
   'ad-opt-outs': 'Ad opt-outs',
   backups: 'Backups',
+  status: 'Server status',
+  audit: 'Audit log',
 } as const
 
 export type SettingsSection = keyof typeof SETTINGS_SECTIONS
@@ -97,6 +101,8 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {allowed && showing === 'webhooks' && <Webhooks onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'ad-opt-outs' && <AdOptOuts onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'backups' && <BackupSettings onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'status' && <ServerStatus onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'audit' && <AuditLog onSessionExpired={onSessionExpired} />}
     </SettingsLayout>
   )
 }

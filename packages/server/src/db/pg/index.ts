@@ -6,6 +6,7 @@ import { SINGLE_TENANT_ID } from '../../tenancy/single-tenant.ts'
 import type { Db } from '../index.ts'
 import { seedAsync } from '../seed.ts'
 import * as schema from './schema.ts'
+import { assertNotDowngraded } from '../upgrade.ts'
 
 /**
  * Committed Postgres migrations — drizzle-pg/, three levels above this module
@@ -52,7 +53,11 @@ export async function openPostgres(
   pool.on('error', (error) => console.error('postgres: idle connection failed', error))
   try {
     const db = drizzle({ client: pool, schema })
-    if (options.migrate ?? true) await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
+    if (options.migrate ?? true) {
+      // ADR-0039: never run against a database a newer version migrated.
+      assertNotDowngraded(await newestAppliedPostgres(pool), PG_MIGRATIONS_DIR)
+      await migrate(db, { migrationsFolder: PG_MIGRATIONS_DIR })
+    }
     const role = await pool.query<{ exempt: boolean }>(
       'SELECT rolsuper OR rolbypassrls AS exempt FROM pg_roles WHERE rolname = current_user',
     )
@@ -69,6 +74,16 @@ export async function openPostgres(
     await pool.end()
     throw error
   }
+}
+
+/** The newest migration a Postgres database has applied, or null for a fresh one. */
+export async function newestAppliedPostgres(pool: Pool): Promise<number | null> {
+  const table = await pool.query<{ found: string | null }>("SELECT to_regclass('drizzle.__drizzle_migrations') AS found")
+  const found = table.rows[0]?.found
+  if (found === null || found === undefined) return null
+  const row = await pool.query<{ newest: string | null }>('SELECT max(created_at) AS newest FROM drizzle.__drizzle_migrations')
+  const newest = row.rows[0]?.newest
+  return newest === null || newest === undefined ? null : Number(newest)
 }
 
 /** Whether `db` is a Postgres handle this module opened. */

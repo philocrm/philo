@@ -23,6 +23,8 @@ export interface Config {
    * a directory (default `dataDir/backups`) or the file store's bucket.
    */
   backup: BackupConfig
+  /** `PHILO_UPDATE_CHECK` — ADR-0039: ask GitHub daily whether a newer release is out. On unless `off`. */
+  updateCheck: boolean
   /** Externally reachable origin, used to build absolute links. No trailing slash. */
   publicBaseUrl: string
   /**
@@ -768,6 +770,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     database: parseDatabase(env),
     storage,
     backup: parseBackup(env, resolve(dataDir), storage),
+    updateCheck: (env['PHILO_UPDATE_CHECK'] ?? '').trim().toLowerCase() !== 'off',
     publicBaseUrl,
     trustProxy: parseTrustProxy(env['PHILO_TRUSTED_PROXY']),
     appUrl: parseOptionalUrl('PHILO_APP_URL', env['PHILO_APP_URL'], publicBaseUrl),

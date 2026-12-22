@@ -599,6 +599,19 @@ prunes to `backup.keep`, and records `backup.last`. The schedule checks every
 five minutes for the admin's local hour, once a day; a failure alerts admins.
 Restore is `philo import` into a fresh instance.
 
+Upgrades (18.2): `src/db/upgrade.ts` refuses a database whose newest applied
+migration is newer than this build's journal, and on SQLite copies the file
+to `pre-upgrade/` before migrating. `GET /settings/status` reports version,
+backends, migrations, the last backup, job heartbeats (`tenancy/jobs.ts`
+records each pass) and the daily release check (`src/update-check.ts`).
+
+Audit log (18.4): `src/audit/service.ts` `auditMiddleware` runs after the role
+guard in `app.ts` and writes an `audit_events` row for each 2xx change to an
+admin route, a person's API keys, and lead exports: account, credential,
+method + route pattern, the record from the path, and the body's top-level
+field names (never values). `GET /audit` reads it; a daily job prunes rows
+older than 365 days.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

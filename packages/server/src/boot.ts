@@ -34,7 +34,9 @@ import { startSequenceRunner } from './sequences/runner.ts'
 import { startVisitUpkeep } from './tracking/service.ts'
 import { startVisitAlerts } from './tracking/alerts.ts'
 import { startChatAlerts } from './chat/alerts.ts'
+import { startUpdateCheck } from './update-check.ts'
 import { backupTargetFor, registerBackupTarget, startBackupSchedule } from './backups/service.ts'
+import { startAuditUpkeep } from './audit/service.ts'
 import { startChatUpkeep } from './chat/service.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
@@ -177,8 +179,11 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   // Anonymous website visits past their retention period — ADR-0037.
   startVisitUpkeep(tenancy)
   startChatUpkeep(tenancy)
+  // Whether a newer release is out, daily unless PHILO_UPDATE_CHECK=off — ADR-0039.
+  if (config.updateCheck) startUpdateCheck()
   // Scheduled backups, in the admin's hour — ADR-0039.
   startBackupSchedule(tenancy, (tenant) => ({ tenant, push: pushDepsOf(tenant) }))
+  startAuditUpkeep(tenancy)
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

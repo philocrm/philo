@@ -101,8 +101,10 @@ export async function rawRows<T>(db: Db, query: SQL): Promise<T[]> {
  * is a new copy of the template, dropped by `cleanupTestApps`.
  */
 export async function testDatabaseEnv(dataDir: string): Promise<Record<string, string>> {
-  if (DB_KIND !== 'postgres') return { PHILO_DATA_DIR: dataDir }
-  return { PHILO_DATA_DIR: dataDir, PHILO_DB: 'postgres', PHILO_DATABASE_URL: await createTestDatabase() }
+  // Tests never ask GitHub for releases — ADR-0039.
+  const base = { PHILO_DATA_DIR: dataDir, PHILO_UPDATE_CHECK: 'off' }
+  if (DB_KIND !== 'postgres') return base
+  return { ...base, PHILO_DB: 'postgres', PHILO_DATABASE_URL: await createTestDatabase() }
 }
 
 /** Call from `afterEach`: closes databases and removes the temp directories. */

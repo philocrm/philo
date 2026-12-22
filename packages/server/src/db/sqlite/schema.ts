@@ -1136,3 +1136,28 @@ export const savedReplies = sqliteTable('saved_replies', {
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at').notNull(),
 })
+
+/**
+ * Who changed what in the instance's setup — ADR-0039, roadmap 18.4. Names of
+ * the fields a change sent, never their values, so no secret or personal
+ * detail lands here. Lead edits are on each lead's timeline instead.
+ */
+export const auditEvents = sqliteTable(
+  'audit_events',
+  {
+    id: id(),
+    createdAt: createdAt(),
+    /** Null once the account is deleted; `userName` keeps who it was. */
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    userName: text('user_name').notNull(),
+    /** The credential: `user:<id>`, `api_key:<id>`, `oauth:<client>` or `cli`. */
+    actor: text('actor').notNull(),
+    /** Method and route pattern, like `PATCH /settings/chat`. */
+    action: text('action').notNull(),
+    /** The record the change was on, from the path, like `stage 4`. */
+    target: text('target'),
+    /** JSON array of the field names the change sent. */
+    fields: text('fields').notNull(),
+  },
+  (table) => [index('audit_events_created_idx').on(table.createdAt), index('audit_events_user_idx').on(table.userId)],
+)

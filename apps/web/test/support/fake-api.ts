@@ -2377,6 +2377,45 @@ async function handle(
       return new Response(null, { status: 204 })
     }
   }
+  if (path === '/api/v1/audit' && method === 'GET') {
+    return jsonResponse(200, {
+      entries: [
+        {
+          id: 2,
+          at: '2026-03-01T03:00:00.000Z',
+          userId: TEST_USER.id,
+          userName: 'Admin',
+          actor: 'api_key:3',
+          action: 'PATCH /settings/backups',
+          target: null,
+          fields: ['hour', 'keep'],
+        },
+        {
+          id: 1,
+          at: '2026-02-28T03:00:00.000Z',
+          userId: TEST_USER.id,
+          userName: 'Admin',
+          actor: `user:${TEST_USER.id}`,
+          action: 'DELETE /stages/:id',
+          target: 'stages 4',
+          fields: [],
+        },
+      ],
+    })
+  }
+  if (path === '/api/v1/settings/status' && method === 'GET') {
+    return jsonResponse(200, {
+      status: {
+        version: '0.12.0',
+        database: 'sqlite',
+        files: 'disk',
+        migrations: { applied: 46, known: 46 },
+        backups: { target: api.backups.target, last: api.backups.last },
+        jobs: [{ label: 'stage rules: sweep', at: '2026-03-01T03:00:00.000Z', failed: 0 }],
+        update: { checked: true, latest: '0.13.0', available: true, checkedAt: '2026-03-01T03:00:00.000Z' },
+      },
+    })
+  }
   if (path === '/api/v1/settings/backups' && method === 'GET') return jsonResponse(200, { backups: api.backups })
   if (path === '/api/v1/settings/backups' && method === 'PATCH') {
     const input = (body ?? {}) as Partial<BackupSettings>

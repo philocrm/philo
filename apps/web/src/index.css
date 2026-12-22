@@ -2800,3 +2800,31 @@ fieldset.field > legend {
   min-height: 1.4em;
   margin: 0.35rem 0;
 }
+
+.status-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.status-list dd {
+  margin: 0;
+}
+
+.status-jobs,
+.audit-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.status-jobs li,
+.audit-log li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-log li:last-child {
+  border-bottom: none;
+}

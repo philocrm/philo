@@ -59,7 +59,11 @@ The tools self-hosted peers ship set the bar:
 
 - Before migrating, Philo refuses to start a database whose migrations are
   newer than its own (a downgrade) and says which version to run.
-- With backups on, Philo takes a backup before applying new migrations.
+- Before applying migrations, Philo on SQLite writes a consistent copy of
+  the database (`VACUUM INTO`) to `<data dir>/pre-upgrade/` and keeps the last
+  three. A full backup can't be used here: the export reads the new tables,
+  which don't exist until the migrations run. On Postgres the docs ask for a
+  `pg_dump` first.
 - `GET /health` stays public and minimal; an admin page shows the version,
   database and file store kind, migrations applied, last backup, job
   heartbeats and whether a newer release exists (one fetch a day to the
@@ -74,12 +78,19 @@ The tools self-hosted peers ship set the bar:
 
 ### 18.4 Audit log
 
-- One `audit_events` table: who (user or API key), what (a fixed action
-  name), the target, a JSON summary with secrets never included, and when.
-  Written in the same transaction as the change. Covers settings, users and
-  roles, funnels and stages, rules, sequences, API keys, connectors, imports,
-  exports and backups. Not lead edits: the lead timeline already records
-  those. Read-only, admin only, kept 365 days.
+- One `audit_events` table: who (the account, kept by name if it is later
+  deleted, and the credential: session, API key or connector), what (the
+  method and route pattern, such as `PATCH /settings/chat`), the record
+  from the path, the names of the fields the change sent, and when.
+- Values are never kept, so no secret or personal detail can land in the
+  log. Field names say what changed; the setting itself says what it is now.
+- Recorded by one middleware after the role guard, for every successful
+  change to an admin route, plus a person's own API keys and lead exports.
+  A fixed list of action names per route would drift as routes are added;
+  the route pattern can't. The row is written after the change, not in its
+  transaction: a lost log line must not undo or fail a change already made.
+  Not lead edits: the lead timeline already records those. Read-only, admin
+  only, kept 365 days by a daily prune.
 
 ### 18.5 Translations
 

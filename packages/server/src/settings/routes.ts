@@ -13,6 +13,14 @@ import {
   updateBackupSchedule,
 } from '../backups/service.ts'
 import type { BackupEntry } from '../backups/target.ts'
+import { S3BlobStore } from '../blobs/s3-store.ts'
+import { MIGRATIONS_DIR } from '../db/index.ts'
+import { DB_KIND } from '../db/kind.ts'
+import { PG_MIGRATIONS_DIR } from '../db/pg/index.ts'
+import { appliedMigrationCount, migrationCount } from '../db/upgrade.ts'
+import { jobHeartbeats } from '../tenancy/jobs.ts'
+import { updateStatus } from '../update-check.ts'
+import { VERSION } from '../version.ts'
 import { readChatSettings, updateChatSettings, type ChatSettings } from '../chat/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
@@ -240,6 +248,28 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (isBackupRunning(deps.tenant)) return c.json({ error: 'busy' }, 409)
     void runBackup(deps.tenant, { scheduled: false })
     return c.json({ backups: await backupsView() }, 202)
+  })
+
+  /**
+   * How this server is doing — ADR-0039, roadmap 18.2: version, backends,
+   * migrations, the last backup, the recurring jobs' last passes, and whether
+   * a newer release is out.
+   */
+  routes.get('/status', async (c) => {
+    const { tenant } = deps
+    const folder = DB_KIND === 'postgres' ? PG_MIGRATIONS_DIR : MIGRATIONS_DIR
+    const update = updateStatus()
+    return c.json({
+      status: {
+        version: VERSION,
+        database: DB_KIND,
+        files: tenant.blobs instanceof S3BlobStore ? 's3' : 'disk',
+        migrations: { applied: await appliedMigrationCount(tenant.db, DB_KIND), known: migrationCount(folder) },
+        backups: { target: backupTargetOf(tenant)?.describe() ?? null, last: await readLastBackup(tenant.db) },
+        jobs: jobHeartbeats().map((job) => ({ label: job.label, at: job.at.toISOString(), failed: job.failed })),
+        update: { checked: update.checkedAt !== null, latest: update.latest, available: update.available, checkedAt: update.checkedAt },
+      },
+    })
   })
 
   /** The web chat widget — ADR-0038. `scriptTag` is what to paste on the site. */

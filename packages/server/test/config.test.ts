@@ -62,6 +62,7 @@ describe('loadConfig', () => {
       smtpReceiver: undefined,
       storage: { kind: 'fs' },
       backup: { kind: 'disk', dir: '/srv/philo-data/backups' },
+      updateCheck: true,
     })
   })
 

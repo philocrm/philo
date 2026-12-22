@@ -54,3 +54,4 @@ export const webChats = tables.webChats
 export const webChatMessages = tables.webChatMessages
 export const conversationClaims = tables.conversationClaims
 export const savedReplies = tables.savedReplies
+export const auditEvents = tables.auditEvents

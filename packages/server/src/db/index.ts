@@ -9,6 +9,7 @@ import { DB_KIND } from './kind.ts'
 import { closePostgres, describePostgres, isPostgres, openPostgres, postgresOpen } from './pg/index.ts'
 import * as schema from './sqlite/schema.ts'
 import { seed } from './seed.ts'
+import { assertNotDowngraded, copyBeforeUpgrade, newestAppliedSqlite } from './upgrade.ts'
 
 /** The SQLite file, inside PHILO_DATA_DIR. Backup is a copy of that directory. */
 export const DB_FILENAME = 'philo.db'
@@ -80,6 +81,11 @@ export function openDatabase(dataDir: string): Db {
   // and the migrator runs in one, so the only place to hold it off is here.
   sqlite.pragma('foreign_keys = OFF')
   const before = appliedMigrations(sqlite)
+  // ADR-0039: never run against a database a newer version migrated, and keep
+  // a copy from before any migration this boot applies.
+  assertNotDowngraded(newestAppliedSqlite(sqlite), MIGRATIONS_DIR)
+  const copy = copyBeforeUpgrade(sqlite, dataDir, MIGRATIONS_DIR)
+  if (copy !== undefined) console.log(`upgrading the database; a copy from before is at ${copy}`)
   migrate(db, { migrationsFolder: MIGRATIONS_DIR })
   // Cascades and restrictions in the schema are inert without this.
   sqlite.pragma('foreign_keys = ON')
