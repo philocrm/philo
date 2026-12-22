@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useState, type ReactNode } from 'react'
 import {
   fetchStageEmail,
@@ -70,9 +71,9 @@ export function useStageEmailMover(): StageEmailMover {
     const outcome = moved.stageEmail
     setNotice(
       outcome.status === 'sending'
-        ? { text: `Sending the ${stageName} email to ${outcome.to}.`, ok: true }
+        ? { text: translate('stagePrompt', 'sending', { stage: stageName, to: outcome.to }), ok: true }
         : outcome.status === 'draft'
-          ? { text: `The ${stageName} email to ${outcome.to} is waiting for approval in the lead's emails.`, ok: true }
+          ? { text: translate('stagePrompt', 'waiting', { stage: stageName, to: outcome.to }), ok: true }
           : { text: STAGE_EMAIL_SKIPPED[outcome.reason], ok: false },
     )
     return moved.lead
@@ -97,22 +98,22 @@ export function useStageEmailMover(): StageEmailMover {
               if (event.key === 'Escape') pending.resolve('cancel')
             }}
           >
-            <h2 id="stage-email-title">Send the {pending.stageName} email?</h2>
+            <h2 id="stage-email-title">{translate('stagePrompt', 'sendTitle', { stage: pending.stageName })}</h2>
             <p className="hint">
-              To <strong>{pending.email.to}</strong>. Once sent it cannot be taken back.
+              {translate('stagePrompt', 'to')} <strong>{pending.email.to}</strong>. {translate('stagePrompt', 'noUndo')}
             </p>
-            <p className="field-label">Subject</p>
+            <p className="field-label">{translate('stagePrompt', 'subject')}</p>
             <p className="preview-subject">{pending.email.subject}</p>
             <PreviewFrame html={pending.email.body} title={`${pending.stageName} email preview`} />
             <div className="settings-actions">
               <button type="button" autoFocus onClick={() => pending.resolve('skip')}>
-                Move without sending
+                {translate('stagePrompt', 'moveNoSend')}
               </button>
               <button type="button" onClick={() => pending.resolve('send')}>
-                Move and send
+                {translate('stagePrompt', 'moveSend')}
               </button>
               <button type="button" className="link-button" onClick={() => pending.resolve('cancel')}>
-                Cancel
+                {translate('common', 'cancel')}
               </button>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { apiErrorMessage, fetchFields, updateLeadFieldValues, type FieldDefinition, type LeadDetail } from './api.ts'
 import { FieldInput, fitting, fromDraft, sameValue, toDraft, type Draft } from './LeadFields.tsx'
@@ -91,8 +92,8 @@ function StageFieldDialog({ pending }: { pending: Pending }) {
           if (event.key === 'Escape' && !busy) resolve(lead)
         }}
       >
-        <h2 id="stage-field-title">Moved to {stageName}</h2>
-        <p className="hint">This stage asks for {field.label}. You can skip it and fill it in later on the lead.</p>
+        <h2 id="stage-field-title">{translate('stagePrompt', 'movedTo', { stage: stageName })}</h2>
+        <p className="hint">{translate('stagePrompt', 'asksFor', { field: field.label })}</p>
         <FieldInput field={field} draft={draft} stored={lead.fieldValues[field.key]} issue={false} onChange={setDraft} />
         {problem !== undefined && (
           <p className="hint" role="alert">
@@ -101,10 +102,10 @@ function StageFieldDialog({ pending }: { pending: Pending }) {
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? translate('common', 'saving') : translate('common', 'save')}
           </button>
           <button type="button" className="link-button" disabled={busy} onClick={() => resolve(lead)}>
-            Skip
+            {translate('stagePrompt', 'skip')}
           </button>
         </div>
       </form>

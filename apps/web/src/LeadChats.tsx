@@ -105,7 +105,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
     return (
       <section className="lead-chat" aria-label={name}>
         <h3>{title}</h3>
-        <p className="hint">This lead opted out of {name}. Philo won&apos;t send there.</p>
+        <p className="hint">{translate('chats', 'optedOut', { channel: name })}</p>
       </section>
     )
   }
@@ -142,7 +142,7 @@ function ChatChannel({ leadId, channel, onSent }: { leadId: number; channel: Lea
             }}
           >
             <label className="field">
-              <span className="field-label">Their address on {name}</span>
+              <span className="field-label">{translate('chats', 'theirAddressOn', { channel: name })}</span>
               <input
                 value={address}
                 maxLength={320}

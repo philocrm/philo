@@ -1,21 +1,29 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState } from 'react'
 import { apiErrorMessage, fetchAuditLog, type AuditEntry } from './api.ts'
 import { formatDateTime } from './format.ts'
 import { SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
-const VERBS: Record<string, string> = { POST: 'Added', PUT: 'Set', PATCH: 'Changed', DELETE: 'Removed', GET: 'Read' }
+const VERBS: Record<string, TranslationKey<'audit'>> = {
+  POST: 'vPost',
+  PUT: 'vPut',
+  PATCH: 'vPatch',
+  DELETE: 'vDelete',
+  GET: 'vGet',
+}
 
 /** `PATCH /settings/backups` reads "Changed settings › backups". */
 export function describeAction(action: string): string {
-  if (action === 'GET /leads/export') return 'Exported the leads'
+  if (action === 'GET /leads/export') return translate('audit', 'exported')
   const [method = '', route = ''] = action.split(' ')
   const place = route
     .split('/')
     .filter((part) => part !== '' && !part.startsWith(':'))
     .map((part) => part.replaceAll('-', ' '))
     .join(' › ')
-  return `${VERBS[method] ?? method} ${place}`.trim()
+  const verb = VERBS[method]
+  return `${verb === undefined ? method : translate('audit', verb)} ${place}`.trim()
 }
 
 /**
@@ -44,23 +52,20 @@ export function AuditLog({ onSessionExpired }: { onSessionExpired: () => void })
   }
 
   return (
-    <SettingsSection
-      title="Audit log"
-      description="Changes to this server's setup, API keys and lead exports, newest first. Kept for a year. Lead edits are on each lead's timeline."
-    >
+    <SettingsSection title={translate('audit', 'title')} description={translate('audit', 'intro')}>
       {first.data === undefined ? (
         first.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(first.error)}
           </p>
         )
       ) : entries.length === 0 ? (
-        <p className="empty">Nothing has changed yet.</p>
+        <p className="empty">{translate('audit', 'none')}</p>
       ) : (
         <div className="panel">
-          <ul className="audit-log" aria-label="Audit log">
+          <ul className="audit-log" aria-label={translate('audit', 'title')}>
             {entries.map((entry) => (
               <li key={entry.id}>
                 <strong>{describeAction(entry.action)}</strong>
@@ -80,7 +85,7 @@ export function AuditLog({ onSessionExpired }: { onSessionExpired: () => void })
           )}
           {more && entries.length >= 100 && (
             <button type="button" className="secondary" onClick={() => void loadOlder()}>
-              Show older
+              {translate('audit', 'older')}
             </button>
           )}
         </div>

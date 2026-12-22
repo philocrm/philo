@@ -1,3 +1,4 @@
+import { currentLanguage, translate } from './i18n/index.ts'
 import { useCallback, useState } from 'react'
 import { apiErrorMessage, fetchFunnelReport, type FunnelReport, type FunnelReportQuery } from './api.ts'
 import { formatDuration } from './format.ts'
@@ -11,27 +12,27 @@ import { useResource, useSessionGuard } from './useResource.ts'
 export const REPORTS_PATH = '/reports'
 
 const RANGES = [
-  { days: 30, label: 'Last 30 days' },
-  { days: 90, label: 'Last 90 days' },
-  { days: 365, label: 'Last 12 months' },
+  { days: 30, label: translate('reports', 'last30') },
+  { days: 90, label: translate('reports', 'last90') },
+  { days: 365, label: translate('reports', 'last12m') },
 ] as const
 type RangeDays = (typeof RANGES)[number]['days']
 
 const BREAKDOWNS = [
-  { by: 'form', label: 'Intake form' },
-  { by: 'utm_source', label: 'UTM source' },
-  { by: 'utm_medium', label: 'UTM medium' },
-  { by: 'utm_campaign', label: 'UTM campaign' },
-  { by: 'platform', label: 'Ad platform' },
+  { by: 'form', label: translate('reports', 'intakeForm') },
+  { by: 'utm_source', label: translate('reports', 'utmSource') },
+  { by: 'utm_medium', label: translate('reports', 'utmMedium') },
+  { by: 'utm_campaign', label: translate('reports', 'utmCampaign') },
+  { by: 'platform', label: translate('reports', 'adPlatform') },
 ] as const
 type Breakdown = (typeof BREAKDOWNS)[number]['by']
 
 /** Credit models across a lead's website visits — ADR-0037. */
 const MODELS = [
-  { model: 'lead', label: 'As the lead arrived' },
-  { model: 'first_touch', label: 'First website visit' },
-  { model: 'last_touch', label: 'Last website visit' },
-  { model: 'linear', label: 'Shared across visits' },
+  { model: 'lead', label: translate('reports', 'asArrived') },
+  { model: 'first_touch', label: translate('reports', 'firstVisit') },
+  { model: 'last_touch', label: translate('reports', 'lastVisit') },
+  { model: 'linear', label: translate('reports', 'shared') },
 ] as const
 type Model = (typeof MODELS)[number]['model']
 
@@ -45,7 +46,7 @@ export function shiftDay(day: string, days: number): string {
 /** `2026-12-14` as `Dec 14`, or `Dec 14, 2025` in another year than `year`. */
 function dayLabel(day: string, year?: string): string {
   const date = new Date(`${day}T00:00:00Z`)
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(currentLanguage(), {
     month: 'short',
     day: 'numeric',
     ...(year !== undefined && day.slice(0, 4) !== year ? { year: 'numeric' } : {}),
@@ -59,11 +60,11 @@ function percent(share: number): string {
 
 /** "+12% on the previous 30 days", or how it compares when there was nothing before. */
 export function changeText(now: number, before: number, days: number): string {
-  const period = days === 365 ? '12 months' : `${days} days`
-  if (before === 0) return now === 0 ? `None in the previous ${period} either` : `None in the previous ${period}`
+  const period = days === 365 ? translate('reports', 'months12') : translate('reports', 'days', { count: days })
+  if (before === 0) return translate('reports', now === 0 ? 'noneEither' : 'noneBefore', { period })
   const change = Math.round(((now - before) / before) * 100)
-  if (change === 0) return `Same as the previous ${period}`
-  return `${change > 0 ? '+' : ''}${change}% on the previous ${period} (${before})`
+  if (change === 0) return translate('reports', 'same', { period })
+  return translate('reports', 'change', { change: `${change > 0 ? '+' : ''}${change}%`, period, before })
 }
 
 export interface ReportsProps {
@@ -130,7 +131,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
 
       <div className="toolbar">
         <label className="field">
-          <span className="field-label">Range</span>
+          <span className="field-label">{translate('reports', 'range')}</span>
           <select value={String(days)} onChange={(event) => setDays(Number(event.target.value) as RangeDays)}>
             {RANGES.map((range) => (
               <option key={range.days} value={String(range.days)}>
@@ -140,7 +141,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Break down by</span>
+          <span className="field-label">{translate('reports', 'breakDown')}</span>
           <select value={by} onChange={(event) => setBy(event.target.value as Breakdown)}>
             {BREAKDOWNS.map((breakdown) => (
               <option key={breakdown.by} value={breakdown.by}>
@@ -151,7 +152,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
         </label>
         {by !== 'form' && (
           <label className="field">
-            <span className="field-label">Credit</span>
+            <span className="field-label">{translate('reports', 'credit')}</span>
             <select value={model} onChange={(event) => setModel(event.target.value as Model)}>
               {MODELS.map((option) => (
                 <option key={option.model} value={option.model}>
@@ -162,12 +163,12 @@ export function Reports({ onSessionExpired }: ReportsProps) {
           </label>
         )}
         <label className="field">
-          <span className="field-label">Conversion to</span>
+          <span className="field-label">{translate('reports', 'conversionTo')}</span>
           <select
             value={target === undefined ? '' : String(target)}
             onChange={(event) => handleTarget(event.target.value)}
           >
-            <option value="">No stage</option>
+            <option value="">{translate('reports', 'noStage')}</option>
             {stages.map((stage) => (
               <option key={stage.id} value={String(stage.id)}>
                 {stage.name}
@@ -182,7 +183,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
           {apiErrorMessage(error)}
         </p>
       ) : report === undefined ? (
-        <p className="empty">Loading the report…</p>
+        <p className="empty">{translate('reports', 'loading')}</p>
       ) : (
         <ReportBody report={report} previous={previous.data} days={days} stale={current.loading} />
       )}
@@ -208,7 +209,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
     <div className="report" aria-busy={stale}>
       <div className="report-summary">
         <p className="report-total">
-          <strong>{report.leads}</strong> new {report.leads === 1 ? 'lead' : 'leads'}
+          <strong>{report.leads}</strong> {translate('reports', 'newLeads', { count: report.leads })}
         </p>
         <p className="hint">
           {dayLabel(report.from, year)} to {dayLabel(report.to, year)} ({report.timezone})
@@ -217,7 +218,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
       </div>
 
       <section className="report-section" aria-labelledby="report-weeks">
-        <h2 id="report-weeks">New leads by week</h2>
+        <h2 id="report-weeks">{translate('reports', 'byWeek')}</h2>
         <ul className="report-bars">
           {report.weeks.map((week) => (
             <li key={week.start}>
@@ -235,17 +236,17 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
       </section>
 
       <section className="report-section" aria-labelledby="report-stages">
-        <h2 id="report-stages">Stages</h2>
+        <h2 id="report-stages">{translate('reports', 'stages')}</h2>
         <div className="grid-scroll">
           <table className="grid">
             <thead>
               <tr>
-                <th scope="col">Stage</th>
-                <th scope="col">Reached</th>
-                <th scope="col">In it now</th>
-                <th scope="col">Median time</th>
+                <th scope="col">{translate('reports', 'stage')}</th>
+                <th scope="col">{translate('reports', 'reached')}</th>
+                <th scope="col">{translate('reports', 'inNow')}</th>
+                <th scope="col">{translate('reports', 'median')}</th>
                 <th scope="col">90% within</th>
-                <th scope="col">Still waiting</th>
+                <th scope="col">{translate('reports', 'stillWaiting')}</th>
               </tr>
             </thead>
             <tbody>
@@ -277,31 +278,30 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
           </table>
         </div>
         <p className="hint">
-          Reached counts each lead once per stage it has been in, so it need not fall from stage to stage. Times are for
-          stays that ended with a move; still waiting shows the leads there now and their typical wait so far.
+          {translate('reports', 'stagesHint')}
         </p>
       </section>
 
       <section className="report-section" aria-labelledby="report-moves">
-        <h2 id="report-moves">Who moved leads</h2>
+        <h2 id="report-moves">{translate('reports', 'whoMoved')}</h2>
         {totalMoves === 0 ? (
-          <p className="empty">No moves yet.</p>
+          <p className="empty">{translate('reports', 'noMoves')}</p>
         ) : (
           <dl className="report-stats">
             <div>
-              <dt>People</dt>
+              <dt>{translate('reports', 'people')}</dt>
               <dd>{moves.person}</dd>
             </div>
             <div>
-              <dt>Rules</dt>
+              <dt>{translate('reports', 'rules')}</dt>
               <dd>{moves.rule}</dd>
             </div>
             <div>
-              <dt>Agents</dt>
+              <dt>{translate('reports', 'agents')}</dt>
               <dd>{moves.agent}</dd>
             </div>
             <div>
-              <dt>System</dt>
+              <dt>{translate('reports', 'system')}</dt>
               <dd>{moves.system}</dd>
             </div>
           </dl>
@@ -310,19 +310,19 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
 
       <section className="report-section" aria-labelledby="report-breakdown">
         <h2 id="report-breakdown">
-          {BREAKDOWNS.find((breakdown) => breakdown.by === report.breakdown.by)?.label ?? 'Breakdown'}
+          {BREAKDOWNS.find((breakdown) => breakdown.by === report.breakdown.by)?.label ?? translate('reports', 'breakdown')}
         </h2>
         {report.breakdown.groups.length === 0 ? (
-          <p className="empty">No leads in this range.</p>
+          <p className="empty">{translate('reports', 'noLeads')}</p>
         ) : (
           <div className="grid-scroll">
             <table className="grid">
               <thead>
                 <tr>
-                  <th scope="col">Group</th>
-                  <th scope="col">Leads</th>
-                  {hasTarget && <th scope="col">Reached {report.breakdown.target?.name}</th>}
-                  {hasTarget && <th scope="col">Conversion</th>}
+                  <th scope="col">{translate('reports', 'group')}</th>
+                  <th scope="col">{translate('reports', 'leads')}</th>
+                  {hasTarget && <th scope="col">{translate('reports', 'reachedStage', { stage: report.breakdown.target?.name ?? '' })}</th>}
+                  {hasTarget && <th scope="col">{translate('reports', 'conversion')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -339,12 +339,12 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
           </div>
         )}
         {report.breakdown.by !== 'form' && (
-          <p className="hint">Leads from before tracking was added, or with nothing to track, show as (none).</p>
+          <p className="hint">{translate('reports', 'noneHint')}</p>
         )}
         {report.breakdown.by !== 'form' && report.breakdown.model !== 'lead' && (
           <p className="hint">
-            Credit comes from each lead’s visits to your website before it became a lead; a lead with none counts as it
-            arrived.{report.breakdown.model === 'linear' ? ' Shared credit splits each lead evenly across its visits.' : ''}
+            {translate('reports', 'creditFrom')}
+            {report.breakdown.model === 'linear' ? ` ${translate('reports', 'linearNote')}` : ''}
           </p>
         )}
       </section>
@@ -352,10 +352,10 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
       {report.closeReasons.map((reasons) => (
         <section key={reasons.stageId} className="report-section" aria-labelledby={`report-reasons-${reasons.stageId}`}>
           <h2 id={`report-reasons-${reasons.stageId}`}>
-            {reasons.fieldLabel} in {reasons.stageName}
+            {translate('reports', 'fieldIn', { field: reasons.fieldLabel, stage: reasons.stageName })}
           </h2>
           {reasons.counts.length === 0 ? (
-            <p className="empty">No leads in {reasons.stageName} yet.</p>
+            <p className="empty">{translate('reports', 'noneIn', { stage: reasons.stageName })}</p>
           ) : (
             <ul className="report-bars">
               {reasons.counts.map((count) => (
@@ -376,8 +376,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
       ))}
 
       <p className="hint">
-        Counts the leads created in the range that entered this funnel. Spam is left out, and erased leads are gone from
-        every count.
+        {translate('reports', 'footer')}
       </p>
     </div>
   )

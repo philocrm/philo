@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback } from 'react'
 import { apiErrorMessage, fetchServerStatus, type ServerStatus as Status } from './api.ts'
 import { formatDateTime } from './format.ts'
@@ -7,17 +8,17 @@ import { useResource, useSessionGuard } from './useResource.ts'
 
 /** Job names as people say them. */
 const JOB_NAMES: Record<string, string> = {
-  backups: 'Backups',
-  'blob store: move out of the database': 'Moving files out of the database',
-  'blob store: orphan sweep': 'File cleanup',
-  'chats: prune': 'Old website chats',
-  'email: unsent sweep': 'Unsent email',
-  'follow-up digest: sweep': 'Daily digest',
-  'message sweep': 'Queued messages',
-  'sequences: sweep': 'Follow-up sequences',
-  'smtp receiver: queue purge': 'Unmatched incoming mail',
-  'stage rules: sweep': 'Stage rules',
-  'tracking: prune visits': 'Old website visits',
+  backups: translate('status', 'backups'),
+  'blob store: move out of the database': translate('status', 'moveFiles'),
+  'blob store: orphan sweep': translate('status', 'fileCleanup'),
+  'chats: prune': translate('status', 'oldChats'),
+  'email: unsent sweep': translate('status', 'unsent'),
+  'follow-up digest: sweep': translate('status', 'digest'),
+  'message sweep': translate('status', 'queued'),
+  'sequences: sweep': translate('status', 'sequences'),
+  'smtp receiver: queue purge': translate('status', 'unmatched'),
+  'stage rules: sweep': translate('status', 'stageRules'),
+  'tracking: prune visits': translate('status', 'oldVisits'),
 }
 
 function jobName(label: string): string {
@@ -34,10 +35,10 @@ export function ServerStatus({ onSessionExpired }: { onSessionExpired: () => voi
   useSessionGuard(status.error, onSessionExpired)
 
   return (
-    <SettingsSection title="Server status" description="What this server runs, and whether anything needs attention.">
+    <SettingsSection title={translate('status', 'title')} description={translate('status', 'intro')}>
       {status.data === undefined ? (
         status.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(status.error)}
@@ -54,7 +55,7 @@ function StatusCards({ status }: { status: Status }) {
   const { update, backups, migrations } = status
   return (
     <div className="panel settings-cards">
-      <SettingsCard title="Version">
+      <SettingsCard title={translate('status', 'version')}>
         <p>
           Philo {status.version}
           {update.available && update.latest !== null && <> · Version {update.latest} is out.</>}
@@ -62,44 +63,45 @@ function StatusCards({ status }: { status: Status }) {
         </p>
         {update.available && (
           <p className="notice" role="status">
-            A newer version is out. Take a backup, then update the server as its release notes say.
+            {translate('status', 'newer')}
           </p>
         )}
-        {!update.checked && <p className="hint">The update check is off or hasn&apos;t run yet.</p>}
+        {!update.checked && <p className="hint">{translate('status', 'noCheck')}</p>}
       </SettingsCard>
-      <SettingsCard title="Storage">
+      <SettingsCard title={translate('status', 'storage')}>
         <dl className="status-list">
-          <dt>Database</dt>
+          <dt>{translate('status', 'database')}</dt>
           <dd>{status.database === 'postgres' ? 'Postgres' : 'SQLite'}</dd>
-          <dt>Files</dt>
-          <dd>{status.files === 's3' ? 'S3 bucket' : 'On disk'}</dd>
-          <dt>Database updates applied</dt>
-          <dd>
-            {migrations.applied} of {migrations.known}
-          </dd>
+          <dt>{translate('status', 'files')}</dt>
+          <dd>{status.files === 's3' ? translate('status', 's3') : translate('status', 'onDisk')}</dd>
+          <dt>{translate('status', 'migrations')}</dt>
+          <dd>{translate('status', 'ofKnown', { applied: migrations.applied, known: migrations.known })}</dd>
         </dl>
       </SettingsCard>
-      <SettingsCard title="Backups">
+      <SettingsCard title={translate('status', 'backups')}>
         {backups.target === null ? (
-          <p className="notice">No backup location is set up on this server.</p>
+          <p className="notice">{translate('status', 'noTarget')}</p>
         ) : backups.last === null ? (
-          <p className="notice">No backup yet.</p>
+          <p className="notice">{translate('status', 'noBackup')}</p>
         ) : backups.last.ok ? (
-          <p>Last backup {formatDateTime(backups.last.at)}.</p>
+          <p>{translate('status', 'lastBackup', { when: formatDateTime(backups.last.at) })}</p>
         ) : (
           <p className="notice notice-error" role="alert">
-            The last backup, {formatDateTime(backups.last.at)}, failed: {backups.last.error ?? 'unknown error'}
+            {translate('status', 'lastFailed', {
+              when: formatDateTime(backups.last.at),
+              error: backups.last.error ?? translate('status', 'unknownError'),
+            })}
           </p>
         )}
         <p>
-          <Link to="/settings/backups">Backup settings</Link>
+          <Link to="/settings/backups">{translate('status', 'backupSettings')}</Link>
         </p>
       </SettingsCard>
-      <SettingsCard title="Background jobs" description="When each last ran.">
+      <SettingsCard title={translate('status', 'jobs')} description={translate('status', 'jobsHint')}>
         {status.jobs.length === 0 ? (
-          <p className="empty">None has run yet.</p>
+          <p className="empty">{translate('status', 'noneRan')}</p>
         ) : (
-          <ul className="status-jobs" aria-label="Background jobs">
+          <ul className="status-jobs" aria-label={translate('status', 'jobs')}>
             {status.jobs.map((job) => (
               <li key={job.label}>
                 {jobName(job.label)} · {formatDateTime(job.at)}

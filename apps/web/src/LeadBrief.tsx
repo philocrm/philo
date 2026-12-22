@@ -86,8 +86,8 @@ function BriefBody({ leadId }: { leadId: number }) {
         <>
           <p className="lead-brief-text">{brief.text}</p>
           <p className="hint">
-            Written by AI on {formatDay(brief.createdAt)}. Check it before you rely on it.
-            {brief.stale && ' The lead has changed since: rewrite it to catch up.'}
+            {translate('brief', 'writtenOn', { day: formatDay(brief.createdAt) })}
+            {brief.stale && ` ${translate('brief', 'stale')}`}
           </p>
         </>
       )}

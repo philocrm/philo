@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   fetchPeople,
@@ -23,13 +24,13 @@ export interface PeopleProps {
   onSessionExpired: () => void
 }
 
-const ROLE_LABELS: Record<Role, string> = { user: 'User', admin: 'Admin' }
+const ROLE_LABELS: Record<Role, string> = { user: translate('people', 'user'), admin: translate('people', 'admin') }
 
 const STATUS_LABELS: Record<PersonStatus, string> = {
-  active: 'Active',
-  invited: 'Invited',
-  disabled: 'Deactivated',
-  no_access: 'No access',
+  active: translate('people', 'active'),
+  invited: translate('people', 'invited'),
+  disabled: translate('people', 'deactivated'),
+  no_access: translate('people', 'noAccess'),
 }
 
 /** A link from the one response that carries it — never refetched, gone once dismissed. */
@@ -150,8 +151,8 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
 
   return (
     <SettingsSection
-      title="People"
-      description="Everyone who can sign in. Users work every lead in every funnel; admins also configure the instance and manage people."
+      title={translate('settings', 'people')}
+      description={translate('people', 'intro')}
     >
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -164,10 +165,10 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
       {list !== undefined && <IdpNote list={list} />}
 
       {list?.invites === true && (
-        <form className="panel people-invite" aria-label="Invite someone" onSubmit={handleInvite}>
+        <form className="panel people-invite" aria-label={translate('people', 'invite')} onSubmit={handleInvite}>
           <div className="field-row field-row-end">
             <label className="field field-grow">
-              <span className="field-label">Email</span>
+              <span className="field-label">{translate('people', 'email')}</span>
               <input
                 type="email"
                 value={email}
@@ -177,7 +178,7 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
               />
             </label>
             <label className="field field-grow">
-              <span className="field-label">Name (optional)</span>
+              <span className="field-label">{translate('people', 'nameOptional')}</span>
               <input
                 value={name}
                 autoComplete="off"
@@ -186,25 +187,25 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
               />
             </label>
             <label className="field">
-              <span className="field-label">Role</span>
+              <span className="field-label">{translate('people', 'role')}</span>
               <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
                 <option value="user">{ROLE_LABELS.user}</option>
                 <option value="admin">{ROLE_LABELS.admin}</option>
               </select>
             </label>
             <button type="submit" disabled={busy || email.trim() === ''}>
-              {busy ? 'Working…' : 'Invite'}
+              {busy ? translate('people', 'working') : translate('people', 'inviteButton')}
             </button>
           </div>
           <p className="hint">
-            Philo makes a one-time link for them to set their own password. It is shown once, here, for you to pass on.
+            {translate('people', 'inviteHint')}
           </p>
         </form>
       )}
 
       {list === undefined ? (
         people.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {peopleErrorMessage(people.error)}
@@ -215,11 +216,11 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
           <table className="grid people-grid">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Email</th>
-                <th scope="col">Role</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
+                <th scope="col">{translate('people', 'name')}</th>
+                <th scope="col">{translate('people', 'email')}</th>
+                <th scope="col">{translate('people', 'role')}</th>
+                <th scope="col">{translate('people', 'status')}</th>
+                <th scope="col">{translate('people', 'actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -230,7 +231,7 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                   <tr key={person.id}>
                     <td>
                       {person.name ?? <span className="muted">—</span>}
-                      {self && <span className="tag tag-accent people-you">You</span>}
+                      {self && <span className="tag tag-accent people-you">{translate('people', 'you')}</span>}
                     </td>
                     <td>{person.email}</td>
                     <td>
@@ -242,7 +243,7 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                         )
                       ) : (
                         <select
-                          aria-label={`Role for ${label}`}
+                          aria-label={translate('people', 'roleFor', { label })}
                           value={person.role ?? ''}
                           disabled={busy}
                           onChange={(event) => handleRole(person, event.target.value as Role)}
@@ -264,50 +265,50 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                           {list.invites && person.status === 'invited' && (
                             <button
                               type="button"
-                              aria-label={`New invite link for ${label}`}
+                              aria-label={translate('people', 'newInviteFor', { label })}
                               disabled={busy}
                               onClick={() => handleReinvite(person)}
                             >
-                              New invite link
+                              {translate('people', 'newInvite')}
                             </button>
                           )}
                           {list.invites && (person.status === 'active' || person.status === 'no_access') && (
                             <button
                               type="button"
-                              aria-label={`Reset link for ${label}`}
+                              aria-label={translate('people', 'resetFor', { label })}
                               disabled={busy}
                               onClick={() => handleReset(person)}
                             >
-                              Reset link
+                              {translate('people', 'resetLink')}
                             </button>
                           )}
                           {list.secondFactorIds.includes(person.id) && (
                             <button
                               type="button"
-                              aria-label={`Turn off two-step sign-in for ${label}`}
+                              aria-label={translate('people', 'twoStepOffFor', { label })}
                               disabled={busy}
                               onClick={() => handleResetSecondFactor(person)}
                             >
-                              Turn off two-step
+                              {translate('people', 'twoStepOff')}
                             </button>
                           )}
                           {person.status === 'disabled' ? (
                             <button
                               type="button"
-                              aria-label={`Reactivate ${label}`}
+                              aria-label={translate('people', 'reactivateNamed', { label })}
                               disabled={busy}
                               onClick={() => handleReactivate(person)}
                             >
-                              Reactivate
+                              {translate('people', 'reactivate')}
                             </button>
                           ) : (
                             <button
                               type="button"
-                              aria-label={confirming === person.id ? `Confirm deactivating ${label}` : `Deactivate ${label}`}
+                              aria-label={confirming === person.id ? translate('people', 'confirmNamed', { label }) : translate('people', 'deactivateNamed', { label })}
                               disabled={busy}
                               onClick={() => handleDeactivate(person)}
                             >
-                              {confirming === person.id ? 'Confirm deactivate' : 'Deactivate'}
+                              {confirming === person.id ? translate('people', 'confirmDeactivate') : translate('people', 'deactivate')}
                             </button>
                           )}
                         </div>
@@ -321,8 +322,7 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
         </div>
       )}
       <p className="hint">
-        Deactivating signs someone out everywhere and revokes their API keys and connected apps. What they did on any
-        lead stays. Reactivating lets them sign in again, but does not bring the keys back.
+        {translate('people', 'deactivateHint')}
       </p>
     </SettingsSection>
   )
@@ -333,10 +333,10 @@ function IdpNote({ list }: { list: PeopleList }) {
   if (list.invites && !list.rolesManagedByIdp) return null
   const parts: string[] = []
   if (!list.invites) {
-    parts.push('People sign in through your identity provider, and get an account here the first time they do.')
+    parts.push(translate('people', 'idp'))
   }
   if (list.rolesManagedByIdp) {
-    parts.push('Roles are managed by your identity provider: change one there. You can still deactivate someone here.')
+    parts.push(translate('people', 'idpRoles'))
   }
   return <p className="notice">{parts.join(' ')}</p>
 }
@@ -348,7 +348,7 @@ function IdpNote({ list }: { list: PeopleList }) {
  */
 function OneTimeLink({ link, onDismiss }: { link: ShownLink; onDismiss: () => void }) {
   const [copied, setCopied] = useState(false)
-  const what = link.purpose === 'invite' ? 'Invite link' : 'Reset link'
+  const what = link.purpose === 'invite' ? translate('people', 'inviteLink') : translate('people', 'resetLink')
 
   function copy() {
     // Absent on plain-http origins other than localhost; the box always works.
@@ -362,20 +362,20 @@ function OneTimeLink({ link, onDismiss }: { link: ShownLink; onDismiss: () => vo
     <div className="notice notice-ok new-key" role="status">
       <p>
         {link.purpose === 'invite'
-          ? `Send this link to ${link.email} by whatever channel you like. They set their own name and password with it.`
-          : `Send this link to ${link.email}. Using it sets a new password and signs them out everywhere.`}
+          ? translate('people', 'sendInvite', { email: link.email })
+          : translate('people', 'sendReset', { email: link.email })}
       </p>
       <label className="field">
         <span className="field-label">{`${what} for ${link.email}`}</span>
         <input className="new-key-secret" readOnly value={link.url} onFocus={(event) => event.target.select()} />
       </label>
-      <p className="hint">{`It works once, and expires ${formatDateTime(link.expiresAt)}. It is not shown again.`}</p>
+      <p className="hint">{translate('people', 'worksOnce', { date: formatDateTime(link.expiresAt) })}</p>
       <div className="settings-actions">
         <button type="button" onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? translate('people', 'copied') : translate('people', 'copy')}
         </button>
         <button type="button" onClick={onDismiss}>
-          Done
+          {translate('people', 'done')}
         </button>
       </div>
     </div>

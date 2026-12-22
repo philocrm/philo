@@ -162,7 +162,7 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
               void run(async () => (await updateView(changedOpened.id, { ...current })).id)
             }
           >
-            Save to “{changedOpened.name}”
+            {translate('views', 'saveTo', { name: changedOpened.name })}
           </button>
         )}
         {offerSave && editing === undefined && (

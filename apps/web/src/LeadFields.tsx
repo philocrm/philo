@@ -167,7 +167,7 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
                 <li key={suggestion.field}>
                   <span>
                     <strong>{suggestion.label}</strong>: {formatFieldValue(suggestion.value)}{' '}
-                    <span className="hint">from “{suggestion.quote}”</span>
+                    <span className="hint">{translate('fields', 'fromQuote', { quote: suggestion.quote })}</span>
                   </span>
                   <span className="row-actions">
                     <button type="button" onClick={() => applySuggestion(suggestion)}>
@@ -314,7 +314,7 @@ export function FieldInput({ field, draft, stored, issue, onChange }: FieldInput
       <span className="field-label">{field.label}</span>
       {input}
       {stored !== undefined && fitting(field, stored) === undefined && (
-        <span className="hint">Holds “{formatFieldValue(stored)}”, which no longer fits; see Other values.</span>
+        <span className="hint">{translate('fields', 'holdsStale', { value: formatFieldValue(stored) })}</span>
       )}
       {note}
     </label>

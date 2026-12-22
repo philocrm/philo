@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useState } from 'react'
 import {
   apiErrorMessage,
@@ -37,15 +38,15 @@ export function UnfiledEmail({ onSessionExpired }: UnfiledEmailProps) {
 
   return (
     <section className="screen">
-      <h1>Email</h1>
+      <h1>{translate('unfiled', 'email')}</h1>
       {waiting.length > 0 && (
         <>
-          <h2>Waiting for approval</h2>
+          <h2>{translate('unfiled', 'waiting')}</h2>
           <ol className="message-list">
             {waiting.map((draft) => (
               <li key={draft.id} className="message message-draft">
                 <p className="muted">
-                  For <Link to={`/leads/${draft.leadId}`}>lead #{draft.leadId}</Link> ·{' '}
+                  {translate('unfiled', 'for')} <Link to={`/leads/${draft.leadId}`}>{translate('unfiled', 'leadN', { id: draft.leadId ?? '' })}</Link> ·{' '}
                   {formatDateTime(draft.createdAt)}
                 </p>
                 <DraftControls message={draft} onChanged={drafts.refresh} />
@@ -54,10 +55,9 @@ export function UnfiledEmail({ onSessionExpired }: UnfiledEmailProps) {
           </ol>
         </>
       )}
-      <h2>Unfiled</h2>
+      <h2>{translate('unfiled', 'title')}</h2>
       <p className="muted">
-        Email sent to the inbox address on your reply domain that is not a reply to anything Philo sent. File each one
-        on its lead, or discard it. Anything left here is deleted after 30 days.
+        {translate('unfiled', 'intro')}
       </p>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -69,7 +69,7 @@ export function UnfiledEmail({ onSessionExpired }: UnfiledEmailProps) {
           {apiErrorMessage(queue.error)}
         </p>
       ) : queue.data === undefined ? null : messages.length === 0 ? (
-        <p className="empty">Nothing waiting to be filed.</p>
+        <p className="empty">{translate('unfiled', 'none')}</p>
       ) : (
         <ol className="message-list">
           {messages.map((message) => (
@@ -119,8 +119,8 @@ function UnfiledItem({ message, onDone, onError }: UnfiledItemProps) {
       <div className="message-head">
         <span className="message-subject">{message.subject === '' ? '(no subject)' : message.subject}</span>
         <span className="muted">
-          From {message.from} · {formatDateTime(message.sentAt ?? message.createdAt)}
-          {message.auto ? ' · automatic' : ''}
+          {translate('unfiled', 'fromWhen', { from: message.from, when: formatDateTime(message.sentAt ?? message.createdAt) })}
+          {message.auto ? ` · ${translate('unfiled', 'automatic')}` : ''}
         </span>
       </div>
       {sensitiveNotice(message.flags) !== undefined && (
@@ -128,13 +128,13 @@ function UnfiledItem({ message, onDone, onError }: UnfiledItemProps) {
       )}
       {message.flags.includes('unverified') && (
         <p className="notice notice-warn">
-          The sender's domain did not vouch for this email (DMARC), so it may not be from who it says.
+          {translate('unfiled', 'dmarc')}
         </p>
       )}
       <p className="message-body">{message.bodyText}</p>
       {message.attachments.length > 0 && (
         <div className="held-attachments">
-          <p className="muted">Attachments, added to the lead when you file this:</p>
+          <p className="muted">{translate('unfiled', 'attachments')}</p>
           <ul>
             {message.attachments.map((file) => (
               <li key={file.id}>
@@ -169,32 +169,32 @@ function UnfiledItem({ message, onDone, onError }: UnfiledItemProps) {
       )}
       <form
         className="field-row"
-        aria-label={`File “${message.subject}”`}
+        aria-label={translate('unfiled', 'fileNamed', { subject: message.subject })}
         onSubmit={(event) => {
           event.preventDefault()
           if (validTarget) void act(() => assignMessage(message.id, target))
         }}
       >
         <label className="field">
-          <span className="field-label">Lead number</span>
+          <span className="field-label">{translate('unfiled', 'leadNumber')}</span>
           <input inputMode="numeric" value={leadId} onChange={(event) => setLeadId(event.target.value.trim())} />
         </label>
         <div className="settings-actions">
           <button type="submit" disabled={busy || !validTarget}>
-            File on lead
+            {translate('unfiled', 'file')}
           </button>
           {confirmDiscard ? (
             <>
               <button type="button" className="danger" disabled={busy} onClick={() => void act(() => discardMessage(message.id))}>
-                Discard for good
+                {translate('unfiled', 'discardForGood')}
               </button>
               <button type="button" disabled={busy} onClick={() => setConfirmDiscard(false)}>
-                Keep
+                {translate('unfiled', 'keep')}
               </button>
             </>
           ) : (
             <button type="button" disabled={busy} onClick={() => setConfirmDiscard(true)}>
-              Discard
+              {translate('unfiled', 'discard')}
             </button>
           )}
         </div>

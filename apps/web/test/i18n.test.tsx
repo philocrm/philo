@@ -31,15 +31,44 @@ const TRANSLATED_SCREENS = [
   'LeadVisits.tsx',
   'StageColumn.tsx',
   'FunnelBoard.tsx',
+  'Desk.tsx',
+  'ChatSettings.tsx',
+  'AiSettings.tsx',
+  'SavedReplies.tsx',
+  'AiSearch.tsx',
+  'App.tsx',
+  'FunnelSwitcher.tsx',
+  'FunnelPicker.tsx',
+  'StageEmailPrompt.tsx',
+  'StageFieldPrompt.tsx',
+  'Settings.tsx',
+  'People.tsx',
+  'Reports.tsx',
+  'ServerStatus.tsx',
+  'BackupSettings.tsx',
+  'ApiKeys.tsx',
+  'AuditLog.tsx',
+  'UnfiledEmail.tsx',
+  'InstallHelper.tsx',
+  'AdOptOuts.tsx',
+  'TrackingSettings.tsx',
+  'GatewaySettings.tsx',
+  'ScheduleSettings.tsx',
+  'TelegramSettings.tsx',
+  'Webhooks.tsx',
+  'EmailTemplates.tsx',
+  'IntakeDetails.tsx',
 ]
 /** Words that are the same in every language. */
-const ALLOWED = new Set(['Philo', 'start_date'])
-/** TypeScript between a generic's `>` and the next `<`, which the text pattern can't tell from markup. */
-/** Text between a `>` and the next `<`, after any leading punctuation. */
-const MARKUP_TEXT = /(?<![=-])>\s*[,.;:!?]*\s*([A-Za-z][^<>{}]*?)\s*</g
+const ALLOWED = new Set(['Philo', 'start_date', 'Authorization', 'Bearer …'])
+/** Text between a `>` and the next `<`, after any leading punctuation. Code samples are left as written. */
+const MARKUP_TEXT = /(?<![=-])(?<!<code)>\s*[,.;:!?]*\s*([A-Za-z][^<>{}]*?)\s*</g
+/** A `{…}` with no markup inside: a value dropped into the sentence around it. */
+const EXPRESSION = /\{[^{}<>]*\}/g
 /** Comments, which hold prose that is never shown. */
 const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm
-const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b/
+/** Code, and example addresses and keys, which read the same in every language. */
+const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b|^https?:\/\/|^\S*[@:…]\S*$|^\S+\.\S+$/
 
 const slots = (message: Message) =>
   (typeof message === 'string' ? [message] : Object.values(message))
@@ -80,7 +109,12 @@ describe('catalogs', () => {
 describe('translated screens', () => {
   it('have no words typed straight into their markup', () => {
     for (const file of TRANSLATED_SCREENS) {
-      const source = readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8').replaceAll(COMMENT, '')
+      const source = readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8')
+        .replaceAll(COMMENT, '')
+        // Inner values first, so a sentence with a value in it reads as one piece of text.
+        .replaceAll(EXPRESSION, ' ')
+        .replaceAll(EXPRESSION, ' ')
+        .replaceAll(EXPRESSION, ' ')
       const text = [...source.matchAll(MARKUP_TEXT)].map((match) => match[1]!)
       const attributes = [
         ...source.matchAll(/\b(?:title|description|aria-label|ariaLabel|placeholder|label)="([^"]*[A-Za-z][^"]*)"/g),

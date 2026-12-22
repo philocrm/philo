@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -30,13 +31,10 @@ export function BackupSettings({ onSessionExpired }: { onSessionExpired: () => v
   useSessionGuard(settings.error, onSessionExpired)
 
   return (
-    <SettingsSection
-      title="Backups"
-      description="A backup is everything on this server in one file: leads, messages, files, settings and sign-in keys. Taken while Philo keeps running."
-    >
+    <SettingsSection title={translate('backups', 'title')} description={translate('backups', 'intro')}>
       {settings.data === undefined ? (
         settings.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(settings.error)}
@@ -78,8 +76,8 @@ function BackupForm({ initial, onChanged }: { initial: Settings; onChanged: (set
       onChanged(saved)
       setStatus(
         saved.enabled
-          ? `Saved. A backup runs every day at ${hourLabel(saved.hour)}.`
-          : 'Saved. Scheduled backups are off.',
+          ? translate('backups', 'savedOn', { hour: hourLabel(saved.hour) })
+          : translate('backups', 'savedOff'),
       )
     } catch (caught) {
       setError(caught)
@@ -100,29 +98,31 @@ function BackupForm({ initial, onChanged }: { initial: Settings; onChanged: (set
 
   const { last } = initial
   return (
-    <form className="panel settings-cards" aria-label="Backups" onSubmit={(event) => void handleSubmit(event)}>
-      <SettingsCard title="Where backups go" description="Set by whoever runs this server, not here.">
+    <form
+      className="panel settings-cards"
+      aria-label={translate('backups', 'title')}
+      onSubmit={(event) => void handleSubmit(event)}
+    >
+      <SettingsCard title={translate('backups', 'where')} description={translate('backups', 'targetHint')}>
         {initial.target === null ? (
-          <p className="notice">
-            This server has nowhere to put backups. Whoever runs it sets PHILO_BACKUP_DIR or PHILO_BACKUP_TARGET.
-          </p>
+          <p className="notice">{translate('backups', 'noTarget')}</p>
         ) : (
           <p>
             <code>{initial.target}</code>
           </p>
         )}
         <p className="hint">
-          Keep a copy away from this server too. To restore, start a fresh Philo and run{' '}
-          <code>philo import &lt;file&gt;</code>; <code>philo verify &lt;file&gt;</code> checks a copy first.
+          {translate('backups', 'restoreBefore')} <code>philo import &lt;file&gt;</code>;{' '}
+          <code>philo verify &lt;file&gt;</code> {translate('backups', 'restoreAfter')}
         </p>
       </SettingsCard>
-      <SettingsCard title="Schedule" description="Times are in the business's time zone.">
+      <SettingsCard title={translate('backups', 'schedule')} description={translate('backups', 'tz')}>
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          <span>Back up every day</span>
+          <span>{translate('backups', 'daily')}</span>
         </label>
         <label className="field">
-          <span className="field-label">At</span>
+          <span className="field-label">{translate('backups', 'at')}</span>
           <select value={hour} onChange={(event) => setHour(Number(event.target.value))}>
             {HOURS.map((one) => (
               <option key={one} value={one}>
@@ -132,12 +132,10 @@ function BackupForm({ initial, onChanged }: { initial: Settings; onChanged: (set
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Backups to keep</span>
+          <span className="field-label">{translate('backups', 'keep')}</span>
           <input type="number" min={1} max={90} value={keep} onChange={(event) => setKeep(event.target.value)} />
         </label>
-        <p className="hint">
-          A deleted lead stays in older backups until they are removed, so the number you keep is how long that takes.
-        </p>
+        <p className="hint">{translate('backups', 'keepHint')}</p>
         {error !== undefined && (
           <p className="notice notice-error" role="alert">
             {backupErrorMessage(error)}
@@ -150,7 +148,7 @@ function BackupForm({ initial, onChanged }: { initial: Settings; onChanged: (set
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
-            Save
+            {translate('common', 'save')}
           </button>
           <button
             type="button"
@@ -158,27 +156,30 @@ function BackupForm({ initial, onChanged }: { initial: Settings; onChanged: (set
             disabled={initial.running || initial.target === null}
             onClick={() => void backUpNow()}
           >
-            {initial.running ? 'Backing up…' : 'Back up now'}
+            {initial.running ? translate('backups', 'running') : translate('backups', 'now')}
           </button>
         </div>
       </SettingsCard>
-      <SettingsCard title="Backups held">
+      <SettingsCard title={translate('backups', 'held')}>
         {last !== null && (
           <p className={last.ok ? 'notice' : 'notice notice-error'} role="status">
             {last.ok
-              ? `Last backup ${formatDateTime(last.at)}: ${formatBytes(last.size ?? 0)}, checked.`
-              : `The last backup, ${formatDateTime(last.at)}, failed: ${last.error ?? 'unknown error'}`}
+              ? translate('backups', 'last', { date: formatDateTime(last.at), size: formatBytes(last.size ?? 0) })
+              : translate('backups', 'failed', {
+                  date: formatDateTime(last.at),
+                  error: last.error ?? translate('backups', 'unknownError'),
+                })}
           </p>
         )}
         {initial.listError !== null && (
           <p className="notice notice-error" role="alert">
-            Couldn&apos;t list the backups: {initial.listError}
+            {translate('backups', 'listFailed', { error: initial.listError })}
           </p>
         )}
         {initial.held.length === 0 ? (
-          <p className="empty">No backups yet.</p>
+          <p className="empty">{translate('backups', 'none')}</p>
         ) : (
-          <ul className="backup-list" aria-label="Backups held">
+          <ul className="backup-list" aria-label={translate('backups', 'held')}>
             {initial.held.map((entry) => (
               <li key={entry.name}>
                 <code>{entry.name}</code> · {formatBytes(entry.size)} · {formatDateTime(entry.at)}

@@ -90,7 +90,7 @@ describe('The desk', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(api.chatReplies).toEqual([{ chatId: 3, text: 'We ship everywhere.' }]))
 
-    fireEvent.click(screen.getByRole('button', { name: "I've got this" }))
+    fireEvent.click(screen.getByRole('button', { name: "I’ve got this" }))
     expect(await screen.findByRole('button', { name: 'Let go' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close chat' }))

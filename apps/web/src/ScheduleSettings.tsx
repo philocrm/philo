@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { fetchScheduleSettings, settingsErrorMessage, updateScheduleSettings, type ScheduleSettings as Schedule } from './api.ts'
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
@@ -31,9 +32,9 @@ export function ScheduleSettings({ onSessionExpired }: { onSessionExpired: () =>
 
   if (settings.data !== undefined) return <ScheduleForm initial={settings.data} onSaved={settings.set} />
   return (
-    <SettingsSection title="Time zone">
+    <SettingsSection title={translate('schedule', 'timezone')}>
       {settings.error === undefined ? (
-        <p className="empty">Loading…</p>
+        <p className="empty">{translate('common', 'loading')}</p>
       ) : (
         <p className="notice notice-error" role="alert">
           {settingsErrorMessage(settings.error)}
@@ -71,8 +72,8 @@ function ScheduleForm({ initial, onSaved }: { initial: Schedule; onSaved: (setti
   const unsaved = timezone !== initial.timezone || digestHour !== initial.digestHour
   return (
     <SettingsSection
-      title="Time zone"
-      description="The business's clock: it decides which follow-ups are due today, and when the daily digest goes out."
+      title={translate('schedule', 'timezone')}
+      description={translate('schedule', 'intro')}
     >
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -81,20 +82,20 @@ function ScheduleForm({ initial, onSaved }: { initial: Schedule; onSaved: (setti
       )}
       {saved && !unsaved && (
         <p className="notice notice-ok" role="status">
-          Saved.
+          {translate('common', 'saved')}
         </p>
       )}
-      <form className="panel settings-cards" aria-label="Time zone" onSubmit={handleSave}>
+      <form className="panel settings-cards" aria-label={translate('schedule', 'timezone')} onSubmit={handleSave}>
         <SettingsCard
-          title="Time zone"
+          title={translate('schedule', 'timezone')}
           description={
             initial.timezone === 'UTC' && unsaved
-              ? 'Still the default, UTC. This browser\'s zone is filled in: save to use it.'
-              : 'Next-step dates are kept as written; this only changes when they fall due.'
+              ? translate('schedule', 'default')
+              : translate('schedule', 'kept')
           }
         >
           <label className="field">
-            <span className="field-label">Zone</span>
+            <span className="field-label">{translate('schedule', 'zone')}</span>
             <select value={timezone} onChange={(event) => setTimezone(event.target.value)}>
               {zoneOptions(timezone).map((zone) => (
                 <option key={zone} value={zone}>
@@ -105,11 +106,11 @@ function ScheduleForm({ initial, onSaved }: { initial: Schedule; onSaved: (setti
           </label>
         </SettingsCard>
         <SettingsCard
-          title="Daily digest"
-          description="When the day's due follow-ups are emailed and pushed to everyone who has not turned the digest off. Nothing is sent on a day with nothing due."
+          title={translate('schedule', 'digest')}
+          description={translate('schedule', 'digestHint')}
         >
           <label className="field">
-            <span className="field-label">Send at</span>
+            <span className="field-label">{translate('schedule', 'sendAt')}</span>
             <select value={String(digestHour)} onChange={(event) => setDigestHour(Number(event.target.value))}>
               {Array.from({ length: 24 }, (_, hour) => (
                 <option key={hour} value={String(hour)}>
@@ -121,7 +122,7 @@ function ScheduleForm({ initial, onSaved }: { initial: Schedule; onSaved: (setti
         </SettingsCard>
         <div className="form-footer">
           <button type="submit" disabled={busy || !unsaved}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? translate('common', 'saving') : translate('common', 'save')}
           </button>
         </div>
       </form>

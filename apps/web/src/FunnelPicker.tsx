@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { fetchFunnels, type FunnelRecord } from './api.ts'
 import { useResource, type Resource } from './useResource.ts'
@@ -90,7 +91,7 @@ export function FunnelPicker({ funnels, selected, onChange, disabled = false }: 
   if (funnels.length < 2) return null
   return (
     <label className="field">
-      <span className="field-label">Funnel</span>
+      <span className="field-label">{translate('funnelSwitcher', 'funnel')}</span>
       <select
         value={selected === undefined ? '' : String(selected)}
         disabled={disabled}

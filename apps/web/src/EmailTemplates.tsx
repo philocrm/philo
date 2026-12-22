@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   deleteEmailTemplate,
@@ -23,15 +24,9 @@ import { useResource, useSessionGuard } from './useResource.ts'
  * switch it off. Stage emails are labelled from their stage (`labelOf`), and
  * an unknown trigger falls back to its own name rather than vanishing.
  */
-const TEMPLATE_LABELS: Record<string, { title: string; when: string }> = {
-  new_lead_notify: {
-    title: 'New lead notification',
-    when: "Sent as soon as a lead arrives, to the funnel's notification recipients — every admin, unless the funnel names its own.",
-  },
-  new_lead_ack: {
-    title: 'Applicant acknowledgment',
-    when: 'Sent to the lead, when they left an email address. Replies go to your reply-to address.',
-  },
+const TEMPLATE_LABELS: Record<string, { title: TranslationKey<'templates'>; when: TranslationKey<'templates'> }> = {
+  new_lead_notify: { title: 'notifyTitle', when: 'notifyWhen' },
+  new_lead_ack: { title: 'ackTitle', when: 'ackWhen' },
 }
 
 /** The variables a template may use — DESIGN.md (Email). Anything else renders empty. */
@@ -56,14 +51,13 @@ function stageIdOf(trigger: string): number | undefined {
 
 function labelOf(trigger: string, stages: StageRecord[]): { title: string; when: string } {
   const stageId = stageIdOf(trigger)
-  if (stageId === undefined) return TEMPLATE_LABELS[trigger] ?? { title: trigger, when: '' }
-  const name = stages.find((stage) => stage.id === stageId)?.name ?? `Stage ${stageId}`
-  return {
-    title: `${name} stage email`,
-    when:
-      `Offered to whoever moves a lead into ${name}, with a preview; it goes to the lead only if they ` +
-      'choose to send it. A stage rule never sends it. Replies go to your reply-to address.',
+  if (stageId === undefined) {
+    const known = TEMPLATE_LABELS[trigger]
+    if (known === undefined) return { title: trigger, when: '' }
+    return { title: translate('templates', known.title), when: translate('templates', known.when) }
   }
+  const name = stages.find((stage) => stage.id === stageId)?.name ?? translate('templates', 'stageN', { id: stageId })
+  return { title: translate('templates', 'stageTitle', { name }), when: translate('templates', 'stageWhen', { name }) }
 }
 
 /** A stage email added on this screen and not saved yet. */
@@ -108,10 +102,10 @@ export function EmailTemplates({ funnelId, onSessionExpired }: EmailTemplatesPro
   }
 
   return (
-    <SettingsSection title="Email templates">
+    <SettingsSection title={translate('templates', 'title')}>
       {templates.data === undefined || templates.loading ? (
         error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {settingsErrorMessage(error)}
@@ -142,9 +136,9 @@ export function EmailTemplates({ funnelId, onSessionExpired }: EmailTemplatesPro
           {free.length > 0 && (
             <div className="panel template-add">
               <label className="field">
-                <span className="field-label">Add an email for a stage</span>
+                <span className="field-label">{translate('templates', 'addStage')}</span>
                 <select value={adding} onChange={(event) => setAdding(event.target.value)}>
-                  <option value="">Choose a stage…</option>
+                  <option value="">{translate('templates', 'chooseStage')}</option>
                   {free.map((stage) => (
                     <option key={stage.id} value={String(stage.id)}>
                       {stage.name}
@@ -153,10 +147,10 @@ export function EmailTemplates({ funnelId, onSessionExpired }: EmailTemplatesPro
                 </select>
               </label>
               <button type="button" disabled={adding === ''} onClick={handleAdd}>
-                Add stage email
+                {translate('templates', 'addStageButton')}
               </button>
               <p className="hint">
-                Whoever moves a lead into that stage is asked whether to send it. Nothing is sent without that yes.
+                {translate('templates', 'addHint')}
               </p>
             </div>
           )}
@@ -232,7 +226,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
       // A preview describes the boxes it was taken from. Leaving one up next to
       // "Template saved." would let it be read as a picture of what was stored.
       setPreview(undefined)
-      return 'Template saved.'
+      return translate('templates', 'saved')
     })
   }
 
@@ -242,7 +236,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
       // than an error next to the output of the source it replaced.
       setPreview(undefined)
       setPreview(await previewEmailTemplate(template.trigger, draft(), funnelId))
-      return 'Preview updated.'
+      return translate('templates', 'previewUpdated')
     })
   }
 
@@ -268,7 +262,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
     void run(async () => {
       // Started from the body's source, so every {{variable}} is still in it.
       setTextBody((madeText ?? (await makeText())).generatedTextSource)
-      return 'Editing the plain text. It is sent as written once you save.'
+      return translate('templates', 'editingText')
     })
   }
 
@@ -289,12 +283,12 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
     void run(async () => {
       await deleteEmailTemplate(template.trigger, funnelId)
       onDeleted()
-      return 'Deleted.'
+      return translate('templates', 'deleted')
     })
   }
 
   function handleTest() {
-    void run(async () => `Test email sent to ${await sendTemplateTestEmail(template.trigger, draft(), funnelId)}.`)
+    void run(async () => translate('templates', 'testSent', { to: await sendTemplateTestEmail(template.trigger, draft(), funnelId) }))
   }
 
   return (
@@ -320,10 +314,10 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />
-          <span>Send this email</span>
+          <span>{translate('templates', 'send')}</span>
         </label>
         <label className="field">
-          <span className="field-label">Subject</span>
+          <span className="field-label">{translate('templates', 'subject')}</span>
           <input
             value={subject}
             maxLength={MAX_TEMPLATE_SUBJECT_LENGTH}
@@ -332,7 +326,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
           />
         </label>
         <div className="template-parts">
-          <div className="template-tabs" role="tablist" aria-label="Body">
+          <div className="template-tabs" role="tablist" aria-label={translate('templates', 'body')}>
             <button
               type="button"
               role="tab"
@@ -341,7 +335,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
               aria-controls={`${template.trigger}-panel`}
               onClick={() => showTab('html')}
             >
-              HTML
+              {translate('templates', 'html')}
             </button>
             <button
               type="button"
@@ -351,7 +345,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
               aria-controls={`${template.trigger}-panel`}
               onClick={() => showTab('text')}
             >
-              Plain text
+              {translate('templates', 'plain')}
             </button>
           </div>
           <div
@@ -362,7 +356,7 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
           >
             {tab === 'html' ? (
               <label className="field">
-                <span className="field-label">Body (HTML)</span>
+                <span className="field-label">{translate('templates', 'bodyHtml')}</span>
                 <textarea
                   className="template-body"
                   value={body}
@@ -374,27 +368,30 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
             ) : textBody === null ? (
               <>
                 <p className="hint">
-                  Every email goes with a plain-text copy, for spam filters and text-only mail apps. This one is
-                  made from the HTML body each time it is sent, with links written out. Shown for the{' '}
-                  {madeText?.leadId == null ? 'sample lead' : `lead #${madeText.leadId}`}.
+                  {translate('templates', 'plainCopy', {
+                    lead:
+                      madeText?.leadId == null
+                        ? translate('templates', 'sampleLead')
+                        : translate('templates', 'leadN', { id: madeText.leadId }),
+                  })}
                 </p>
                 {madeText === undefined ? (
-                  <p className="empty">Making the text…</p>
+                  <p className="empty">{translate('templates', 'making')}</p>
                 ) : (
-                  <pre className="template-text" aria-label="Plain text as sent">
+                  <pre className="template-text" aria-label={translate('templates', 'asSent')}>
                     {madeText.text}
                   </pre>
                 )}
                 <div>
                   <button type="button" disabled={busy} onClick={handleEditText}>
-                    Edit plain text
+                    {translate('templates', 'editPlain')}
                   </button>
                 </div>
               </>
             ) : (
               <>
                 <label className="field">
-                  <span className="field-label">Plain text</span>
+                  <span className="field-label">{translate('templates', 'plain')}</span>
                   <textarea
                     className="template-body"
                     value={textBody}
@@ -404,12 +401,11 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
                   />
                 </label>
                 <p className="hint">
-                  Sent as written beside the HTML, with the same variables. Not HTML: tags show as typed. Edits to
-                  the HTML body no longer change it.
+                  {translate('templates', 'plainHint')}
                 </p>
                 <div>
                   <button type="button" className="link-button" disabled={busy} onClick={handleUseMadeText}>
-                    Make it from the HTML again
+                    {translate('templates', 'remake')}
                   </button>
                 </div>
               </>
@@ -417,12 +413,12 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
           </div>
         </div>
         <label className="field template-lead">
-          <span className="field-label">Preview against lead</span>
+          <span className="field-label">{translate('templates', 'previewAgainst')}</span>
           <input
             type="number"
             min={1}
             value={leadId}
-            placeholder="Sample lead"
+            placeholder={translate('templates', 'sample')}
             onChange={(event) => setLeadId(event.target.value)}
           />
         </label>
@@ -430,20 +426,20 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
 
       <div className="settings-actions">
         <button type="submit" disabled={busy}>
-          {busy ? 'Working…' : 'Save template'}
+          {busy ? translate('templates', 'working') : translate('templates', 'saveTemplate')}
         </button>
         <button type="button" disabled={busy} onClick={handlePreview}>
-          Preview
+          {translate('templates', 'preview')}
         </button>
         <button type="button" disabled={busy} onClick={handleTest}>
-          Send test to me
+          {translate('templates', 'testMe')}
         </button>
         {onDeleted !== undefined && (
           <button type="button" className="link-button" disabled={busy} onClick={handleDelete}>
-            {saved ? 'Delete' : 'Discard'}
+            {saved ? translate('templates', 'delete') : translate('templates', 'discard')}
           </button>
         )}
-        <span className="hint">Preview and test-send use the boxes above, saved or not.</span>
+        <span className="hint">{translate('templates', 'previewHint')}</span>
       </div>
 
       {preview !== undefined && <Preview preview={preview} title={label.title} />}
@@ -454,18 +450,18 @@ function TemplateEditor({ template, funnelId, label, onDeleted }: TemplateEditor
 function Preview({ preview, title }: { preview: EmailTemplatePreview; title: string }) {
   return (
     <div className="template-preview">
-      <p className="field-label">Subject</p>
+      <p className="field-label">{translate('templates', 'subject')}</p>
       <p className="preview-subject">{preview.subject}</p>
-      <p className="field-label">Body</p>
+      <p className="field-label">{translate('templates', 'body')}</p>
       <PreviewFrame html={preview.body} title={`${title} preview`} />
-      <p className="field-label">Plain text{preview.textGenerated ? ' (made from the HTML)' : ''}</p>
-      <pre className="template-text" aria-label={`${title} plain text`}>
+      <p className="field-label">{preview.textGenerated ? translate('templates', 'plainMade') : translate('templates', 'plain')}</p>
+      <pre className="template-text" aria-label={translate('templates', 'plainTitle', { title })}>
         {preview.text}
       </pre>
       <p className="hint">
         {preview.leadId === null
-          ? 'Rendered against a sample lead.'
-          : `Rendered against lead #${preview.leadId}.`}
+          ? translate('templates', 'renderedSample')
+          : translate('templates', 'renderedLead', { id: preview.leadId })}
       </p>
     </div>
   )

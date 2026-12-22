@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -10,15 +11,15 @@ import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
 const ANSWER_POLICY: { value: Settings['answerPolicy']; label: string }[] = [
-  { value: 'people', label: 'People only' },
-  { value: 'ai_draft', label: 'People, with AI suggesting replies' },
-  { value: 'ai_live', label: 'AI answers first and hands off to a person' },
+  { value: 'people', label: translate('chatSettings', 'people') },
+  { value: 'ai_draft', label: translate('chatSettings', 'aiDraft') },
+  { value: 'ai_live', label: translate('chatSettings', 'aiLive') },
 ]
 
 const ASK_CONTACT: { value: Settings['askContact']; label: string }[] = [
-  { value: 'after_first', label: 'After their first message' },
-  { value: 'before', label: 'Before they can write' },
-  { value: 'never', label: 'Never: people ask in the chat' },
+  { value: 'after_first', label: translate('chatSettings', 'askAfter') },
+  { value: 'before', label: translate('chatSettings', 'askBefore') },
+  { value: 'never', label: translate('chatSettings', 'askNever') },
 ]
 
 /**
@@ -32,12 +33,12 @@ export function ChatSettings({ onSessionExpired }: { onSessionExpired: () => voi
 
   return (
     <SettingsSection
-      title="Website chat"
-      description="A chat button on your website. Visitors write to you here; once they leave an email or phone number they become a lead, and the chat moves onto the lead."
+      title={translate('chatSettings', 'title')}
+      description={translate('chatSettings', 'intro')}
     >
       {settings.data === undefined ? (
         settings.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(settings.error)}
@@ -83,7 +84,7 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
       })
       onSaved(saved)
       setOrigins(saved.origins.join('\n'))
-      setStatus(saved.enabled ? 'Saved. The chat button shows on your sites.' : 'Saved. Chat is off.')
+      setStatus(saved.enabled ? translate('chatSettings', 'savedOn') : translate('chatSettings', 'savedOff'))
     } catch (caught) {
       setError(caught)
     } finally {
@@ -101,27 +102,27 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
   }
 
   return (
-    <form className="panel settings-cards" aria-label="Website chat" onSubmit={(event) => void handleSubmit(event)}>
+    <form className="panel settings-cards" aria-label={translate('chatSettings', 'title')} onSubmit={(event) => void handleSubmit(event)}>
       <SettingsCard
-        title="Script"
-        description="Paste this on every page that should show the chat button, before </body>."
+        title={translate('chatSettings', 'script')}
+        description={translate('chatSettings', 'paste')}
       >
         <pre className="tracking-tag">
           <code>{initial.scriptTag}</code>
         </pre>
         <div className="settings-actions">
           <button type="button" className="secondary" onClick={() => void copyTag()}>
-            {copied ? 'Copied' : 'Copy the script tag'}
+            {copied ? translate('chatSettings', 'copied') : translate('chatSettings', 'copy')}
           </button>
         </div>
       </SettingsCard>
-      <SettingsCard title="Chat" description="The button answers only on the sites listed here.">
+      <SettingsCard title={translate('chatSettings', 'chat')} description={translate('chatSettings', 'sitesHint')}>
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          <span>Show the chat button</span>
+          <span>{translate('chatSettings', 'show')}</span>
         </label>
         <label className="field">
-          <span className="field-label">Your sites, one per line (empty: the website tracking sites)</span>
+          <span className="field-label">{translate('chatSettings', 'sites')}</span>
           <textarea
             rows={3}
             value={origins}
@@ -130,16 +131,16 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           />
         </label>
         <label className="field">
-          <span className="field-label">Greeting</span>
+          <span className="field-label">{translate('chatSettings', 'greeting')}</span>
           <input
             value={greeting}
             maxLength={300}
-            placeholder="Hi! How can we help?"
+            placeholder={translate('chatSettings', 'greetingExample')}
             onChange={(event) => setGreeting(event.target.value)}
           />
         </label>
         <label className="field">
-          <span className="field-label">Ask for a name and email or phone</span>
+          <span className="field-label">{translate('chatSettings', 'askContact')}</span>
           <select value={askContact} onChange={(event) => setAskContact(event.target.value as Settings['askContact'])}>
             {ASK_CONTACT.map((option) => (
               <option key={option.value} value={option.value}>
@@ -149,11 +150,11 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Keep chats with people who never became leads for (days)</span>
+          <span className="field-label">{translate('chatSettings', 'keepDays')}</span>
           <input type="number" min={1} max={90} value={days} onChange={(event) => setDays(event.target.value)} />
         </label>
         <label className="field">
-          <span className="field-label">Who answers</span>
+          <span className="field-label">{translate('chatSettings', 'whoAnswers')}</span>
           <select value={policy} onChange={(event) => setPolicy(event.target.value as Settings['answerPolicy'])}>
             {ANSWER_POLICY.map((option) => (
               <option key={option.value} value={option.value}>
@@ -165,18 +166,15 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
         {policy !== 'people' && (
           <>
             <p className="muted">
-              The AI uses the model under Settings → AI. It answers only from the notes below, your saved replies and
-              booking links, never from a lead&apos;s details. In &quot;answers first&quot;, it hands the chat to a person
-              when it isn&apos;t sure, when the visitor asks for one, or after six answers, and stops once anyone
-              replies.
+              {translate('chatSettings', 'aiHint')}
             </p>
             <label className="field">
-              <span className="field-label">What the AI may answer from</span>
+              <span className="field-label">{translate('chatSettings', 'notes')}</span>
               <textarea
                 rows={5}
                 maxLength={4000}
                 value={notes}
-                placeholder="Opening hours, prices, service area, policies…"
+                placeholder={translate('chatSettings', 'notesExample')}
                 onChange={(event) => setNotes(event.target.value)}
               />
             </label>
@@ -194,7 +192,7 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
-            Save
+            {translate('common', 'save')}
           </button>
         </div>
       </SettingsCard>

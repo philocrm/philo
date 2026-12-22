@@ -1,17 +1,18 @@
+import { translate } from './i18n/index.ts'
 import { useState } from 'react'
 import { HONEYPOT_FIELD, type FunnelForm } from './api.ts'
 
 /** A form a website can paste in as-is, posting straight to this funnel. */
 export function sampleForm(intakeUrl: string): string {
   return `<form method="post" action="${intakeUrl}">
-  <input name="name" placeholder="Your name">
-  <input name="email" type="email" placeholder="Email">
-  <input name="phone" type="tel" placeholder="Phone">
+  <input name="name" placeholder="${translate('intake', 'sampleName')}">
+  <input name="email" type="email" placeholder="${translate('intake', 'sampleEmail')}">
+  <input name="phone" type="tel" placeholder="${translate('intake', 'samplePhone')}">
   <!-- Any other field is kept with the lead, under its own name. -->
   <textarea name="message"></textarea>
   <!-- Spam trap: hidden from people, filled in by bots. Leave it empty. -->
   <input name="${HONEYPOT_FIELD}" tabindex="-1" autocomplete="off" style="display:none">
-  <button type="submit">Send</button>
+  <button type="submit">${translate('intake', 'sampleSend')}</button>
 </form>`
 }
 
@@ -93,7 +94,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
   return (
     <button type="button" aria-label={label} onClick={copy}>
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? translate('intake', 'copied') : translate('intake', 'copy')}
     </button>
   )
 }
@@ -109,34 +110,32 @@ export function IntakeDetails({ form }: { form: FunnelForm }) {
   return (
     <div className="intake">
       <div className="field">
-        <span className="field-label">Intake URL</span>
+        <span className="field-label">{translate('intake', 'intakeUrl')}</span>
         <div className="copy-row">
           <code className="intake-url">{form.intakeUrl}</code>
-          <CopyButton text={form.intakeUrl} label={`Copy the ${form.name} intake URL`} />
+          <CopyButton text={form.intakeUrl} label={translate('intake', 'copyUrl', { name: form.name })} />
         </div>
       </div>
       <p className="hint">
-        Point a website form at this URL with <code>POST</code>, as a plain HTML form or as JSON. Philo
-        reads <code>name</code> (or <code>first_name</code> and <code>last_name</code>),{' '}
-        <code>email</code> and <code>phone</code>, needs at least one of the last two, and keeps every
-        other field with the lead. A filled-in <code>{HONEYPOT_FIELD}</code> field marks it as spam.
+        {translate('intake', 'pointA')} <code>POST</code>
+        {translate('intake', 'pointB')} <code>name</code> {translate('intake', 'or')} <code>first_name</code>{' '}
+        {translate('intake', 'and')} <code>last_name</code>), <code>email</code> {translate('intake', 'and')}{' '}
+        <code>phone</code>
+        {translate('intake', 'pointC')} <code>{HONEYPOT_FIELD}</code> {translate('intake', 'pointD')}
       </p>
       <details>
-        <summary>Sample form</summary>
+        <summary>{translate('intake', 'sampleForm')}</summary>
         <pre className="intake-sample">{sample}</pre>
-        <CopyButton text={sample} label={`Copy the ${form.name} sample form`} />
+        <CopyButton text={sample} label={translate('intake', 'copySample', { name: form.name })} />
       </details>
       <details>
-        <summary>Where leads come from</summary>
+        <summary>{translate('intake', 'whereFrom')}</summary>
         <p className="hint">
-          Paste this script on every page of your website, before the closing <code>{'</body>'}</code>, to
-          record each lead&apos;s campaign (UTM tags), ad click id and the name of the site that sent them.
-          It sets no cookies, keeps what it found only in the visitor&apos;s open tab, and sends it only
-          with their form. Whether it needs the visitor&apos;s consent first depends on the law where you
-          operate, as with any ad tag.
+          {translate('intake', 'scriptA')} <code>{'</body>'}</code>
+          {translate('intake', 'scriptB')}
         </p>
         <pre className="intake-sample">{script}</pre>
-        <CopyButton text={script} label={`Copy the ${form.name} attribution script`} />
+        <CopyButton text={script} label={translate('intake', 'copyScript', { name: form.name })} />
       </details>
     </div>
   )

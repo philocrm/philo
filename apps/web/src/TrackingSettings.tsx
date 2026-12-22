@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -20,13 +21,10 @@ export function TrackingSettings({ onSessionExpired }: { onSessionExpired: () =>
   useSessionGuard(settings.error, onSessionExpired)
 
   return (
-    <SettingsSection
-      title="Website tracking"
-      description="See which pages a lead viewed on your website, before and after they got in touch. Visits stay on this server. Browsers that ask not to be tracked are not."
-    >
+    <SettingsSection title={translate('tracking', 'title')} description={translate('tracking', 'intro')}>
       {settings.data === undefined ? (
         settings.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(settings.error)}
@@ -64,7 +62,7 @@ function TrackingForm({ initial, onSaved }: { initial: Settings; onSaved: (setti
       })
       onSaved(saved)
       setOrigins(saved.origins.join('\n'))
-      setStatus(saved.enabled ? 'Saved. Page views from these sites are recorded.' : 'Saved. Tracking is off.')
+      setStatus(saved.enabled ? translate('tracking', 'savedOn') : translate('tracking', 'savedOff'))
     } catch (caught) {
       setError(caught)
     } finally {
@@ -82,32 +80,34 @@ function TrackingForm({ initial, onSaved }: { initial: Settings; onSaved: (setti
   }
 
   return (
-    <form className="panel settings-cards" aria-label="Website tracking" onSubmit={(event) => void handleSubmit(event)}>
-      <SettingsCard
-        title="Script"
-        description="Paste this on every page of your site, before </body>. It also fills ad and source details into forms that post to Philo, even with tracking off."
-      >
+    <form
+      className="panel settings-cards"
+      aria-label={translate('tracking', 'title')}
+      onSubmit={(event) => void handleSubmit(event)}
+    >
+      <SettingsCard title={translate('tracking', 'script')} description={translate('tracking', 'scriptHint')}>
         <pre className="tracking-tag">
           <code>{initial.scriptTag}</code>
         </pre>
         <div className="settings-actions">
           <button type="button" className="secondary" onClick={() => void copyTag()}>
-            {copied ? 'Copied' : 'Copy the script tag'}
+            {copied ? translate('tracking', 'copied') : translate('tracking', 'copy')}
           </button>
         </div>
         <p className="hint">
-          If your site asks visitors for consent first, add data-consent=&quot;wait&quot; to the tag and call
-          philo(&apos;consent&apos;) once they agree. In a stage email or follow-up step, {'{{track_link "https://…"}}'}{' '}
-          makes a link that joins the visit to the lead.
+          {translate('tracking', 'consentA')} <code>data-consent=&quot;wait&quot;</code>{' '}
+          {translate('tracking', 'consentB')} <code>philo(&apos;consent&apos;)</code>{' '}
+          {translate('tracking', 'consentC')} <code>{'{{track_link "https://…"}}'}</code>{' '}
+          {translate('tracking', 'consentD')}
         </p>
       </SettingsCard>
-      <SettingsCard title="Tracking" description="Philo records page views only from the sites listed here.">
+      <SettingsCard title={translate('tracking', 'tracking')} description={translate('tracking', 'sitesHint')}>
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          <span>Record page views</span>
+          <span>{translate('tracking', 'record')}</span>
         </label>
         <label className="field">
-          <span className="field-label">Your sites, one per line</span>
+          <span className="field-label">{translate('tracking', 'sites')}</span>
           <textarea
             rows={3}
             value={origins}
@@ -116,7 +116,7 @@ function TrackingForm({ initial, onSaved }: { initial: Settings; onSaved: (setti
           />
         </label>
         <label className="field">
-          <span className="field-label">Keep visits by people who never became leads for (days)</span>
+          <span className="field-label">{translate('tracking', 'keepDays')}</span>
           <input type="number" min={1} max={365} value={days} onChange={(event) => setDays(event.target.value)} />
         </label>
         {error !== undefined && (
@@ -131,7 +131,7 @@ function TrackingForm({ initial, onSaved }: { initial: Settings; onSaved: (setti
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
-            Save
+            {translate('common', 'save')}
           </button>
         </div>
       </SettingsCard>

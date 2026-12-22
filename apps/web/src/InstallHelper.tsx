@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { isIosSafari, isStandalone } from './install.ts'
 import { Link } from './router.tsx'
 
@@ -10,13 +11,12 @@ export function InstallHelper() {
   if (isStandalone()) {
     return (
       <section className="screen">
-        <h1>Install Philo</h1>
+        <h1>{translate('install', 'title')}</h1>
         <p className="empty">
-          Philo is already installed — you are looking at the installed app. Notifications can be
-          turned on from here once push lands.
+          {translate('install', 'installed')}
         </p>
         <p>
-          <Link to="/">Back to leads</Link>
+          <Link to="/">{translate('install', 'back')}</Link>
         </p>
       </section>
     )
@@ -24,10 +24,10 @@ export function InstallHelper() {
 
   return (
     <section className="screen">
-      <h1>Install Philo</h1>
+      <h1>{translate('install', 'title')}</h1>
       {isIosSafari() ? <IosSteps /> : <GenericSteps />}
       <p>
-        <Link to="/">Back to leads</Link>
+        <Link to="/">{translate('install', 'back')}</Link>
       </p>
     </section>
   )
@@ -37,24 +37,22 @@ function IosSteps() {
   return (
     <div className="panel">
       <p>
-        On iPhone and iPad, Philo has to be added to the Home Screen before it can open full screen
-        or send notifications. Safari does this from the Share menu.
+        {translate('install', 'iosIntro')}
       </p>
       <ol className="steps">
         <li>
-          Tap <strong>Share</strong> in the Safari toolbar — the square with an arrow pointing up.
+          {translate('install', 'tap')} <strong>{translate('install', 'share')}</strong> {translate('install', 'shareWhere')}
         </li>
         <li>
-          Scroll down and tap <strong>Add to Home Screen</strong>.
+          {translate('install', 'scrollTap')} <strong>{translate('install', 'addHome')}</strong>.
         </li>
         <li>
-          Tap <strong>Add</strong>. Philo appears on the Home Screen with the other apps.
+          {translate('install', 'tap')} <strong>{translate('install', 'add')}</strong>. {translate('install', 'appears')}
         </li>
-        <li>Open Philo from that icon from now on, and sign in once more.</li>
+        <li>{translate('install', 'openIcon')}</li>
       </ol>
       <p className="muted">
-        Notifications only reach the Home Screen app, never a Safari tab — and in the EU, Apple
-        turns off web app notifications entirely.
+        {translate('install', 'iosNote')}
       </p>
     </div>
   )
@@ -64,13 +62,11 @@ function GenericSteps() {
   return (
     <div className="panel">
       <p>
-        Philo can be installed as an app on this device. Your browser offers this itself: look for
-        an install icon in the address bar, or <strong>Install app</strong> /{' '}
-        <strong>Add to Home screen</strong> in its menu.
+        {translate('install', 'genericA')} <strong>{translate('install', 'installApp')}</strong> /{' '}
+        <strong>{translate('install', 'addHomeScreen')}</strong> {translate('install', 'inMenu')}
       </p>
       <p className="muted">
-        Installing is optional here — Philo works the same in a tab. It gets you an icon, a window
-        of its own, and a place for notifications to land.
+        {translate('install', 'optional')}
       </p>
     </div>
   )

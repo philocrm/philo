@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { addSuppression, deleteSuppression, fetchSuppressions, suppressionErrorMessage, type ConversionSuppression } from './api.ts'
 import { formatDateTime } from './format.ts'
@@ -44,7 +45,7 @@ export function AdOptOuts({ onSessionExpired }: AdOptOutsProps) {
     void run(async () => {
       await addSuppression(entry.includes('@') ? { email: entry } : { phone: entry })
       setValue('')
-      setStatus('Added. Nothing more will be sent to ad platforms for it.')
+      setStatus(translate('optOuts', 'added'))
       list.reload()
     })
   }
@@ -62,8 +63,8 @@ export function AdOptOuts({ onSessionExpired }: AdOptOutsProps) {
 
   return (
     <SettingsSection
-      title="Ad opt-outs"
-      description="People who asked not to be shared with ad platforms. No conversion is sent for a lead with a listed email or phone, on any funnel, whatever its consent answer, and an entry stays after the lead is deleted. Philo keeps only a hash of each, so the list cannot show whose it is. Anyone can add a lead from its page."
+      title={translate('optOuts', 'title')}
+      description={translate('optOuts', 'intro')}
     >
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -76,63 +77,63 @@ export function AdOptOuts({ onSessionExpired }: AdOptOutsProps) {
         </p>
       )}
 
-      <form className="panel" aria-label="Add an opt-out" onSubmit={handleAdd}>
+      <form className="panel" aria-label={translate('optOuts', 'addTitle')} onSubmit={handleAdd}>
         <div className="field-row field-row-end">
           <label className="field field-grow">
-            <span className="field-label">Email or phone</span>
+            <span className="field-label">{translate('optOuts', 'emailOrPhone')}</span>
             <input
               value={value}
               autoComplete="off"
-              placeholder="name@example.com or +1 650 555 1212"
+              placeholder={translate('optOuts', 'example')}
               onChange={(event) => setValue(event.target.value)}
             />
           </label>
           <button type="submit" disabled={busy || value.trim() === ''}>
-            {busy ? 'Working…' : 'Add'}
+            {busy ? translate('optOuts', 'working') : translate('optOuts', 'add')}
           </button>
         </div>
       </form>
 
       {list.data === undefined ? (
         list.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {suppressionErrorMessage(list.error)}
           </p>
         )
       ) : list.data.length === 0 ? (
-        <p className="empty">Nobody has opted out yet.</p>
+        <p className="empty">{translate('optOuts', 'none')}</p>
       ) : (
         <div className="grid-scroll">
           <table className="grid">
             <thead>
               <tr>
-                <th scope="col">Kind</th>
-                <th scope="col">Hash</th>
-                <th scope="col">Added</th>
-                <th scope="col">Action</th>
+                <th scope="col">{translate('optOuts', 'kind')}</th>
+                <th scope="col">{translate('optOuts', 'hash')}</th>
+                <th scope="col">{translate('optOuts', 'addedCol')}</th>
+                <th scope="col">{translate('optOuts', 'action')}</th>
               </tr>
             </thead>
             <tbody>
               {list.data.map((entry) => (
                 <tr key={entry.id}>
-                  <td>{entry.kind === 'email' ? 'Email' : 'Phone'}</td>
+                  <td>{entry.kind === 'email' ? translate('optOuts', 'email') : translate('optOuts', 'phone')}</td>
                   <td>
                     <code title={entry.hash}>{entry.hash.slice(0, 12)}…</code>
                   </td>
                   <td>
                     {formatDateTime(entry.createdAt)}
-                    <p className="hint">by {entry.actor}</p>
+                    <p className="hint">{translate('optOuts', 'by', { who: entry.actor })}</p>
                   </td>
                   <td className="row-actions">
                     <button
                       type="button"
-                      aria-label={confirming === entry.id ? `Confirm removing entry ${entry.id}` : `Remove entry ${entry.id}`}
+                      aria-label={confirming === entry.id ? translate('optOuts', 'confirmNamed', { id: entry.id }) : translate('optOuts', 'removeNamed', { id: entry.id })}
                       disabled={busy}
                       onClick={() => handleDelete(entry)}
                     >
-                      {confirming === entry.id ? 'Confirm remove' : 'Remove'}
+                      {confirming === entry.id ? translate('optOuts', 'confirmRemove') : translate('common', 'remove')}
                     </button>
                   </td>
                 </tr>

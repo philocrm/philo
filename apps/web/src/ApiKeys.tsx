@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiKeyErrorMessage,
@@ -85,14 +86,11 @@ export function ApiKeys({ onSessionExpired }: ApiKeysProps) {
 
   return (
     <SettingsSection
-      title="API keys"
+      title={translate('settings', 'api-keys')}
       description={
         <>
-          For scripts, cron jobs and AI agents. Send one as{' '}
-          <code>Authorization: Bearer philo_…</code>. A key acts as you, with your role: whatever you can do here,
-          it can. Its actions
-          are recorded under the key&rsquo;s name. Give one only to something you would trust with your
-          account.
+          {translate('apiKeys', 'introA')} <code>Authorization: Bearer philo_…</code>.{' '}
+          {translate('apiKeys', 'introB')}
         </>
       }
     >
@@ -106,43 +104,43 @@ export function ApiKeys({ onSessionExpired }: ApiKeysProps) {
 
       <form className="panel key-form" onSubmit={handleCreate}>
         <label className="field">
-          <span className="field-label">What is this key for?</span>
+          <span className="field-label">{translate('apiKeys', 'purpose')}</span>
           <input
             value={name}
             maxLength={MAX_API_KEY_NAME_LENGTH}
             autoComplete="off"
-            placeholder="Claude Code on my laptop"
+            placeholder={translate('apiKeys', 'example')}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
         <div className="settings-actions">
           <button type="submit" disabled={busy || name.trim() === ''}>
-            {busy ? 'Working…' : 'Create key'}
+            {busy ? translate('apiKeys', 'working') : translate('apiKeys', 'create')}
           </button>
-          <span className="hint">The key is shown once, when it is created.</span>
+          <span className="hint">{translate('apiKeys', 'shownOnce')}</span>
         </div>
       </form>
 
       {keys.data === undefined ? (
         keys.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiKeyErrorMessage(keys.error)}
           </p>
         )
       ) : keys.data.length === 0 ? (
-        <p className="empty">No API keys yet.</p>
+        <p className="empty">{translate('apiKeys', 'none')}</p>
       ) : (
         <div className="grid-scroll">
           <table className="grid">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Key</th>
-                <th scope="col">Created</th>
-                <th scope="col">Last used</th>
-                <th scope="col">Action</th>
+                <th scope="col">{translate('apiKeys', 'name')}</th>
+                <th scope="col">{translate('apiKeys', 'key')}</th>
+                <th scope="col">{translate('apiKeys', 'created')}</th>
+                <th scope="col">{translate('apiKeys', 'lastUsed')}</th>
+                <th scope="col">{translate('apiKeys', 'action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -153,17 +151,17 @@ export function ApiKeys({ onSessionExpired }: ApiKeysProps) {
                     <code>{key.keyPrefix}…</code>
                   </td>
                   <td>{formatDateTime(key.createdAt)}</td>
-                  <td>{key.lastUsedAt === null ? 'Never' : formatDateTime(key.lastUsedAt)}</td>
+                  <td>{key.lastUsedAt === null ? translate('apiKeys', 'never') : formatDateTime(key.lastUsedAt)}</td>
                   <td>
                     <button
                       type="button"
                       aria-label={
-                        confirming === key.id ? `Confirm revoking ${key.name}` : `Revoke ${key.name}`
+                        confirming === key.id ? translate('apiKeys', 'confirmNamed', { name: key.name }) : translate('apiKeys', 'revokeNamed', { name: key.name })
                       }
                       disabled={busy}
                       onClick={() => handleRevoke(key)}
                     >
-                      {confirming === key.id ? 'Confirm revoke' : 'Revoke'}
+                      {confirming === key.id ? translate('apiKeys', 'confirmRevoke') : translate('apiKeys', 'revoke')}
                     </button>
                   </td>
                 </tr>
@@ -195,9 +193,9 @@ function NewSecret({ secret, onDismiss }: { secret: string; onDismiss: () => voi
 
   return (
     <div className="notice notice-ok new-key" role="status">
-      <p>Copy this key now. It is not stored anywhere it can be read again.</p>
+      <p>{translate('apiKeys', 'copyNow')}</p>
       <label className="field">
-        <span className="field-label">New API key</span>
+        <span className="field-label">{translate('apiKeys', 'newKey')}</span>
         <input
           className="new-key-secret"
           readOnly
@@ -207,10 +205,10 @@ function NewSecret({ secret, onDismiss }: { secret: string; onDismiss: () => voi
       </label>
       <div className="settings-actions">
         <button type="button" onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? translate('apiKeys', 'copied') : translate('apiKeys', 'copy')}
         </button>
         <button type="button" onClick={onDismiss}>
-          Done
+          {translate('apiKeys', 'done')}
         </button>
       </div>
     </div>

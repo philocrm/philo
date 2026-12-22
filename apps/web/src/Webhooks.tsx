@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   CHANGE_TYPES,
@@ -23,19 +24,21 @@ export interface WebhooksProps {
 const ALL_FUNNELS = 'all'
 
 /** What each change type means, in the words of someone wiring up an automation. */
-const CHANGE_LABELS: Record<ChangeType, string> = {
-  'lead.created': 'A lead arrives or is added',
-  'lead.updated': 'A lead is edited, noted or given a file',
-  'lead.stage_changed': 'A lead moves stage',
-  'lead.deleted': 'A lead is deleted',
-  'funnel.changed': 'A funnel or its stages change',
-  'lead.message': 'An email to or from a lead is sent or received',
-  'lead.visited': 'A lead comes back to your website (needs website tracking)',
+const CHANGE_LABELS: Record<ChangeType, TranslationKey<'webhooks'>> = {
+  'lead.created': 'evCreated',
+  'lead.updated': 'evUpdated',
+  'lead.stage_changed': 'evStage',
+  'lead.deleted': 'evDeleted',
+  'funnel.changed': 'evFunnel',
+  'lead.message': 'evMessage',
+  'lead.visited': 'evVisited',
 }
 
 function describeDelivery(delivery: WebhookDelivery | null): string {
-  if (delivery === null) return 'Not yet'
-  const outcome = delivery.ok ? `OK (${delivery.status})` : (delivery.error ?? 'Failed')
+  if (delivery === null) return translate('webhooks', 'notYet')
+  const outcome = delivery.ok
+    ? translate('webhooks', 'ok', { status: delivery.status ?? '' })
+    : (delivery.error ?? translate('webhooks', 'failed'))
   return `${outcome}, ${formatDateTime(delivery.at)}`
 }
 
@@ -123,15 +126,13 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
 
   return (
     <SettingsSection
-      title="Webhooks"
+      title={translate('settings', 'webhooks')}
       description={
         <>
-          Philo posts each change to these addresses as it happens, as JSON — for an automation tool or an
-          agent that should react without polling. Every request carries{' '}
-          <code>X-Philo-Signature: sha256=…</code>, an HMAC of <code>X-Philo-Timestamp</code>, a dot and
-          the body, keyed with the webhook&rsquo;s secret. A failed delivery is retried twice. A receiver
-          that only takes a fixed key can get one in a header of its own as well, such as{' '}
-          <code>Authorization: Bearer …</code>; Philo sends it with every request and never shows it again.
+          {translate('webhooks', 'introA')} <code>X-Philo-Signature: sha256=…</code>
+          {translate('webhooks', 'introB')} <code>X-Philo-Timestamp</code>
+          {translate('webhooks', 'introC')} <code>Authorization: Bearer …</code>
+          {translate('webhooks', 'introD')}
         </>
       }
     >
@@ -143,24 +144,24 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
 
       {secret !== undefined && (
         <div className="notice notice-ok new-key" role="status">
-          <p>Copy this signing secret now. It is not shown again.</p>
+          <p>{translate('webhooks', 'copyNow')}</p>
           <label className="field">
-            <span className="field-label">Signing secret</span>
+            <span className="field-label">{translate('webhooks', 'secret')}</span>
             <input className="new-key-secret" readOnly value={secret} onFocus={(event) => event.target.select()} />
           </label>
           <div className="settings-actions">
-            <CopyButton text={secret} label="Copy the signing secret" />
+            <CopyButton text={secret} label={translate('webhooks', 'copySecret')} />
             <button type="button" onClick={() => setSecret(undefined)}>
-              Done
+              {translate('webhooks', 'done')}
             </button>
           </div>
         </div>
       )}
 
-      <form className="panel" aria-label="Add a webhook" onSubmit={handleCreate}>
+      <form className="panel" aria-label={translate('webhooks', 'addTitle')} onSubmit={handleCreate}>
         <div className="fields">
           <label className="field">
-            <span className="field-label">Post to</span>
+            <span className="field-label">{translate('webhooks', 'postTo')}</span>
             <input
               type="url"
               value={url}
@@ -170,9 +171,9 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">For</span>
+            <span className="field-label">{translate('webhooks', 'for')}</span>
             <select value={scope} onChange={(event) => setScope(event.target.value)}>
-              <option value={ALL_FUNNELS}>Every funnel</option>
+              <option value={ALL_FUNNELS}>{translate('webhooks', 'everyFunnel')}</option>
               {(funnels.data ?? []).map((funnel) => (
                 <option key={funnel.id} value={String(funnel.id)}>
                   {funnel.name}
@@ -181,7 +182,7 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
             </select>
           </label>
           <fieldset className="field">
-            <legend className="field-label">When</legend>
+            <legend className="field-label">{translate('webhooks', 'when')}</legend>
             {CHANGE_TYPES.map((type) => (
               <label key={type} className="check">
                 <input
@@ -189,13 +190,13 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
                   checked={events.includes(type)}
                   onChange={(event) => toggle(type, event.target.checked)}
                 />
-                <span>{CHANGE_LABELS[type]}</span>
+                <span>{translate('webhooks', CHANGE_LABELS[type])}</span>
               </label>
             ))}
-            <span className="hint">Tick none for every change.</span>
+            <span className="hint">{translate('webhooks', 'tickNone')}</span>
           </fieldset>
           <label className="field">
-            <span className="field-label">Auth header (optional)</span>
+            <span className="field-label">{translate('webhooks', 'authHeader')}</span>
             <input
               value={headerName}
               autoComplete="off"
@@ -205,7 +206,7 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
             />
           </label>
           <label className="field">
-            <span className="field-label">Header value</span>
+            <span className="field-label">{translate('webhooks', 'headerValue')}</span>
             <input
               value={headerValue}
               autoComplete="off"
@@ -214,35 +215,35 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
               onChange={(event) => setHeaderValue(event.target.value)}
             />
           </label>
-          {hasHeader && !headerComplete && <p className="hint">Give the header both a name and a value.</p>}
+          {hasHeader && !headerComplete && <p className="hint">{translate('webhooks', 'headerBoth')}</p>}
         </div>
         <div className="settings-actions">
           <button type="submit" disabled={busy || !canCreate}>
-            {busy ? 'Working…' : 'Add webhook'}
+            {busy ? translate('webhooks', 'working') : translate('webhooks', 'add')}
           </button>
         </div>
       </form>
 
       {hooks.data === undefined ? (
         hooks.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {webhookErrorMessage(hooks.error)}
           </p>
         )
       ) : hooks.data.length === 0 ? (
-        <p className="empty">No webhooks yet.</p>
+        <p className="empty">{translate('webhooks', 'none')}</p>
       ) : (
         <div className="grid-scroll">
           <table className="grid">
             <thead>
               <tr>
-                <th scope="col">Address</th>
-                <th scope="col">For</th>
-                <th scope="col">When</th>
-                <th scope="col">Last delivery</th>
-                <th scope="col">Action</th>
+                <th scope="col">{translate('webhooks', 'address')}</th>
+                <th scope="col">{translate('webhooks', 'for')}</th>
+                <th scope="col">{translate('webhooks', 'when')}</th>
+                <th scope="col">{translate('webhooks', 'lastDelivery')}</th>
+                <th scope="col">{translate('webhooks', 'action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -252,29 +253,29 @@ export function Webhooks({ onSessionExpired }: WebhooksProps) {
                   <tr key={hook.id}>
                     <td>
                       <code className="intake-url">{hook.url}</code>
-                      {hook.authHeaderName !== null && <p className="hint">Sends {hook.authHeaderName}</p>}
+                      {hook.authHeaderName !== null && <p className="hint">{translate('webhooks', 'sends', { header: hook.authHeaderName })}</p>}
                     </td>
                     <td>
-                      {hook.funnelId === null ? 'Every funnel' : (funnelNames.get(hook.funnelId) ?? 'A funnel')}
+                      {hook.funnelId === null ? translate('webhooks', 'everyFunnel') : (funnelNames.get(hook.funnelId) ?? translate('webhooks', 'aFunnel'))}
                     </td>
-                    <td>{hook.events.length === 0 ? 'Every change' : hook.events.join(', ')}</td>
+                    <td>{hook.events.length === 0 ? translate('webhooks', 'everyChange') : hook.events.join(', ')}</td>
                     <td>{describeDelivery(delivery)}</td>
                     <td className="row-actions">
                       <button
                         type="button"
-                        aria-label={`Send a test to ${hook.url}`}
+                        aria-label={translate('webhooks', 'testNamed', { url: hook.url })}
                         disabled={busy}
                         onClick={() => handleTest(hook)}
                       >
-                        Test
+                        {translate('webhooks', 'test')}
                       </button>
                       <button
                         type="button"
-                        aria-label={confirming === hook.id ? `Confirm deleting ${hook.url}` : `Delete ${hook.url}`}
+                        aria-label={confirming === hook.id ? translate('webhooks', 'confirmNamed', { url: hook.url }) : translate('webhooks', 'deleteNamed', { url: hook.url })}
                         disabled={busy}
                         onClick={() => handleDelete(hook)}
                       >
-                        {confirming === hook.id ? 'Confirm delete' : 'Delete'}
+                        {confirming === hook.id ? translate('webhooks', 'confirmDelete') : translate('webhooks', 'delete')}
                       </button>
                     </td>
                   </tr>

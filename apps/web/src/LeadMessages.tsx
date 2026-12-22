@@ -294,7 +294,7 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
                 </p>
               )}
               {message.status === 'failed' && message.lastError !== null && (
-                <p className="notice notice-error">Gave up after {message.attempts} attempts: {message.lastError}</p>
+                <p className="notice notice-error">{translate('messages', 'gaveUp', { count: message.attempts, error: message.lastError ?? '' })}</p>
               )}
               {message.status === 'draft' ? (
                 <DraftControls message={message} onChanged={refresh} />

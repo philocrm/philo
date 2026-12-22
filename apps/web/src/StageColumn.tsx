@@ -406,7 +406,7 @@ export function StageColumn({
 
       {column.total > column.leads.length && (
         <p className="board-more muted numeric">
-          Showing {column.leads.length} of {column.total}
+          {translate('board', 'showing', { shown: column.leads.length, total: column.total })}
         </p>
       )}
     </section>

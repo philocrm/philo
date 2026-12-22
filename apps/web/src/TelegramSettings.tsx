@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -41,33 +42,29 @@ export function TelegramSettings({ onSessionExpired }: { onSessionExpired: () =>
 
   const current: Settings | undefined = settings.data
   return (
-    <SettingsSection
-      title="Telegram"
-      description="Leads can chat with your business on Telegram. Philo replies from a bot you create; leads start a chat from a link on their lead page."
-    >
+    <SettingsSection title={translate('telegram', 'title')} description={translate('telegram', 'intro')}>
       {current === undefined ? (
         settings.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(settings.error)}
           </p>
         )
       ) : (
-        <form className="panel settings-cards" aria-label="Telegram" onSubmit={handleSubmit}>
-          <SettingsCard
-            title="Bot"
-            description="In Telegram, message @BotFather, send /newbot, and paste the token it gives you. The token stays on the server."
-          >
+        <form className="panel settings-cards" aria-label={translate('telegram', 'title')} onSubmit={handleSubmit}>
+          <SettingsCard title={translate('telegram', 'bot')} description={translate('telegram', 'botHint')}>
             {current.connected ? (
               <p role="status">
-                Connected as <strong>@{current.botUsername}</strong>.
+                {translate('telegram', 'connectedAs')} <strong>@{current.botUsername}</strong>.
               </p>
             ) : (
-              <p className="hint">Not connected.</p>
+              <p className="hint">{translate('telegram', 'notConnected')}</p>
             )}
             <label className="field">
-              <span className="field-label">{current.connected ? 'Replace the token' : 'Bot token'}</span>
+              <span className="field-label">
+                {current.connected ? translate('telegram', 'replace') : translate('telegram', 'token')}
+              </span>
               <input
                 type="password"
                 autoComplete="off"
@@ -83,11 +80,11 @@ export function TelegramSettings({ onSessionExpired }: { onSessionExpired: () =>
             )}
             <div className="settings-actions">
               <button type="submit" disabled={busy || token.trim() === ''}>
-                {busy ? 'Checking…' : 'Connect'}
+                {busy ? translate('telegram', 'checking') : translate('telegram', 'connect')}
               </button>
               {current.connected && (
                 <button type="button" className="secondary" disabled={busy} onClick={() => void save(null)}>
-                  Disconnect
+                  {translate('telegram', 'disconnect')}
                 </button>
               )}
             </div>

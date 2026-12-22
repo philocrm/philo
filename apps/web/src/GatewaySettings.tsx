@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { apiErrorMessage, fetchGatewaySettings, updateGatewaySettings } from './api.ts'
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
@@ -39,45 +40,41 @@ export function GatewaySettings({ onSessionExpired }: { onSessionExpired: () => 
 
   const current = settings.data
   return (
-    <SettingsSection
-      title="Message gateway"
-      description="Bridge Philo to a gateway you run, such as an SMS modem or your own chat bot. Leads on it get a chat box on their page."
-    >
+    <SettingsSection title={translate('gateway', 'title')} description={translate('gateway', 'intro')}>
       {current === undefined ? (
         settings.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(settings.error)}
           </p>
         )
       ) : (
-        <form className="panel settings-cards" aria-label="Message gateway" onSubmit={handleSubmit}>
-          <SettingsCard
-            title="Gateway"
-            description="Philo posts each outgoing message to this address as JSON, signed with the secret like its webhooks. Your gateway posts inbound messages to the address below, signed the same way."
-          >
+        <form className="panel settings-cards" aria-label={translate('gateway', 'title')} onSubmit={handleSubmit}>
+          <SettingsCard title={translate('gateway', 'gatewayCard')} description={translate('gateway', 'gatewayHint')}>
             {current.connected ? (
               <dl className="gateway-urls">
-                <dt>Sends to</dt>
+                <dt>{translate('gateway', 'sendsTo')}</dt>
                 <dd>
                   <code>{current.url}</code>
                 </dd>
-                <dt>Receives at</dt>
+                <dt>{translate('gateway', 'receivesAt')}</dt>
                 <dd>
                   <code>{current.inboundUrl}</code>
                 </dd>
               </dl>
             ) : (
-              <p className="hint">Not connected.</p>
+              <p className="hint">{translate('gateway', 'notConnected')}</p>
             )}
             {secret !== undefined && (
               <p className="notice notice-warn" role="status">
-                Signing secret, shown once: <code>{secret}</code>. Put it in your gateway now.
+                {translate('gateway', 'secret')} <code>{secret}</code>. {translate('gateway', 'putNow')}
               </p>
             )}
             <label className="field">
-              <span className="field-label">{current.connected ? 'Move to a new address' : 'Gateway address'}</span>
+              <span className="field-label">
+                {current.connected ? translate('gateway', 'move') : translate('gateway', 'address')}
+              </span>
               <input
                 type="url"
                 value={url}
@@ -92,7 +89,7 @@ export function GatewaySettings({ onSessionExpired }: { onSessionExpired: () => 
             )}
             <div className="settings-actions">
               <button type="submit" disabled={busy || url.trim() === ''}>
-                {current.connected ? 'Save' : 'Connect'}
+                {current.connected ? translate('common', 'save') : translate('gateway', 'connect')}
               </button>
               {current.connected && current.url !== null && (
                 <>
@@ -102,10 +99,10 @@ export function GatewaySettings({ onSessionExpired }: { onSessionExpired: () => 
                     disabled={busy}
                     onClick={() => void save(current.url, true)}
                   >
-                    New secret
+                    {translate('gateway', 'newSecret')}
                   </button>
                   <button type="button" className="secondary" disabled={busy} onClick={() => void save(null)}>
-                    Disconnect
+                    {translate('gateway', 'disconnect')}
                   </button>
                 </>
               )}

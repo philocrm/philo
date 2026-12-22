@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { ApiError } from '@philo/sdk'
 import {
@@ -11,14 +12,14 @@ import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
 const AI_MESSAGES: Record<string, string> = {
-  invalid_base_url: 'Enter the endpoint as a web address, such as https://api.openai.com/v1.',
-  invalid_model: 'That model name is too long.',
-  invalid_api_key: 'That key is too long, or has a line break in it.',
-  invalid_daily_limit: 'The daily limit is a whole number from 0 to 100,000.',
-  not_configured: 'Fill in an endpoint and a model, then save.',
-  model_failed: 'The model did not answer.',
+  invalid_base_url: translate('ai', 'badEndpoint'),
+  invalid_model: translate('ai', 'modelLong'),
+  invalid_api_key: translate('ai', 'keyBad'),
+  invalid_daily_limit: translate('ai', 'limitBad'),
+  not_configured: translate('ai', 'fillFirst'),
+  model_failed: translate('ai', 'noAnswer'),
   limit_reached: "Today's AI limit is reached.",
-  busy: 'A test is already running.',
+  busy: translate('ai', 'testRunning'),
 }
 
 export function aiErrorMessage(error: unknown): string {
@@ -40,9 +41,9 @@ export function AiSettings({ onSessionExpired }: { onSessionExpired: () => void 
 
   if (settings.data !== undefined) return <AiForm initial={settings.data} onSaved={settings.set} />
   return (
-    <SettingsSection title="AI">
+    <SettingsSection title={translate('ai', 'title')}>
       {settings.error === undefined ? (
-        <p className="empty">Loading…</p>
+        <p className="empty">{translate('common', 'loading')}</p>
       ) : (
         <p className="notice notice-error" role="alert">
           {aiErrorMessage(settings.error)}
@@ -86,7 +87,7 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
       onSaved(saved)
       setBaseUrl(saved.baseUrl)
       setApiKey('')
-      setNotice('Saved.')
+      setNotice(translate('common', 'saved'))
     } catch (caught) {
       setError(caught)
     } finally {
@@ -100,7 +101,7 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
     setNotice(undefined)
     try {
       const answer = await testAiSettings()
-      setNotice(`The model answered: "${answer}"`)
+      setNotice(translate('ai', 'answered', { answer }))
     } catch (caught) {
       setError(caught)
     } finally {
@@ -109,10 +110,7 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
   }
 
   return (
-    <SettingsSection
-      title="AI"
-      description="Briefs, reply drafts and suggestions from a model you choose. Everything it writes is a proposal someone accepts. Off until you turn it on."
-    >
+    <SettingsSection title={translate('ai', 'title')} description={translate('ai', 'intro')}>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
           {aiErrorMessage(error)}
@@ -123,13 +121,10 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
           {notice}
         </p>
       )}
-      <form className="panel settings-cards" aria-label="AI" onSubmit={handleSave}>
-        <SettingsCard
-          title="Model endpoint"
-          description="Any OpenAI-compatible endpoint: a hosted provider with a key, or a model on your own machine (Ollama, LM Studio, vLLM) with none."
-        >
+      <form className="panel settings-cards" aria-label={translate('ai', 'title')} onSubmit={handleSave}>
+        <SettingsCard title={translate('ai', 'endpointTitle')} description={translate('ai', 'endpointHint')}>
           <label className="field">
-            <span className="field-label">Endpoint</span>
+            <span className="field-label">{translate('ai', 'endpoint')}</span>
             <input
               type="url"
               value={baseUrl}
@@ -138,16 +133,16 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
             />
           </label>
           <label className="field">
-            <span className="field-label">Model</span>
+            <span className="field-label">{translate('ai', 'model')}</span>
             <input
               value={model}
-              placeholder="the model name the endpoint expects"
+              placeholder={translate('ai', 'modelHint')}
               onChange={(event) => setModel(event.target.value)}
             />
           </label>
           <label className="field">
             <span className="field-label">
-              API key{initial.apiKeySet ? ' (stored; type to replace)' : ' (optional)'}
+              {initial.apiKeySet ? translate('ai', 'apiKeyStored') : translate('ai', 'apiKeyOptional')}
             </span>
             <input
               type="password"
@@ -156,14 +151,14 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
               onChange={(event) => setApiKey(event.target.value)}
             />
           </label>
-          <p className="hint">Changing the endpoint clears a stored key, so it is never sent somewhere new.</p>
+          <p className="hint">{translate('ai', 'keyCleared')}</p>
         </SettingsCard>
         <SettingsCard
-          title="Use"
-          description={`Calls a day for the whole team. ${initial.usedToday} used so far today.`}
+          title={translate('ai', 'use')}
+          description={translate('ai', 'callsADay', { used: initial.usedToday })}
         >
           <label className="field">
-            <span className="field-label">Daily limit</span>
+            <span className="field-label">{translate('ai', 'limit')}</span>
             <input
               type="number"
               min={0}
@@ -174,13 +169,10 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
             />
           </label>
           <label className="check">
-            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Turn AI
-            on
+            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{' '}
+            {translate('ai', 'turnOn')}
           </label>
-          <p className="hint">
-            A request carries one lead at a time. Fields marked "Not sent to AI" in a funnel's settings are always left
-            out.
-          </p>
+          <p className="hint">{translate('ai', 'oneLead')}</p>
         </SettingsCard>
         <div className="form-footer">
           <button
@@ -189,10 +181,10 @@ function AiForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: S
             disabled={busy || unsaved || initial.baseUrl === '' || initial.model === ''}
             onClick={() => void handleTest()}
           >
-            Test connection
+            {translate('ai', 'test')}
           </button>
           <button type="submit" disabled={busy || !unsaved}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? translate('common', 'saving') : translate('common', 'save')}
           </button>
         </div>
       </form>

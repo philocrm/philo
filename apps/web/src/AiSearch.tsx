@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { compileAiSearch, fetchAiEnabled } from './api.ts'
 import { aiRequestMessage } from './LeadBrief.tsx'
@@ -44,17 +45,17 @@ export function AiSearch({ context, funnelId, onUse }: AiSearchProps) {
 
   return (
     <details className="ai-search">
-      <summary>Search in plain words</summary>
-      <form aria-label="Search in plain words" onSubmit={handleSubmit}>
+      <summary>{translate('aiSearch', 'title')}</summary>
+      <form aria-label={translate('aiSearch', 'title')} onSubmit={handleSubmit}>
         <input
-          aria-label="Describe the leads you want"
+          aria-label={translate('aiSearch', 'describe')}
           value={request}
           maxLength={300}
-          placeholder="New applicants nobody has called in 3 days"
+          placeholder={translate('aiSearch', 'example')}
           onChange={(event) => setRequest(event.target.value)}
         />
         <button type="submit" className="secondary" disabled={busy || request.trim() === ''}>
-          {busy ? 'Writing…' : 'Write search'}
+          {busy ? translate('aiSearch', 'writing') : translate('aiSearch', 'write')}
         </button>
       </form>
       {error !== undefined && (
@@ -64,11 +65,11 @@ export function AiSearch({ context, funnelId, onUse }: AiSearchProps) {
       )}
       {proposal === '' && (
         <p className="hint" role="status">
-          The model could not turn that into a search. Try naming a stage, a field or a time span.
+          {translate('aiSearch', 'failed')}
         </p>
       )}
       {resolved !== undefined && proposal !== undefined && (
-        <div className="ai-search-proposal" role="group" aria-label="Suggested search">
+        <div className="ai-search-proposal" role="group" aria-label={translate('aiSearch', 'suggested')}>
           <code>{proposal}</code>
           <ul className="lead-search-chips">
             {resolved.chips.map((chip) => (
@@ -77,9 +78,7 @@ export function AiSearch({ context, funnelId, onUse }: AiSearchProps) {
               </li>
             ))}
           </ul>
-          {resolved.errors.length > 0 && (
-            <p className="hint">Parts marked in red are not something the list can search; fix them before using it.</p>
-          )}
+          {resolved.errors.length > 0 && <p className="hint">{translate('aiSearch', 'redParts')}</p>}
           <div className="row-actions">
             <button
               type="button"
@@ -90,10 +89,10 @@ export function AiSearch({ context, funnelId, onUse }: AiSearchProps) {
                 setRequest('')
               }}
             >
-              Use this search
+              {translate('aiSearch', 'use')}
             </button>
             <button type="button" className="link-button" onClick={() => setProposal(undefined)}>
-              Dismiss
+              {translate('common', 'dismiss')}
             </button>
           </div>
         </div>

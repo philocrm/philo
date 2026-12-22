@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -21,13 +22,10 @@ export function SavedReplies({ onSessionExpired }: { onSessionExpired: () => voi
   useSessionGuard(replies.error, onSessionExpired)
 
   return (
-    <SettingsSection
-      title="Saved replies"
-      description="Answers people reuse at the desk. Use {{lead.name}} and the other stage email placeholders; in a chat with an anonymous visitor the name reads “there” and the rest come out empty."
-    >
+    <SettingsSection title={translate('savedReplies', 'title')} description={translate('savedReplies', 'intro')}>
       {replies.data === undefined ? (
         replies.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {apiErrorMessage(replies.error)}
@@ -60,7 +58,7 @@ function ReplyForm({ reply, onSaved }: { reply?: SavedReply; onSaved: () => void
     try {
       if (reply === undefined) await createSavedReply({ title, body })
       else await updateSavedReply(reply.id, { title, body })
-      if (reply !== undefined) setStatus('Saved.')
+      if (reply !== undefined) setStatus(translate('common', 'saved'))
       onSaved()
     } catch (caught) {
       setError(caught)
@@ -81,16 +79,19 @@ function ReplyForm({ reply, onSaved }: { reply?: SavedReply; onSaved: () => void
     }
   }
 
-  const label = reply === undefined ? 'New saved reply' : `Saved reply ${reply.title}`
+  const label =
+    reply === undefined
+      ? translate('savedReplies', 'newReply')
+      : translate('savedReplies', 'named', { title: reply.title })
   return (
     <form className="panel" aria-label={label} onSubmit={(event) => void save(event)}>
-      <SettingsCard title={reply === undefined ? 'New saved reply' : reply.title}>
+      <SettingsCard title={reply === undefined ? translate('savedReplies', 'newReply') : reply.title}>
         <label className="field">
-          <span className="field-label">Title</span>
+          <span className="field-label">{translate('savedReplies', 'titleField')}</span>
           <input value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <label className="field">
-          <span className="field-label">Text</span>
+          <span className="field-label">{translate('savedReplies', 'text')}</span>
           <textarea rows={4} maxLength={4000} value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
         {error !== undefined && (
@@ -105,11 +106,11 @@ function ReplyForm({ reply, onSaved }: { reply?: SavedReply; onSaved: () => void
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy}>
-            {reply === undefined ? 'Add' : 'Save'}
+            {reply === undefined ? translate('savedReplies', 'add') : translate('common', 'save')}
           </button>
           {reply !== undefined && (
             <button type="button" className="secondary" disabled={busy} onClick={() => void remove()}>
-              Remove
+              {translate('common', 'remove')}
             </button>
           )}
         </div>

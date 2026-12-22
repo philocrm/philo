@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -43,7 +44,10 @@ function chatFromLocation(): number | undefined {
 }
 
 function itemTitle(item: DeskItem): string {
-  return item.name ?? (item.leadId === null ? 'Website visitor' : `Lead #${item.leadId}`)
+  return (
+    item.name ??
+    (item.leadId === null ? translate('desk', 'websiteVisitor') : translate('desk', 'leadNumber', { id: item.leadId }))
+  )
 }
 
 export function Desk({ currentUserId, onSessionExpired }: { currentUserId: number; onSessionExpired: () => void }) {
@@ -102,10 +106,10 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
   return (
     <section className="screen screen-wide desk">
       <div className="screen-head">
-        <h1>Desk</h1>
+        <h1>{translate('desk', 'title')}</h1>
         <p className="muted" aria-live="polite">
           {others.length === 0
-            ? 'Only you are at the desk.'
+            ? translate('desk', 'onlyYou')
             : `Also here: ${others.map((person) => person.name).join(', ')}`}
         </p>
       </div>
@@ -115,9 +119,9 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
         </p>
       ) : (
         <div className="desk-layout">
-          <ul className="desk-list" aria-label="Open conversations" aria-busy={desk.loading}>
+          <ul className="desk-list" aria-label={translate('desk', 'openConversations')} aria-busy={desk.loading}>
             {desk.data !== undefined && items.length === 0 && (
-              <li className="empty">Nothing waiting. New website chats and unanswered replies show up here.</li>
+              <li className="empty">{translate('desk', 'nothingWaiting')}</li>
             )}
             {items.map((item) => (
               <li key={item.key}>
@@ -134,13 +138,15 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
                   <span className="desk-item-preview">{item.preview}</span>
                   <span className="desk-item-tags">
                     <span className="tag">{channelName(item.channel)}</span>
-                    {item.waiting && <span className="tag tag-accent">Waiting</span>}
+                    {item.waiting && <span className="tag tag-accent">{translate('desk', 'waiting')}</span>}
                     {item.claim !== null && (
                       <span className="tag">
-                        {item.claim.userId === currentUserId ? 'Yours' : `${item.claim.name} has it`}
+                        {item.claim.userId === currentUserId ? translate('desk', 'yours') : `${item.claim.name} has it`}
                       </span>
                     )}
-                    {typing[item.key] !== undefined && <span className="muted">{typing[item.key]} is writing…</span>}
+                    {typing[item.key] !== undefined && (
+                      <span className="muted">{translate('desk', 'writing', { name: typing[item.key] ?? '' })}</span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -163,7 +169,7 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
             ) : current !== undefined ? (
               <LeadPane item={current} currentUserId={currentUserId} onChanged={desk.refresh} />
             ) : (
-              <p className="empty">Pick a conversation.</p>
+              <p className="empty">{translate('desk', 'pickOne')}</p>
             )}
           </div>
         </div>
@@ -204,7 +210,11 @@ function ClaimButton({
   return (
     <>
       <button type="button" className="secondary" disabled={busy} onClick={() => void toggle()}>
-        {mine ? 'Let go' : item?.claim != null ? `Take over from ${item.claim.name}` : "I've got this"}
+        {mine
+          ? translate('desk', 'letGo')
+          : item?.claim != null
+            ? translate('desk', 'takeOver', { name: item.claim.name })
+            : translate('desk', 'gotThis')}
       </button>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -232,8 +242,8 @@ function LeadPane({
       </div>
       <p className="desk-quote">{item.preview}</p>
       <p>
-        <Link to={`/leads/${item.leadId}`}>Answer on the lead page</Link>, where the whole conversation and the
-        lead&apos;s details are.
+        <Link to={`/leads/${item.leadId}`}>{translate('desk', 'answerOnLead')}</Link>
+        {translate('desk', 'answerWhere')}
       </p>
     </div>
   )
@@ -310,7 +320,7 @@ function ChatPane({
     try {
       const sent = await replyToChat(chatId, body)
       setText('')
-      if (sent.status === 'draft') setNotice('Saved as a draft. It waits for approval on the lead page.')
+      if (sent.status === 'draft') setNotice(translate('desk', 'savedDraft'))
       onChanged()
     } catch (caught) {
       setError(caught)
@@ -363,17 +373,17 @@ function ChatPane({
   return (
     <div className="panel desk-conversation">
       <div className="desk-conversation-head">
-        <h2>{item === undefined ? 'Website chat' : itemTitle(item)}</h2>
+        <h2>{item === undefined ? translate('desk', 'websiteChat') : itemTitle(item)}</h2>
         <ClaimButton item={item} kind="chat" id={chatId} currentUserId={currentUserId} onChanged={onChanged} />
         <button type="button" className="secondary" onClick={() => void close()}>
-          Close chat
+          {translate('desk', 'closeChat')}
         </button>
       </div>
       <p className="muted">
         {leadId !== null ? (
-          <Link to={`/leads/${leadId}`}>Open the lead</Link>
+          <Link to={`/leads/${leadId}`}>{translate('desk', 'openLead')}</Link>
         ) : (
-          'Anonymous until they leave an email or phone number.'
+          translate('desk', 'anonymous')
         )}
         {chat.data !== undefined && (chat.data.chat.watched ? ' · On the page now' : ' · Not on the page')}
         {chat.data?.chat.aiPaused === true && ' · AI stopped here; a person answers'}
@@ -383,7 +393,7 @@ function ChatPane({
           {apiErrorMessage(chat.error)}
         </p>
       )}
-      <ol className="desk-messages" aria-label="Messages">
+      <ol className="desk-messages" aria-label={translate('desk', 'messages')}>
         {messages.map((message) => (
           <li key={message.id} className={message.direction === 'in' ? 'desk-in' : 'desk-out'}>
             {message.body}
@@ -392,22 +402,22 @@ function ChatPane({
       </ol>
       <p className="muted desk-typing" aria-live="polite">
         {visitorTyping
-          ? 'The visitor is writing…'
+          ? translate('desk', 'typing')
           : colleagueTyping !== undefined
-            ? `${colleagueTyping} is writing…`
+            ? translate('desk', 'writing', { name: colleagueTyping })
             : ''}
       </p>
       <form className="desk-reply" onSubmit={(event) => void send(event)}>
         {(replies.data?.length ?? 0) > 0 && (
           <label className="field">
-            <span className="field-label">Saved reply</span>
+            <span className="field-label">{translate('desk', 'savedReply')}</span>
             <select
               value=""
               onChange={(event) => {
                 if (event.target.value !== '') void insert(Number(event.target.value))
               }}
             >
-              <option value="">Insert a saved reply…</option>
+              <option value="">{translate('desk', 'insertSaved')}</option>
               {replies.data!.map((reply) => (
                 <option key={reply.id} value={reply.id}>
                   {reply.title}
@@ -417,7 +427,7 @@ function ChatPane({
           </label>
         )}
         <label className="field">
-          <span className="field-label">Reply</span>
+          <span className="field-label">{translate('desk', 'reply')}</span>
           <textarea rows={3} maxLength={4000} value={text} onChange={(event) => typed(event.target.value)} />
         </label>
         {error !== undefined && (
@@ -437,11 +447,11 @@ function ChatPane({
         )}
         <div className="settings-actions">
           <button type="submit" disabled={busy || text.trim() === ''}>
-            Send
+            {translate('desk', 'send')}
           </button>
           {ai.data === true && (
             <button type="button" className="secondary" disabled={busy} onClick={() => void suggest()}>
-              Suggest a reply
+              {translate('desk', 'suggest')}
             </button>
           )}
         </div>

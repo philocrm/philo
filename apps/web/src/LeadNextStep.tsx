@@ -105,7 +105,7 @@ export function NextStepPanel({ nextStep, busy, onSave, suggest }: NextStepPanel
         <form className="next-step-form" onSubmit={handleSave}>
           {reason !== undefined && (
             <p className="hint" role="status">
-              {reason} Check it, then save.
+              {reason} {translate('nextStep', 'checkThenSave')}
             </p>
           )}
           <label className="field">
@@ -211,7 +211,7 @@ export function NoteNextStepFields({ current, state, onChange }: NoteNextStepFie
             onChange={(event) => onChange({ ...state, clear: event.target.checked })}
           />
           <span>
-            Done, clear “{current.note ?? formatNextStep(current.at)}”
+            {translate('nextStep', 'doneClear', { step: current.note ?? formatNextStep(current.at) })}
           </span>
         </label>
       )}
