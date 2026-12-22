@@ -126,7 +126,7 @@ The tools self-hosted peers ship set the bar:
 
 ### 18.5 Translations
 
-- Gets its own ADR when started: it touches every screen and email.
+- Decided in [ADR-0040](0040-translations.md).
 
 ## Consequences
 
