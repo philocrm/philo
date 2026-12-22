@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   bookingErrorMessage,
@@ -15,14 +16,14 @@ import { SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
 /** Monday first, as a week reads; the server keys days 0 (Sunday) to 6. */
-const DAYS: ReadonlyArray<[string, string]> = [
-  ['1', 'Monday'],
-  ['2', 'Tuesday'],
-  ['3', 'Wednesday'],
-  ['4', 'Thursday'],
-  ['5', 'Friday'],
-  ['6', 'Saturday'],
-  ['0', 'Sunday'],
+const DAYS: ReadonlyArray<[string, TranslationKey<'bookingSettings'>]> = [
+  ['1', 'mon'],
+  ['2', 'tue'],
+  ['3', 'wed'],
+  ['4', 'thu'],
+  ['5', 'fri'],
+  ['6', 'sat'],
+  ['0', 'sun'],
 ]
 
 /** A meeting type as the form holds it: numbers and hours as typed. */
@@ -146,7 +147,7 @@ export function FunnelBookings({ funnelId, onSessionExpired }: FunnelBookingsPro
   const mine = (types.data ?? []).filter((type) => type.funnelId === funnelId)
 
   async function handleDelete(type: BookingType) {
-    if (!globalThis.confirm(`Delete “${type.name}”? Its booking page stops working and its past meetings are removed.`))
+    if (!globalThis.confirm(translate('bookingSettings', 'confirmDelete', { name: type.name })))
       return
     setError(undefined)
     try {
@@ -165,14 +166,14 @@ export function FunnelBookings({ funnelId, onSessionExpired }: FunnelBookingsPro
 
   return (
     <SettingsSection
-      title="Booking links"
-      description="Meeting types a lead can book from a link. A booking sets the lead's next step to the meeting, can move them to a stage, and emails a calendar invite to the lead and the host. Times are on the business's clock; the page shows them in the visitor's own time zone."
+      title={translate('bookingSettings', 'title')}
+      description={translate('bookingSettings', 'intro')}
     >
       {types.data === undefined ? (
-        <p className="empty">Loading…</p>
+        <p className="empty">{translate('common', 'loading')}</p>
       ) : (
         <div className="panel">
-          {mine.length === 0 && editing === undefined && <p className="hint">No meeting types yet.</p>}
+          {mine.length === 0 && editing === undefined && <p className="hint">{translate('bookingSettings', 'none')}</p>}
           <ul className="booking-types">
             {mine.map((type) =>
               editing === type.id ? (
@@ -191,15 +192,15 @@ export function FunnelBookings({ funnelId, onSessionExpired }: FunnelBookingsPro
                     <strong>{type.name}</strong>
                     {!type.enabled && <span className="hint"> (off)</span>}
                     <div className="hint">
-                      {type.durationMinutes} minutes · <a href={type.url}>{type.url}</a>
+                      {translate('bookingSettings', 'minutesShort', { count: type.durationMinutes })} <a href={type.url}>{type.url}</a>
                     </div>
                   </div>
                   <div className="row-actions">
                     <button type="button" onClick={() => setEditing(type.id)}>
-                      Edit {type.name}
+                      {translate('bookingSettings', 'editNamed', { name: type.name })}
                     </button>
                     <button type="button" onClick={() => void handleDelete(type)}>
-                      Delete {type.name}
+                      {translate('bookingSettings', 'deleteNamed', { name: type.name })}
                     </button>
                   </div>
                 </li>
@@ -222,13 +223,13 @@ export function FunnelBookings({ funnelId, onSessionExpired }: FunnelBookingsPro
           ) : (
             <div className="stage-form-actions">
               <button type="button" onClick={() => setEditing('new')}>
-                Add a meeting type
+                {translate('bookingSettings', 'add')}
               </button>
             </div>
           )}
           <p className="hint">
-            In a stage email or follow-up step, {'{{booking_link.<link name>}}'} becomes the lead's own link, which
-            books as them without asking for their details.
+            {translate('bookingSettings', 'linkA')} <code>{'{{booking_link.<link name>}}'}</code>{' '}
+            {translate('bookingSettings', 'linkB')}
           </p>
         </div>
       )}
@@ -276,11 +277,11 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
   return (
     <form
       className="booking-type-form"
-      aria-label={type === undefined ? 'New meeting type' : `Edit ${type.name}`}
+      aria-label={type === undefined ? translate('bookingSettings', 'newType') : translate('bookingSettings', 'editNamed', { name: type.name })}
       onSubmit={(event) => void handleSubmit(event)}
     >
       <label className="field">
-        <span className="field-label">Name</span>
+        <span className="field-label">{translate('bookingSettings', 'name')}</span>
         <input
           required
           maxLength={100}
@@ -295,7 +296,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
         />
       </label>
       <label className="field">
-        <span className="field-label">Link name</span>
+        <span className="field-label">{translate('bookingSettings', 'slug')}</span>
         <input
           required
           maxLength={40}
@@ -309,7 +310,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
       </label>
       <div className="booking-type-numbers">
         <label className="field">
-          <span className="field-label">Length (minutes)</span>
+          <span className="field-label">{translate('bookingSettings', 'length')}</span>
           <input
             type="number"
             min={5}
@@ -320,7 +321,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
           />
         </label>
         <label className="field">
-          <span className="field-label">Gap between meetings (minutes)</span>
+          <span className="field-label">{translate('bookingSettings', 'gap')}</span>
           <input
             type="number"
             min={0}
@@ -330,7 +331,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
           />
         </label>
         <label className="field">
-          <span className="field-label">Earliest booking (hours ahead)</span>
+          <span className="field-label">{translate('bookingSettings', 'notice')}</span>
           <input
             type="number"
             min={0}
@@ -341,7 +342,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
           />
         </label>
         <label className="field">
-          <span className="field-label">Bookable up to (days ahead)</span>
+          <span className="field-label">{translate('bookingSettings', 'horizon')}</span>
           <input
             type="number"
             min={1}
@@ -352,27 +353,27 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
         </label>
       </div>
       <fieldset className="booking-hours">
-        <legend>Weekly hours</legend>
-        <p className="hint">Times like 09:00-12:00, 13:00-17:00. Leave a day empty when you don't take meetings.</p>
+        <legend>{translate('bookingSettings', 'weekly')}</legend>
+        <p className="hint">{translate('bookingSettings', 'weeklyHint')}</p>
         {DAYS.map(([day, label]) => (
           <label key={day} className="field booking-hours-day">
-            <span className="field-label">{label}</span>
+            <span className="field-label">{translate('bookingSettings', label)}</span>
             <input
               value={draft.hours[day] ?? ''}
-              placeholder="Closed"
+              placeholder={translate('bookingSettings', 'closed')}
               onChange={(event) => change({ hours: { ...draft.hours, [day]: event.target.value } })}
             />
           </label>
         ))}
       </fieldset>
       <label className="field">
-        <span className="field-label">Where (address, phone number or video link)</span>
+        <span className="field-label">{translate('bookingSettings', 'where')}</span>
         <input maxLength={500} value={draft.location} onChange={(event) => change({ location: event.target.value })} />
       </label>
       <label className="field">
-        <span className="field-label">Host</span>
+        <span className="field-label">{translate('bookingSettings', 'host')}</span>
         <select value={draft.hostUserId} onChange={(event) => change({ hostUserId: event.target.value })}>
-          <option value="">No one</option>
+          <option value="">{translate('bookingSettings', 'noOne')}</option>
           {(people.data?.users ?? [])
             .filter((person) => person.status === 'active' || String(person.id) === draft.hostUserId)
             .map((person) => (
@@ -383,9 +384,9 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Move the lead to</span>
+        <span className="field-label">{translate('bookingSettings', 'moveTo')}</span>
         <select value={draft.stageId} onChange={(event) => change({ stageId: event.target.value })}>
-          <option value="">Don't move</option>
+          <option value="">{translate('bookingSettings', 'dontMove')}</option>
           {(stages.data ?? []).map((stage) => (
             <option key={stage.id} value={String(stage.id)}>
               {stage.name}
@@ -394,17 +395,16 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Calendar to check for busy times (optional)</span>
+        <span className="field-label">{translate('bookingSettings', 'calendar')}</span>
         <input
           type="url"
           maxLength={2000}
           value={draft.calendar}
-          placeholder={draft.calendarSet ? 'A calendar is set. Paste a new address to replace it.' : 'https://'}
+          placeholder={draft.calendarSet ? translate('bookingSettings', 'calendarSet') : 'https://'}
           onChange={(event) => change({ calendar: event.target.value })}
         />
         <span className="hint">
-          A CalDAV calendar address, or a calendar app's private iCal address. Put a username and password in the
-          address if it needs them (https://name:password@…). Philo only reads it, and never shows it again.
+          {translate('bookingSettings', 'calendarHint')}
         </span>
       </label>
       {draft.calendarSet && (
@@ -414,7 +414,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
             checked={draft.removeCalendar}
             onChange={(event) => change({ removeCalendar: event.target.checked })}
           />
-          <span>Stop checking the calendar</span>
+          <span>{translate('bookingSettings', 'stopCalendar')}</span>
         </label>
       )}
       <label className="check">
@@ -423,7 +423,7 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
           checked={draft.enabled}
           onChange={(event) => change({ enabled: event.target.checked })}
         />
-        <span>Taking bookings</span>
+        <span>{translate('bookingSettings', 'taking')}</span>
       </label>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -432,10 +432,10 @@ function BookingTypeForm({ funnelId, type, onSaved, onCancel, onSessionExpired }
       )}
       <div className="stage-form-actions">
         <button type="button" disabled={busy} onClick={onCancel}>
-          Cancel
+          {translate('common', 'cancel')}
         </button>
         <button type="submit" className="primary" disabled={busy}>
-          Save
+          {translate('common', 'save')}
         </button>
       </div>
     </form>

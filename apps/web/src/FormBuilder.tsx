@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState } from 'react'
 import {
   apiErrorMessage,
@@ -21,23 +22,27 @@ import { useResource, useSessionGuard } from './useResource.ts'
 
 type Kind = FormQuestion['kind']
 
-const KIND_LABELS: Record<Kind, string> = {
-  contact: 'Contact detail',
-  field: 'Funnel field',
-  text: 'Free question',
-  file: 'File upload',
-  consent: 'Consent checkbox',
+const KIND_LABELS: Record<Kind, TranslationKey<'formBuilder'>> = {
+  contact: 'kContact',
+  field: 'kField',
+  text: 'kText',
+  file: 'kFile',
+  consent: 'kConsent',
 }
 
-const CONTACT_LABELS = { name: 'Name', email: 'Email', phone: 'Phone' } as const
+const CONTACT_LABELS = {
+  name: 'cName',
+  email: 'cEmail',
+  phone: 'cPhone',
+} as const satisfies Record<string, TranslationKey<'formBuilder'>>
 
 /** A form to start from: what intake needs, nothing more. */
 export function starterDefinition(funnelName: string): FormDefinition {
   return {
     title: funnelName,
     intro: null,
-    submitLabel: 'Send',
-    successMessage: 'Thank you. We will be in touch.',
+    submitLabel: translate('formBuilder', 'send'),
+    successMessage: translate('formBuilder', 'thanks'),
     redirectUrl: null,
     accent: null,
     questions: [
@@ -45,17 +50,17 @@ export function starterDefinition(funnelName: string): FormDefinition {
         id: 'your_name',
         kind: 'contact',
         contact: 'name',
-        label: 'Your name',
+        label: translate('formBuilder', 'yourName'),
         required: false,
         help: null,
         showIf: null,
       },
-      { id: 'your_email', kind: 'contact', contact: 'email', label: 'Email', required: true, help: null, showIf: null },
+      { id: 'your_email', kind: 'contact', contact: 'email', label: translate('formBuilder', 'cEmail'), required: true, help: null, showIf: null },
       {
         id: 'your_phone',
         kind: 'contact',
         contact: 'phone',
-        label: 'Phone',
+        label: translate('formBuilder', 'cPhone'),
         required: false,
         help: null,
         showIf: null,
@@ -83,13 +88,13 @@ function newQuestion(kind: Kind, taken: string[], fields: FieldDefinition[]): Fo
   const common = { required: false, help: null, showIf: null }
   switch (kind) {
     case 'contact':
-      return { ...common, id: questionId('phone', taken), kind, contact: 'phone', label: 'Phone' }
+      return { ...common, id: questionId('phone', taken), kind, contact: 'phone', label: translate('formBuilder', 'cPhone') }
     case 'field': {
       const field = fields[0]!
       return { ...common, id: questionId(field.key, taken), kind, field: field.key, label: field.label }
     }
     case 'text':
-      return { ...common, id: questionId('question', taken), kind, multiline: false, label: 'Your question' }
+      return { ...common, id: questionId('question', taken), kind, multiline: false, label: translate('formBuilder', 'yourQuestion') }
     case 'file':
       return {
         ...common,
@@ -97,57 +102,56 @@ function newQuestion(kind: Kind, taken: string[], fields: FieldDefinition[]): Fo
         kind,
         accept: 'documents',
         maxFiles: 1,
-        label: 'Attach a file',
+        label: translate('formBuilder', 'attachFile'),
       }
     case 'consent':
-      return { ...common, id: questionId('consent', taken), kind, label: 'You may contact me about this.' }
+      return { ...common, id: questionId('consent', taken), kind, label: translate('formBuilder', 'mayContact') }
   }
 }
 
 /** The answers a question can be shown on, for an earlier yes/no or choice question. */
 function conditionAnswers(question: FormQuestion, fields: FieldDefinition[]): { value: string; label: string }[] {
-  if (question.kind === 'consent') return [{ value: 'yes', label: 'Ticked' }]
+  if (question.kind === 'consent') return [{ value: 'yes', label: translate('formBuilder', 'ticked') }]
   if (question.kind !== 'field') return []
   const field = fields.find((candidate) => candidate.key === question.field)
   if (field === undefined) return []
   if (field.type === 'boolean') {
     return [
-      { value: 'yes', label: 'Yes' },
-      { value: 'no', label: 'No' },
+      { value: 'yes', label: translate('formBuilder', 'yes') },
+      { value: 'no', label: translate('formBuilder', 'no') },
     ]
   }
   if (field.type === 'select' || field.type === 'multi_select') return field.options
   return []
 }
 
-const PATH_LABELS: Record<string, string> = {
-  title: 'The form needs a title.',
-  questions: 'The form must ask for an email or a phone, and at most 5 files in all.',
-  redirectUrl: 'The thank-you address must start with https:// or http://.',
-  accent: 'The colour must be written like #0f766e.',
+const PATH_LABELS: Record<string, TranslationKey<'formBuilder'>> = {
+  title: 'eTitle',
+  questions: 'eQuestions',
+  redirectUrl: 'eRedirect',
+  accent: 'eAccent',
 }
 
 /** The server's refusal, said about the part it names. */
 export function definitionErrorText(error: unknown, questions: FormQuestion[]): string {
   if (!(error instanceof ApiError) || error.code !== 'invalid_definition') return apiErrorMessage(error)
   const key = typeof error.extra['key'] === 'string' ? error.extra['key'] : ''
-  if (PATH_LABELS[key] !== undefined) return PATH_LABELS[key]
+  if (PATH_LABELS[key] !== undefined) return translate('formBuilder', PATH_LABELS[key])
   const single = /^questions\.([a-z0-9_]+)$/.exec(key)
-  if (single !== null)
-    return 'When the form asks for only an email or only a phone, that question must be required and always shown.'
+  if (single !== null) return translate('formBuilder', 'eSingle')
   const at = /^questions\[(\d+)\]\.(\w+)$/.exec(key)
   if (at !== null) {
     const question = questions[Number(at[1])]
-    const name = question === undefined ? `Question ${Number(at[1]) + 1}` : `"${question.label}"`
-    const part = {
-      id: 'needs a different id',
-      field: 'names a field this funnel no longer has',
-      contact: 'repeats a contact detail already asked',
-      showIf: 'has a condition that no longer fits',
-    }[at[2]!]
-    return `${name} ${part ?? 'is not valid'}.`
+    const name =
+      question === undefined
+        ? translate('formBuilder', 'questionN', { n: Number(at[1]) + 1 })
+        : translate('formBuilder', 'quotedLabel', { label: question.label })
+    const part = (
+      { id: 'pId', field: 'pField', contact: 'pContact', showIf: 'pShowIf' } as Record<string, TranslationKey<'formBuilder'>>
+    )[at[2]!]
+    return translate('formBuilder', 'problem', { name, part: translate('formBuilder', part ?? 'pInvalid') })
   }
-  return 'The form could not be saved.'
+  return translate('formBuilder', 'notSaved')
 }
 
 export interface FormBuilderProps {
@@ -187,17 +191,17 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
   }
 
   if (record === undefined) {
-    return <p className="empty">{form.error === undefined ? 'Loading…' : apiErrorMessage(form.error)}</p>
+    return <p className="empty">{form.error === undefined ? translate('common', 'loading') : apiErrorMessage(form.error)}</p>
   }
 
   if (editing === undefined) {
     return (
       <div className="form-builder">
         <p className="hint">
-          No website? Philo can serve this form as a page of its own, to link to or embed with one line.
+          {translate('formBuilder', 'noSite')}
         </p>
         <button type="button" className="primary" onClick={() => setDraft(starterDefinition(funnelName))}>
-          Build a form page
+          {translate('formBuilder', 'build')}
         </button>
       </div>
     )
@@ -242,20 +246,20 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
       {record.pageUrl !== null && (
         <div className="panel">
           <div className="field">
-            <span className="field-label">Page address</span>
+            <span className="field-label">{translate('formBuilder', 'pageAddress')}</span>
             <div className="copy-row">
               <a className="intake-url" href={record.pageUrl} target="_blank" rel="noreferrer">
                 {record.pageUrl}
               </a>
-              <CopyButton text={record.pageUrl} label="Copy the page address" />
+              <CopyButton text={record.pageUrl} label={translate('formBuilder', 'copyAddress')} />
             </div>
           </div>
           {embed !== undefined && (
             <div className="field">
-              <span className="field-label">Embed on a website</span>
+              <span className="field-label">{translate('formBuilder', 'embed')}</span>
               <div className="copy-row">
                 <code className="intake-url">{embed}</code>
-                <CopyButton text={embed} label="Copy the embed code" />
+                <CopyButton text={embed} label={translate('formBuilder', 'copyEmbed')} />
               </div>
             </div>
           )}
@@ -263,13 +267,13 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
       )}
 
       <div className="panel fields">
-        <h3>Page</h3>
+        <h3>{translate('formBuilder', 'page')}</h3>
         <label className="field">
-          <span className="field-label">Title</span>
+          <span className="field-label">{translate('formBuilder', 'title')}</span>
           <input value={editing.title} maxLength={200} onChange={(event) => update({ title: event.target.value })} />
         </label>
         <label className="field">
-          <span className="field-label">Introduction (optional)</span>
+          <span className="field-label">{translate('formBuilder', 'intro')}</span>
           <textarea
             rows={2}
             value={editing.intro ?? ''}
@@ -278,7 +282,7 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
           />
         </label>
         <label className="field">
-          <span className="field-label">Button</span>
+          <span className="field-label">{translate('formBuilder', 'button')}</span>
           <input
             value={editing.submitLabel ?? ''}
             maxLength={60}
@@ -286,7 +290,7 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
           />
         </label>
         <label className="field">
-          <span className="field-label">After sending, show</span>
+          <span className="field-label">{translate('formBuilder', 'afterSend')}</span>
           <textarea
             rows={2}
             value={editing.successMessage ?? ''}
@@ -295,7 +299,7 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
           />
         </label>
         <label className="field">
-          <span className="field-label">Or send the visitor to (optional)</span>
+          <span className="field-label">{translate('formBuilder', 'redirect')}</span>
           <input
             type="url"
             placeholder="https://www.example.com/thanks"
@@ -304,7 +308,7 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
           />
         </label>
         <label className="field">
-          <span className="field-label">Colour</span>
+          <span className="field-label">{translate('formBuilder', 'colour')}</span>
           <input
             type="color"
             value={editing.accent ?? '#2f5bd3'}
@@ -327,25 +331,25 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
                 type="button"
                 disabled={index === 0}
                 onClick={() => move(index, -1)}
-                aria-label={`Move "${question.label}" up`}
+                aria-label={translate('formBuilder', 'moveUp', { name: question.label })}
               >
-                Up
+                {translate('formBuilder', 'up')}
               </button>
               <button
                 type="button"
                 disabled={index === editing.questions.length - 1}
                 onClick={() => move(index, 1)}
-                aria-label={`Move "${question.label}" down`}
+                aria-label={translate('formBuilder', 'moveDown', { name: question.label })}
               >
-                Down
+                {translate('formBuilder', 'down')}
               </button>
               <button
                 type="button"
                 className="danger"
                 onClick={() => remove(index)}
-                aria-label={`Remove "${question.label}"`}
+                aria-label={translate('formBuilder', 'removeNamed', { name: question.label })}
               >
-                Remove
+                {translate('common', 'remove')}
               </button>
             </div>
           </li>
@@ -354,19 +358,19 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
 
       <div className="form-footer">
         <label className="field inline">
-          <span className="field-label">Add a question</span>
+          <span className="field-label">{translate('formBuilder', 'addQuestion')}</span>
           <select
             value=""
             onChange={(event) => {
               if (event.target.value !== '') add(event.target.value as Kind)
             }}
           >
-            <option value="">Choose a kind…</option>
+            <option value="">{translate('formBuilder', 'chooseKind')}</option>
             {(Object.keys(KIND_LABELS) as Kind[])
               .filter((kind) => kind !== 'field' || fieldList.length > 0)
               .map((kind) => (
                 <option key={kind} value={kind}>
-                  {KIND_LABELS[kind]}
+                  {translate('formBuilder', KIND_LABELS[kind])}
                 </option>
               ))}
           </select>
@@ -380,7 +384,7 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
       )}
       {saved && (
         <p className="notice notice-ok" role="status">
-          Saved. The page shows the change now.
+          {translate('formBuilder', 'saved')}
         </p>
       )}
       <div className="form-footer">
@@ -390,16 +394,16 @@ export function FormBuilder({ formId, funnelId, funnelName, onSessionExpired }: 
           disabled={busy || editing.title.trim() === ''}
           onClick={() => void save(editing)}
         >
-          {record.definition === null ? 'Publish page' : 'Save page'}
+          {record.definition === null ? translate('formBuilder', 'publish') : translate('formBuilder', 'savePage')}
         </button>
         {draft !== undefined && (
           <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>
-            Discard changes
+            {translate('formBuilder', 'discard')}
           </button>
         )}
         {record.definition !== null && (
           <button type="button" className="danger" disabled={busy} onClick={() => void save(null)}>
-            Stop serving the page
+            {translate('formBuilder', 'stop')}
           </button>
         )}
       </div>
@@ -421,9 +425,9 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
     condition === null ? undefined : earlier.find((candidate) => candidate.id === condition.question)
   return (
     <>
-      <h3>{KIND_LABELS[question.kind]}</h3>
+      <h3>{translate('formBuilder', KIND_LABELS[question.kind])}</h3>
       <label className="field">
-        <span className="field-label">{question.kind === 'consent' ? 'Wording' : 'Question'}</span>
+        <span className="field-label">{question.kind === 'consent' ? translate('formBuilder', 'wording') : translate('formBuilder', 'question')}</span>
         <input
           value={question.label}
           maxLength={500}
@@ -432,14 +436,14 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
       </label>
       {question.kind === 'contact' && (
         <label className="field">
-          <span className="field-label">Fills</span>
+          <span className="field-label">{translate('formBuilder', 'fills')}</span>
           <select
             value={question.contact}
             onChange={(event) => onChange({ ...question, contact: event.target.value as 'name' | 'email' | 'phone' })}
           >
             {(Object.keys(CONTACT_LABELS) as (keyof typeof CONTACT_LABELS)[]).map((contact) => (
               <option key={contact} value={contact}>
-                {CONTACT_LABELS[contact]}
+                {translate('formBuilder', CONTACT_LABELS[contact])}
               </option>
             ))}
           </select>
@@ -447,7 +451,7 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
       )}
       {question.kind === 'field' && (
         <label className="field">
-          <span className="field-label">Fills the field</span>
+          <span className="field-label">{translate('formBuilder', 'fillsField')}</span>
           <select value={question.field} onChange={(event) => onChange({ ...question, field: event.target.value })}>
             {fields.map((field) => (
               <option key={field.key} value={field.key}>
@@ -464,26 +468,26 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
             checked={question.multiline === true}
             onChange={(event) => onChange({ ...question, multiline: event.target.checked })}
           />{' '}
-          Several lines
+          {translate('formBuilder', 'multiline')}
         </label>
       )}
       {question.kind === 'file' && (
         <>
           <label className="field">
-            <span className="field-label">Accepts</span>
+            <span className="field-label">{translate('formBuilder', 'accepts')}</span>
             <select
               value={question.accept ?? 'documents'}
               onChange={(event) =>
                 onChange({ ...question, accept: event.target.value as 'documents' | 'images' | 'any' })
               }
             >
-              <option value="documents">Documents and scans</option>
-              <option value="images">Images</option>
-              <option value="any">Any file</option>
+              <option value="documents">{translate('formBuilder', 'documents')}</option>
+              <option value="images">{translate('formBuilder', 'images')}</option>
+              <option value="any">{translate('formBuilder', 'anyFile')}</option>
             </select>
           </label>
           <label className="field">
-            <span className="field-label">At most this many files</span>
+            <span className="field-label">{translate('formBuilder', 'maxFiles')}</span>
             <input
               type="number"
               min={1}
@@ -495,7 +499,7 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
         </>
       )}
       <label className="field">
-        <span className="field-label">Help text (optional)</span>
+        <span className="field-label">{translate('formBuilder', 'help')}</span>
         <input
           value={question.help ?? ''}
           maxLength={2000}
@@ -508,12 +512,12 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
           checked={question.required === true}
           onChange={(event) => onChange({ ...question, required: event.target.checked })}
         />{' '}
-        Required
+        {translate('formBuilder', 'required')}
       </label>
       {conditions.length > 0 && (
         <div className="field">
           <label className="field">
-            <span className="field-label">Show only when</span>
+            <span className="field-label">{translate('formBuilder', 'showWhen')}</span>
             <select
               value={condition?.question ?? ''}
               onChange={(event) => {
@@ -527,7 +531,7 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
                 })
               }}
             >
-              <option value="">Always shown</option>
+              <option value="">{translate('formBuilder', 'always')}</option>
               {conditions.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
                   {candidate.label}
@@ -537,7 +541,7 @@ function QuestionEditor({ question, earlier, fields, onChange }: QuestionEditorP
           </label>
           {condition !== null && conditionTarget !== undefined && (
             <fieldset className="choices">
-              <legend className="field-label">is answered</legend>
+              <legend className="field-label">{translate('formBuilder', 'answered')}</legend>
               {conditionAnswers(conditionTarget, fields).map((answer) => (
                 <label key={answer.value} className="check">
                   <input

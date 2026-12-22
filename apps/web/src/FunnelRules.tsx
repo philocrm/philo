@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   createRule,
@@ -28,13 +29,13 @@ import { CHECKLIST_STATUS_LABELS, describeAnswers, ITEM_RESULT_LABELS, opLabel, 
 import { SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
-const CONDITION_LABELS: Record<RuleCondition, string> = {
-  time_in_stage: 'in the stage',
-  no_contact: 'with no contact',
+const CONDITION_LABELS: Record<RuleCondition, TranslationKey<'rules'>> = {
+  time_in_stage: 'inStage',
+  no_contact: 'noContact',
 }
 
 function hoursText(hours: number): string {
-  return hours === 1 ? '1 hour' : `${hours.toLocaleString('en-US')} hours`
+  return translate('rules', 'hours', { count: hours })
 }
 
 /**
@@ -52,20 +53,26 @@ export function ruleSentence(
   fields: readonly FieldDefinition[] = [],
   items: readonly ChecklistItem[] = [],
 ): string {
-  const name = (id: number) => stages.find((stage) => stage.id === id)?.name ?? 'a deleted stage'
+  const name = (id: number) => stages.find((stage) => stage.id === id)?.name ?? translate('rules', 'deletedStage')
   const answers = [describeAnswers(rule.answers ?? [], fields, items), visitText(rule.visitPath ?? null)]
     .filter((part) => part !== '')
-    .join(' and ')
-  const move = `move to ${name(rule.toStageId)}`
-  if (rule.condition === null || rule.hours === null) return `In ${name(rule.fromStageId)}, when ${answers}, ${move}.`
-  const when = `After ${hoursText(rule.hours)} ${CONDITION_LABELS[rule.condition]} in ${name(rule.fromStageId)}`
-  return answers === '' ? `${when}, ${move}.` : `${when}, if ${answers}, ${move}.`
+    .join(` ${translate('rules', 'and')} `)
+  const move = translate('rules', 'moveTo', { stage: name(rule.toStageId) })
+  if (rule.condition === null || rule.hours === null) {
+    return translate('rules', 'whenAnswers', { stage: name(rule.fromStageId), answers, move })
+  }
+  const when = translate('rules', 'afterWait', {
+    wait: hoursText(rule.hours),
+    condition: translate('rules', CONDITION_LABELS[rule.condition]),
+    stage: name(rule.fromStageId),
+  })
+  return answers === '' ? translate('rules', 'whenMove', { when, move }) : translate('rules', 'thenIf', { when, answers, move })
 }
 
 /** A rule's visit condition in words — ADR-0037. */
 function visitText(path: string | null): string {
   if (path === null) return ''
-  return path === '/' ? 'the lead visits your website' : `the lead views a page under ${path}`
+  return path === '/' ? translate('rules', 'visitsSite') : translate('rules', 'viewsPage', { path })
 }
 
 /** What the server takes as a visit path: starts with `/`, no query, fragment or spaces. */
@@ -129,8 +136,8 @@ export function FunnelRules({ funnelId, onSessionExpired }: { funnelId: number; 
 
   return (
     <SettingsSection
-      title="Rules"
-      description="Move leads automatically after a while in a stage, after a while with no contact, or by their answers in this funnel's fields and checklist. Time without contact counts from the later of the last contact and when the lead entered the stage. A rule with no wait moves a lead within a minute of its answers fitting. A rule starts off: preview who it would move right away, then turn it on."
+      title={translate('rules', 'title')}
+      description={translate('rules', 'intro')}
     >
       {(error ?? data.error) !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -143,7 +150,7 @@ export function FunnelRules({ funnelId, onSessionExpired }: { funnelId: number; 
         </p>
       )}
 
-      {data.data !== undefined && rules.length === 0 && <p className="empty">This funnel has no rules yet.</p>}
+      {data.data !== undefined && rules.length === 0 && <p className="empty">{translate('rules', 'none')}</p>}
       {rules.length > 0 && (
         <ul className="fielddef-list">
           {rules.map((rule) => {
@@ -156,43 +163,43 @@ export function FunnelRules({ funnelId, onSessionExpired }: { funnelId: number; 
                     <p className="fielddef-title">
                       <strong>{sentence}</strong>
                     </p>
-                    <p className="hint">{rule.enabled ? 'On' : 'Off'}</p>
+                    <p className="hint">{rule.enabled ? translate('rules', 'on') : translate('rules', 'off')}</p>
                   </div>
                   <div className="row-actions">
                     {rule.enabled ? (
                       <button
                         type="button"
                         disabled={busy}
-                        aria-label={`Turn off: ${sentence}`}
+                        aria-label={translate('rules', 'turnOffNamed', { rule: sentence })}
                         onClick={() =>
                           void run(async () => {
                             await updateRule(funnelId, rule.id, { enabled: false })
-                            return 'Rule turned off.'
+                            return translate('rules', 'turnedOff')
                           })
                         }
                       >
-                        Turn off
+                        {translate('rules', 'turnOff')}
                       </button>
                     ) : (
-                      <button type="button" disabled={busy} aria-label={`Preview: ${sentence}`} onClick={() => void showPreview(rule.id)}>
-                        Preview
+                      <button type="button" disabled={busy} aria-label={translate('rules', 'previewNamed', { rule: sentence })} onClick={() => void showPreview(rule.id)}>
+                        {translate('rules', 'preview')}
                       </button>
                     )}
                     <button
                       type="button"
                       className="danger"
                       disabled={busy}
-                      aria-label={`Delete: ${sentence}`}
+                      aria-label={translate('rules', 'deleteNamed', { rule: sentence })}
                       onClick={() => {
-                        if (!window.confirm(`Delete this rule? Moves it already made stay.\n\n${sentence}`)) return
+                        if (!window.confirm(translate('rules', 'confirmDelete', { rule: sentence }))) return
                         void run(async () => {
                           await deleteRule(funnelId, rule.id)
                           if (preview?.ruleId === rule.id) setPreview(undefined)
-                          return 'Rule deleted.'
+                          return translate('rules', 'deleted')
                         })
                       }}
                     >
-                      Delete
+                      {translate('rules', 'delete')}
                     </button>
                   </div>
                 </div>
@@ -213,7 +220,7 @@ export function FunnelRules({ funnelId, onSessionExpired }: { funnelId: number; 
                           throw caught
                         }
                         setPreview(undefined)
-                        return 'Rule turned on. It checks every minute.'
+                        return translate('rules', 'turnedOn')
                       })
                     }
                   />
@@ -234,7 +241,7 @@ export function FunnelRules({ funnelId, onSessionExpired }: { funnelId: number; 
             run(async () => {
               const created = await createRule(funnelId, rule)
               setPreview({ ruleId: created.id, result: await previewRule(funnelId, created.id) })
-              return 'Rule added. It is off until you turn it on.'
+              return translate('rules', 'added')
             })
           }
         />
@@ -256,30 +263,28 @@ function PreviewPanel({
 }) {
   const more = preview.total - preview.leads.length
   return (
-    <section className="fields" aria-label="Rule preview">
+    <section className="fields" aria-label={translate('rules', 'previewTitle')}>
       <p>
         {preview.total === 0
-          ? 'No leads would move right now.'
-          : preview.total === 1
-            ? '1 lead would move as soon as you turn this on:'
-            : `${preview.total.toLocaleString('en-US')} leads would move as soon as you turn this on:`}
+          ? translate('rules', 'noneWouldMove')
+          : translate('rules', 'wouldMove', { count: preview.total })}
       </p>
       {preview.leads.length > 0 && (
         <ul>
           {preview.leads.map((lead) => (
             <li key={lead.id}>
-              {lead.name ?? 'Unnamed lead'} <span className="hint">({formatElapsed(lead.stageEnteredAt)} in the stage)</span>
+              {lead.name ?? translate('rules', 'unnamed')} <span className="hint">{translate('rules', 'inStageFor', { elapsed: formatElapsed(lead.stageEnteredAt) })}</span>
             </li>
           ))}
-          {more > 0 && <li className="hint">and {more.toLocaleString('en-US')} more</li>}
+          {more > 0 && <li className="hint">{translate('rules', 'andMore', { count: more })}</li>}
         </ul>
       )}
       <div className="form-footer">
         <button type="button" onClick={onCancel}>
-          Not now
+          {translate('rules', 'notNow')}
         </button>
         <button type="button" disabled={busy} onClick={onEnable}>
-          {preview.total === 0 ? 'Turn on' : `Turn on and move ${preview.total.toLocaleString('en-US')}`}
+          {preview.total === 0 ? translate('rules', 'turnOn') : translate('rules', 'turnOnMove', { count: preview.total })}
         </button>
       </div>
     </section>
@@ -304,7 +309,7 @@ function firstSubject(fields: readonly FieldDefinition[], items: readonly Checkl
 function freshAnswer(subject: string, fields: readonly FieldDefinition[]): DraftAnswer {
   if (subject === 'checklist' || subject.startsWith('check:')) return { subject, op: 'flag', value: '', values: [] }
   const field = fields.find((candidate) => `field:${candidate.key}` === subject)
-  return { subject, op: field === undefined ? 'set' : opsFor(field.type)[0]!, value: field?.type === 'boolean' ? 'yes' : '', values: [] }
+  return { subject, op: field === undefined ? 'set' : opsFor(field.type)[0]!, value: field?.type === 'boolean' ? translate('rules', 'yes') : '', values: [] }
 }
 
 /** The condition as the API takes it, or undefined while it is incomplete. The server checks it again. */
@@ -322,7 +327,7 @@ function toAnswer(draft: DraftAnswer, fields: readonly FieldDefinition[]): Answe
       return Number.isFinite(number) ? { field: field.key, op, value: number } : undefined
     }
     case 'boolean':
-      return { field: field.key, op, value: draft.value === 'yes' }
+      return { field: field.key, op, value: draft.value === translate('rules', 'yes') }
     case 'date':
       return /^\d{4}-\d{2}-\d{2}$/.test(draft.value) ? { field: field.key, op, value: draft.value } : undefined
     default:
@@ -380,10 +385,10 @@ function NewRuleForm({
   }
 
   return (
-    <form className="panel fields" aria-label="Add a rule" onSubmit={handleSubmit}>
-      <h3>Add a rule</h3>
+    <form className="panel fields" aria-label={translate('rules', 'addTitle')} onSubmit={handleSubmit}>
+      <h3>{translate('rules', 'addTitle')}</h3>
       <label className="field">
-        <span className="field-label">For leads in</span>
+        <span className="field-label">{translate('rules', 'forLeadsIn')}</span>
         <select value={fromStageId} onChange={(event) => setFrom(Number(event.target.value))}>
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
@@ -393,23 +398,23 @@ function NewRuleForm({
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Wait</span>
+        <span className="field-label">{translate('rules', 'wait')}</span>
         <select value={wait} onChange={(event) => setWait(event.target.value as RuleCondition | 'none')}>
-          <option value="no_contact">Hours with no contact</option>
-          <option value="time_in_stage">Hours in the stage</option>
-          <option value="none">No wait: act on the conditions below</option>
+          <option value="no_contact">{translate('rules', 'hoursNoContact')}</option>
+          <option value="time_in_stage">{translate('rules', 'hoursInStage')}</option>
+          <option value="none">{translate('rules', 'noWait')}</option>
         </select>
       </label>
       {wait !== 'none' && (
         <label className="field">
-          <span className="field-label">Hours</span>
+          <span className="field-label">{translate('rules', 'hoursLabel')}</span>
           <input value={hours} inputMode="numeric" onChange={(event) => setHours(event.target.value)} />
         </label>
       )}
 
       {canAnswer && (
         <fieldset className="field">
-          <legend className="field-label">{drafts.length === 0 ? 'Only if the lead’s answers fit (optional)' : 'Only if all of these hold'}</legend>
+          <legend className="field-label">{drafts.length === 0 ? translate('rules', 'answersFit') : translate('rules', 'allHold')}</legend>
           {drafts.map((draft, index) => (
             <AnswerRow
               key={index}
@@ -424,7 +429,7 @@ function NewRuleForm({
           {drafts.length < MAX_RULE_ANSWERS && (
             <div>
               <button type="button" onClick={() => setDrafts((current) => [...current, freshAnswer(firstSubject(fields, items), fields)])}>
-                Add a condition
+                {translate('rules', 'addCondition')}
               </button>
             </div>
           )}
@@ -432,17 +437,17 @@ function NewRuleForm({
       )}
 
       <label className="field">
-        <span className="field-label">Only once the lead views a page on your website (optional)</span>
+        <span className="field-label">{translate('rules', 'onlyOnceViews')}</span>
         <input
           value={visit}
-          placeholder="/pricing, or / for any page"
+          placeholder={translate('rules', 'pathHint')}
           onChange={(event) => setVisit(event.target.value)}
         />
-        <span className="hint">Counts pages viewed after the lead entered the stage. Needs website tracking.</span>
+        <span className="hint">{translate('rules', 'pathNote')}</span>
       </label>
 
       <label className="field">
-        <span className="field-label">Move to</span>
+        <span className="field-label">{translate('rules', 'moveToLabel')}</span>
         <select value={toStageId} onChange={(event) => setTo(Number(event.target.value))}>
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
@@ -453,32 +458,32 @@ function NewRuleForm({
       </label>
       {!hoursValid && (
         <p className="hint" role="status">
-          Hours must be a whole number from 1 to {MAX_RULE_HOURS.toLocaleString('en-US')}.
+          {translate('rules', 'hoursRange', { max: MAX_RULE_HOURS })}
         </p>
       )}
       {!testsSomething && (
         <p className="hint" role="status">
-          With no wait, add at least one condition or a page to view.
+          {translate('rules', 'needCondition')}
         </p>
       )}
       {!visitValid && (
         <p className="hint" role="status">
-          A page starts with / and has no ? or # in it.
+          {translate('rules', 'badPath')}
         </p>
       )}
       {!complete && (
         <p className="hint" role="status">
-          Finish each condition, or remove it.
+          {translate('rules', 'finishCondition')}
         </p>
       )}
       {fromStageId === toStageId && (
         <p className="hint" role="status">
-          Pick a different stage to move to.
+          {translate('rules', 'sameStage')}
         </p>
       )}
       <div className="form-footer">
         <button type="submit" disabled={busy || !valid}>
-          Add rule
+          {translate('rules', 'add')}
         </button>
       </div>
     </form>
@@ -504,19 +509,19 @@ function AnswerRow({
   const isChecklist = draft.subject === 'checklist' || draft.subject.startsWith('check:')
   const n = index + 1
   return (
-    <div className="condition-row" role="group" aria-label={`Condition ${n}`}>
+    <div className="condition-row" role="group" aria-label={translate('rules', 'conditionN', { n })}>
       <label className="field">
-        <span className="field-label">Condition {n}</span>
+        <span className="field-label">{translate('rules', 'conditionN', { n })}</span>
         <select value={draft.subject} onChange={(event) => onChange(freshAnswer(event.target.value, fields))}>
           {fields.map((candidate) => (
             <option key={candidate.key} value={`field:${candidate.key}`}>
               {candidate.label}
             </option>
           ))}
-          {items.length > 0 && <option value="checklist">The checklist overall</option>}
+          {items.length > 0 && <option value="checklist">{translate('rules', 'checklistOverall')}</option>}
           {items.map((item) => (
             <option key={item.key} value={`check:${item.key}`}>
-              Checklist: {item.question}
+              {translate('rules', 'checklistItem', { question: item.question })}
             </option>
           ))}
         </select>
@@ -524,11 +529,11 @@ function AnswerRow({
 
       {isChecklist && (
         <label className="field">
-          <span className="field-label">Is</span>
+          <span className="field-label">{translate('rules', 'is')}</span>
           <select value={draft.op} onChange={(event) => onChange({ op: event.target.value })}>
             {Object.entries(draft.subject === 'checklist' ? CHECKLIST_STATUS_LABELS : ITEM_RESULT_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {translate('rules', label)}
               </option>
             ))}
           </select>
@@ -537,7 +542,7 @@ function AnswerRow({
       {field !== undefined && (
         <>
           <label className="field">
-            <span className="field-label">Test</span>
+            <span className="field-label">{translate('rules', 'test')}</span>
             <select value={draft.op} onChange={(event) => onChange({ op: event.target.value })}>
               {opsFor(field.type).map((op) => (
                 <option key={op} value={op}>
@@ -550,7 +555,7 @@ function AnswerRow({
         </>
       )}
       <button type="button" className="condition-remove" onClick={onRemove}>
-        Remove condition {n}
+        {translate('rules', 'removeCondition', { n })}
       </button>
     </div>
   )
@@ -561,7 +566,7 @@ function AnswerValue({ field, draft, onChange }: { field: FieldDefinition; draft
   if (draft.op === 'in' || draft.op === 'includes') {
     return (
       <fieldset className="field">
-        <legend className="field-label">Choices</legend>
+        <legend className="field-label">{translate('rules', 'choices')}</legend>
         {field.options.map((option) => (
           <label key={option.value} className="check">
             <input
@@ -582,17 +587,17 @@ function AnswerValue({ field, draft, onChange }: { field: FieldDefinition; draft
   if (field.type === 'boolean') {
     return (
       <label className="field">
-        <span className="field-label">Value</span>
+        <span className="field-label">{translate('rules', 'value')}</span>
         <select value={draft.value} onChange={(event) => onChange({ value: event.target.value })}>
-          <option value="yes">yes</option>
-          <option value="no">no</option>
+          <option value="yes">{translate('rules', 'yes')}</option>
+          <option value="no">{translate('rules', 'no')}</option>
         </select>
       </label>
     )
   }
   return (
     <label className="field">
-      <span className="field-label">Value</span>
+      <span className="field-label">{translate('rules', 'value')}</span>
       <input
         type={field.type === 'date' ? 'date' : 'text'}
         inputMode={field.type === 'number' ? 'decimal' : undefined}

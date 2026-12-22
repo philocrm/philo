@@ -1,3 +1,4 @@
+import { currentLanguage, translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   authorizeGoogleConnection,
@@ -19,13 +20,6 @@ import {
 import { formatDateTime } from './format.ts'
 import { SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
-
-/** What turning a Meta connection on means, said before it happens. */
-export const SHARING_NOTICE =
-  'Leads entering the chosen stages will be sent to Meta: the lead and click IDs Meta issued, and SHA-256 hashes of the email and phone. Names, details and field values are never sent. Hashed contact details are still personal data, and Meta keeps what it receives: deleting a lead in Philo does not remove it there.'
-
-export const GOOGLE_SHARING_NOTICE =
-  'Leads entering the chosen stages will be sent to Google Ads: the click IDs Google issued, and SHA-256 hashes of the email and phone. Names, details and field values are never sent. Hashed contact details are still personal data, and Google keeps what it receives: deleting a lead in Philo does not remove it there.'
 
 /** A setting of the platform account, kept in `config` or, write-only, in `secret`. */
 interface AccountField {
@@ -74,136 +68,159 @@ interface Platform {
   signIn?: boolean
 }
 
-const META: Platform = {
-  provider: 'meta',
-  name: 'Meta',
-  sharingNotice: SHARING_NOTICE,
-  connectHint:
-    'In Meta Events Manager, open your dataset (pixel), copy its ID, and generate a Conversions API access token under its settings.',
-  account: [
-    { key: 'datasetId', label: 'Dataset ID', kind: 'config', onConnect: true, numeric: true },
-    { key: 'accessToken', label: 'Access token', kind: 'secret', onConnect: true },
-    {
-      key: 'testEventCode',
-      label: 'Test event code (optional)',
-      kind: 'config',
-      onConnect: false,
-      optional: true,
-      hint: 'From Events Manager, Test events. While set, events show there. Clear it when you are done.',
-    },
-  ],
-  accountKeys: ['datasetId'],
-  accountChangedWarning: 'A new dataset needs its own access token. The saved one will be cleared.',
-  savedSecretPlaceholder: 'Saved. Enter a new one to replace it.',
-  stagesHint: 'Meta receives an event each time a lead enters a checked stage, named as you set here.',
-  eventLabel: (stageName) => `Event name for ${stageName}`,
-  eventDefault: (stage) => stage.name,
-  eventNumeric: false,
-  ids: [
-    {
-      type: 'lead_id',
-      label: 'Form field with the Meta lead ID',
-      placeholder: 'e.g. meta_lead_id',
-      hint: "For leads from Meta's instant forms, the leadgen ID your integration passes in.",
-    },
-    {
-      type: 'fbc',
-      label: 'Form field with the Meta click ID (fbc)',
-      placeholder: 'e.g. fbc',
-      hint: 'For website forms: the _fbc cookie, sent as a hidden field.',
-    },
-  ],
-  requireLabel: 'Only send leads that came from Meta (they carry a lead ID or click ID)',
-  testPassed: (values) =>
-    (values['testEventCode'] ?? '').trim() === ''
-      ? 'Test passed: the token can reach this dataset.'
-      : 'Test event sent. Look for PhiloTest in Events Manager, Test events.',
+/** The platforms as the screen describes them, in the current language. */
+function buildPlatforms() {
+  /** What turning a Meta connection on means, said before it happens. */
+  const SHARING_NOTICE =
+    translate('conversions', 'metaSharing')
+
+  const GOOGLE_SHARING_NOTICE =
+    translate('conversions', 'googleSharing')
+
+  const META: Platform = {
+    provider: 'meta',
+    name: 'Meta',
+    sharingNotice: SHARING_NOTICE,
+    connectHint:
+      translate('conversions', 'metaConnect'),
+    account: [
+      { key: 'datasetId', label: translate('conversions', 'datasetId'), kind: 'config', onConnect: true, numeric: true },
+      { key: 'accessToken', label: translate('conversions', 'accessToken'), kind: 'secret', onConnect: true },
+      {
+        key: 'testEventCode',
+        label: translate('conversions', 'testCode'),
+        kind: 'config',
+        onConnect: false,
+        optional: true,
+        hint: translate('conversions', 'testCodeHint'),
+      },
+    ],
+    accountKeys: ['datasetId'],
+    accountChangedWarning: translate('conversions', 'metaChanged'),
+    savedSecretPlaceholder: translate('conversions', 'savedSecret'),
+    stagesHint: translate('conversions', 'metaStages'),
+    eventLabel: (stageName) => translate('conversions', 'eventName', { stage: stageName }),
+    eventDefault: (stage) => stage.name,
+    eventNumeric: false,
+    ids: [
+      {
+        type: 'lead_id',
+        label: translate('conversions', 'metaLeadField'),
+        placeholder: 'e.g. meta_lead_id',
+        hint: translate('conversions', 'metaLeadHint'),
+      },
+      {
+        type: 'fbc',
+        label: translate('conversions', 'metaClickField'),
+        placeholder: 'e.g. fbc',
+        hint: translate('conversions', 'metaClickHint'),
+      },
+    ],
+    requireLabel: translate('conversions', 'metaRequire'),
+    testPassed: (values) =>
+      (values['testEventCode'] ?? '').trim() === ''
+        ? translate('conversions', 'metaTestOk')
+        : translate('conversions', 'metaTestSent'),
+  }
+
+  const GOOGLE: Platform = {
+    provider: 'google',
+    name: 'Google Ads',
+    sharingNotice: GOOGLE_SHARING_NOTICE,
+    connectHint:
+      translate('conversions', 'googleConnect'),
+    account: [
+      { key: 'customerId', label: translate('conversions', 'customerId'), kind: 'config', onConnect: true, hint: translate('conversions', 'customerHint') },
+      {
+        key: 'loginCustomerId',
+        label: translate('conversions', 'managerId'),
+        kind: 'config',
+        onConnect: true,
+        optional: true,
+        hint: translate('conversions', 'managerHint'),
+      },
+      { key: 'serviceAccountKey', label: translate('conversions', 'serviceKey'), kind: 'secret', onConnect: true, keyFile: true },
+    ],
+    fixedConfig: { auth: 'service_account' },
+    accountKeys: ['customerId'],
+    accountChangedWarning: translate('conversions', 'googleChanged'),
+    savedSecretPlaceholder: translate('conversions', 'savedKey'),
+    stagesHint:
+      translate('conversions', 'googleStages'),
+    eventLabel: (stageName) => translate('conversions', 'actionId', { stage: stageName }),
+    eventDefault: () => '',
+    eventNumeric: true,
+    eventPlaceholder: 'e.g. 987654321',
+    ids: [
+      {
+        type: 'gclid',
+        label: translate('conversions', 'gclidField'),
+        placeholder: 'e.g. gclid',
+        hint: translate('conversions', 'gclidHint'),
+      },
+    ],
+    requireLabel: translate('conversions', 'googleRequire'),
+    testPassed: () => translate('conversions', 'googleTestOk'),
+  }
+
+  const GOOGLE_SIGN_IN: Platform = {
+    ...GOOGLE,
+    connectHint: translate('conversions', 'oauthConnect', { uri: googleRedirectUri() }),
+    account: [
+      GOOGLE.account[0]!,
+      GOOGLE.account[1]!,
+      { key: 'clientId', label: translate('conversions', 'clientId'), kind: 'config', onConnect: true, hint: translate('conversions', 'clientIdHint') },
+      { key: 'clientSecret', label: translate('conversions', 'clientSecret'), kind: 'secret', onConnect: true },
+    ],
+    fixedConfig: { auth: 'oauth' },
+    accountKeys: ['customerId', 'clientId'],
+    accountChangedWarning: translate('conversions', 'oauthChanged'),
+    savedSecretPlaceholder: translate('conversions', 'savedSecretSignIn'),
+    signIn: true,
+  }
+
+  return { META, GOOGLE, GOOGLE_SIGN_IN }
 }
 
-const GOOGLE: Platform = {
-  provider: 'google',
-  name: 'Google Ads',
-  sharingNotice: GOOGLE_SHARING_NOTICE,
-  connectHint:
-    "In Google Cloud, enable the Data Manager API, create a service account and download a JSON key for it. In Google Ads, add the service account's email under Admin, Access and security. Then paste your Google Ads customer ID and the key here.",
-  account: [
-    { key: 'customerId', label: 'Customer ID', kind: 'config', onConnect: true, hint: 'Shown at the top of Google Ads, like 123-456-7890.' },
-    {
-      key: 'loginCustomerId',
-      label: 'Manager account ID (optional)',
-      kind: 'config',
-      onConnect: true,
-      optional: true,
-      hint: 'Only if the service account was added to a manager account rather than this account.',
-    },
-    { key: 'serviceAccountKey', label: 'Service account key', kind: 'secret', onConnect: true, keyFile: true },
-  ],
-  fixedConfig: { auth: 'service_account' },
-  accountKeys: ['customerId'],
-  accountChangedWarning: 'A new Google Ads account needs its key added again. The saved one will be cleared.',
-  savedSecretPlaceholder: 'Saved. Choose or paste a new key file to replace it.',
-  stagesHint:
-    "Google records a conversion each time a lead enters a checked stage, for the conversion action you name. Create one in Google Ads that imports conversions from clicks, and copy its ID: the ctId in the conversion action's address.",
-  eventLabel: (stageName) => `Conversion action ID for ${stageName}`,
-  eventDefault: () => '',
-  eventNumeric: true,
-  eventPlaceholder: 'e.g. 987654321',
-  ids: [
-    {
-      type: 'gclid',
-      label: 'Form field with the Google click ID (gclid)',
-      placeholder: 'e.g. gclid',
-      hint: "Optional when the website capture snippet is installed: Philo also reads the click ID it captured from the ad's link.",
-    },
-  ],
-  requireLabel: 'Only send leads that came from Google ads (they carry a Google click ID)',
-  testPassed: () => 'Test passed: Google accepted the key, the account and each conversion action. Nothing was recorded.',
-}
+let built: { language: string; platforms: ReturnType<typeof buildPlatforms> } | undefined
 
-const GOOGLE_SIGN_IN: Platform = {
-  ...GOOGLE,
-  connectHint: `In Google Cloud, enable the Data Manager API and create an OAuth client of type Web application, with ${googleRedirectUri()} as an authorized redirect URI. Set its consent screen to In production (or Internal), or Google stops the sign-in after 7 days. Then paste your Google Ads customer ID and the client's ID and secret here, and sign in with a Google account that can use the ads account.`,
-  account: [
-    GOOGLE.account[0]!,
-    GOOGLE.account[1]!,
-    { key: 'clientId', label: 'OAuth client ID', kind: 'config', onConnect: true, hint: 'Ends in .apps.googleusercontent.com.' },
-    { key: 'clientSecret', label: 'OAuth client secret', kind: 'secret', onConnect: true },
-  ],
-  fixedConfig: { auth: 'oauth' },
-  accountKeys: ['customerId', 'clientId'],
-  accountChangedWarning: 'A new account or OAuth client needs its client secret again, and a new sign-in. The saved ones will be cleared.',
-  savedSecretPlaceholder: 'Saved. Enter a new one to replace it, then sign in again.',
-  signIn: true,
+/** Built once per language, so each platform keeps one identity while the language stays. */
+function platforms(): ReturnType<typeof buildPlatforms> {
+  const language = currentLanguage()
+  if (built?.language !== language) built = { language, platforms: buildPlatforms() }
+  return built.platforms
 }
 
 /** Which Google form a connection uses, by how it signs in. */
 function platformOf(connection: ConversionConnection): Platform | undefined {
+  const { META, GOOGLE, GOOGLE_SIGN_IN } = platforms()
   if (connection.provider === 'meta') return META
   if (connection.provider === 'google') return connection.config['auth'] === 'oauth' ? GOOGLE_SIGN_IN : GOOGLE
   return undefined
 }
 
 /** What the screen says when Google sends the browser back from a sign-in. */
-const SIGN_IN_RESULTS: Record<string, { ok: boolean; text: string }> = {
-  connected: { ok: true, text: 'Signed in with Google. Pick the stages to report, then turn it on.' },
-  denied: { ok: false, text: 'The Google sign-in was cancelled. Nothing changed.' },
-  expired: { ok: false, text: 'That Google sign-in had expired or was already used. Sign in again.' },
-  changed: { ok: false, text: 'The connection changed while you were signing in. Sign in again.' },
+const SIGN_IN_RESULTS: Record<string, { ok: boolean; text: TranslationKey<'conversions'> }> = {
+  connected: { ok: true, text: 'siConnected' },
+  denied: { ok: false, text: 'siDenied' },
+  expired: { ok: false, text: 'siExpired' },
+  changed: { ok: false, text: 'siChanged' },
   failed: {
     ok: false,
-    text: 'Google refused the sign-in. Check the OAuth client ID and secret, and that the redirect URI is listed on the client.',
+    text: 'siFailed',
   },
 }
 
 function signInResult(): { ok: boolean; text: string } | undefined {
   const code = new URLSearchParams(window.location.search).get('google')
-  return code === null ? undefined : SIGN_IN_RESULTS[code]
+  const result = code === null ? undefined : SIGN_IN_RESULTS[code]
+  return result === undefined ? undefined : { ok: result.ok, text: translate('conversions', result.text) }
 }
 
 function outcomeText(outcome: ConversionOutcome): string {
   const when = formatDateTime(outcome.at)
-  if (outcome.ok) return `Last call ${when}: accepted.`
-  return `Last call ${when}: ${outcome.error ?? 'failed'}.`
+  if (outcome.ok) return translate('conversions', 'lastOk', { when })
+  return translate('conversions', 'lastFailed', { when, error: outcome.error ?? translate('conversions', 'failed') })
 }
 
 type Run = (provider: ConversionProvider, action: () => Promise<string | undefined>) => Promise<boolean>
@@ -260,8 +277,8 @@ export function FunnelConversions({ funnelId, onSessionExpired }: { funnelId: nu
 
   return (
     <SettingsSection
-      title="Ad tracking"
-      description="Tell Meta or Google Ads when leads from their ads reach a stage, so the ads optimize toward qualified or hired leads instead of form fills. Off until you turn it on. By default only leads that came from that platform's ads are sent."
+      title={translate('conversions', 'title')}
+      description={translate('conversions', 'intro')}
     >
       {data.error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -292,11 +309,11 @@ export function FunnelConversions({ funnelId, onSessionExpired }: { funnelId: nu
               run(provider, async () => {
                 await createConversionConnection(funnelId, provider, { config, secret })
                 return chosen.signIn === true
-                  ? `Connected to ${chosen.name}. Sign in with Google, pick the stages to report, then turn it on.`
-                  : `Connected to ${chosen.name}. Pick the stages to report, then turn it on.`
+                  ? translate('conversions', 'connectedSignIn', { name: chosen.name })
+                  : translate('conversions', 'connected', { name: chosen.name })
               })
             return provider === 'meta' ? (
-              <ConnectForm key={provider} platform={META} busy={busy} onConnect={connectWith(META)} />
+              <ConnectForm key={provider} platform={platforms().META} busy={busy} onConnect={connectWith(platforms().META)} />
             ) : (
               <GoogleConnect key={provider} busy={busy} connectWith={connectWith} />
             )
@@ -325,23 +342,25 @@ function GoogleConnect({
   busy: boolean
   connectWith: (platform: Platform) => (config: Record<string, unknown>, secret: Record<string, unknown> | undefined) => Promise<boolean>
 }) {
-  const [platform, setPlatform] = useState<Platform>(GOOGLE)
+  const { GOOGLE, GOOGLE_SIGN_IN } = platforms()
+  const [signIn, setSignIn] = useState(false)
+  const platform = signIn ? GOOGLE_SIGN_IN : GOOGLE
   return (
     <div>
-      <fieldset className="field" aria-label="How Philo signs in to Google">
-        <legend className="field-label">How Philo signs in to Google</legend>
+      <fieldset className="field" aria-label={translate('conversions', 'howSignIn')}>
+        <legend className="field-label">{translate('conversions', 'howSignIn')}</legend>
         <label className="check">
-          <input type="radio" name="google-auth" checked={platform === GOOGLE} onChange={() => setPlatform(GOOGLE)} /> With a
-          service account key
+          <input type="radio" name="google-auth" checked={!signIn} onChange={() => setSignIn(false)} />{' '}
+          {translate('conversions', 'withKey')}
         </label>
         <label className="check">
           <input
             type="radio"
             name="google-auth"
-            checked={platform === GOOGLE_SIGN_IN}
-            onChange={() => setPlatform(GOOGLE_SIGN_IN)}
+            checked={signIn}
+            onChange={() => setSignIn(true)}
           />{' '}
-          With Sign in with Google, through your own OAuth client
+          {translate('conversions', 'withOauth')}
         </label>
       </fieldset>
       <ConnectForm key={platform.fixedConfig?.['auth']} platform={platform} busy={busy} onConnect={connectWith(platform)} />
@@ -387,12 +406,12 @@ function AccountInput({
             autoComplete="off"
             spellCheck={false}
             value={value}
-            placeholder={placeholder ?? 'Paste the JSON key file, or choose it below.'}
+            placeholder={placeholder ?? translate('conversions', 'pasteKey')}
             onChange={(event) => onChange(event.target.value)}
           />
         </label>
         <label className="field">
-          <span className="field-label">Key file</span>
+          <span className="field-label">{translate('conversions', 'keyFile')}</span>
           <input type="file" accept=".json,application/json" onChange={(event) => void handleFile(event)} />
         </label>
       </div>
@@ -434,8 +453,8 @@ function ConnectForm({
   }
 
   return (
-    <form className="panel fields" aria-label={`Connect ${platform.name}`} onSubmit={handleSubmit}>
-      <h3>Connect {platform.name}</h3>
+    <form className="panel fields" aria-label={translate('conversions', 'connectNamed', { name: platform.name })} onSubmit={handleSubmit}>
+      <h3>{translate('conversions', 'connectNamed', { name: platform.name })}</h3>
       <p className="hint">{platform.connectHint}</p>
       {fields.map((field) => (
         <AccountInput
@@ -447,7 +466,7 @@ function ConnectForm({
       ))}
       <div className="form-footer">
         <button type="submit" disabled={busy || !valid}>
-          Connect
+          {translate('conversions', 'connect')}
         </button>
       </div>
     </form>
@@ -531,7 +550,7 @@ function ConnectionPanel({
       setAccount((current) =>
         Object.fromEntries(Object.entries(current).filter(([key]) => platform.account.find((f) => f.key === key)?.kind === 'config')),
       )
-      return 'Saved.'
+      return translate('conversions', 'saved')
     })
   }
 
@@ -542,15 +561,15 @@ function ConnectionPanel({
       <div className="fielddef-row">
         <div>
           <p className="fielddef-title">
-            <strong>{name}</strong> {connection.enabled ? 'On' : 'Off'}
+            <strong>{name}</strong> {connection.enabled ? translate('conversions', 'on') : translate('conversions', 'off')}
           </p>
           <p className="hint">
-            {reported === 0 ? 'No stages reported yet.' : `${reported} ${reported === 1 ? 'stage' : 'stages'} reported.`}{' '}
-            Since the server started: {connection.sentSinceBoot} sent, {connection.skippedSinceBoot} skipped.
+            {reported === 0 ? translate('conversions', 'noneReported') : translate('conversions', 'reported', { count: reported })}{' '}
+            {translate('conversions', 'sinceBoot', { sent: connection.sentSinceBoot, skipped: connection.skippedSinceBoot })}
           </p>
-          {connection.credentialLabel !== null && <p className="hint">Signs in as {connection.credentialLabel}.</p>}
+          {connection.credentialLabel !== null && <p className="hint">{translate('conversions', 'signsInAs', { who: connection.credentialLabel })}</p>}
           {platform.signIn === true && connection.credentialLabel === null && (
-            <p className="hint">Not signed in with Google yet.</p>
+            <p className="hint">{translate('conversions', 'notSignedIn')}</p>
           )}
           {connection.lastOutcome !== null && <p className="hint">{outcomeText(connection.lastOutcome)}</p>}
         </div>
@@ -562,25 +581,25 @@ function ConnectionPanel({
               onClick={() =>
                 void run(platform.provider, async () => {
                   await updateConversionConnection(funnelId, connection.id, { enabled: false })
-                  return `${name} tracking turned off.`
+                  return translate('conversions', 'turnedOff', { name })
                 })
               }
             >
-              Turn off
+              {translate('conversions', 'turnOff')}
             </button>
           ) : (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                if (!window.confirm(`${platform.sharingNotice}\n\nTurn on ${name} tracking for this funnel?`)) return
+                if (!window.confirm(translate('conversions', 'confirmOn', { notice: platform.sharingNotice, name }))) return
                 void run(platform.provider, async () => {
                   await updateConversionConnection(funnelId, connection.id, { enabled: true })
-                  return `${name} tracking is on. Leads entering the chosen stages will be sent from now on.`
+                  return translate('conversions', 'turnedOn', { name })
                 })
               }}
             >
-              Turn on
+              {translate('conversions', 'turnOn')}
             </button>
           )}
           {platform.signIn === true && (
@@ -591,11 +610,11 @@ function ConnectionPanel({
                 void run(platform.provider, async () => {
                   const { url } = await authorizeGoogleConnection(funnelId, connection.id)
                   window.location.assign(url)
-                  return 'Opening Google…'
+                  return translate('conversions', 'openingGoogle')
                 })
               }
             >
-              {connection.credentialLabel === null ? 'Sign in with Google' : 'Sign in again'}
+              {connection.credentialLabel === null ? translate('conversions', 'signIn') : translate('conversions', 'signInAgain')}
             </button>
           )}
           <button
@@ -609,35 +628,35 @@ function ConnectionPanel({
               })
             }
           >
-            Test
+            {translate('conversions', 'test')}
           </button>
           <button
             type="button"
             className="danger"
             disabled={busy}
             onClick={() => {
-              if (!window.confirm(`Disconnect ${name}? Nothing more is sent. What ${name} already received stays there.`)) return
+              if (!window.confirm(translate('conversions', 'confirmDisconnect', { name }))) return
               void run(platform.provider, async () => {
                 await deleteConversionConnection(funnelId, connection.id)
-                return `Disconnected from ${name}.`
+                return translate('conversions', 'disconnected', { name })
               })
             }}
           >
-            Disconnect
+            {translate('conversions', 'disconnect')}
           </button>
         </div>
       </div>
 
       {testOutcome !== undefined && (
         <p className={testOutcome.ok ? 'notice notice-ok' : 'notice notice-error'} role="status">
-          {testOutcome.ok ? platform.testPassed(account) : `Test failed: ${testOutcome.error ?? 'no answer'}.`}
+          {testOutcome.ok ? platform.testPassed(account) : translate('conversions', 'testFailed', { error: testOutcome.error ?? translate('conversions', 'noAnswer') })}
         </p>
       )}
 
       <p className="hint">{platform.sharingNotice}</p>
 
-      <form className="fields" aria-label={`${name} settings`} onSubmit={handleSave}>
-        <h3>Stages to report</h3>
+      <form className="fields" aria-label={translate('conversions', 'settingsNamed', { name })} onSubmit={handleSave}>
+        <h3>{translate('conversions', 'stages')}</h3>
         <p className="hint">{platform.stagesHint}</p>
         {stages.map((stage) => (
           <div key={stage.id} className="field">
@@ -658,7 +677,7 @@ function ConnectionPanel({
           </div>
         ))}
 
-        <h3>Matching</h3>
+        <h3>{translate('conversions', 'matching')}</h3>
         {platform.ids.map((id) => (
           <label key={id.type} className="field">
             <span className="field-label">{id.label}</span>
@@ -675,41 +694,43 @@ function ConnectionPanel({
           <input type="checkbox" checked={requirePlatformId} onChange={(event) => setRequirePlatformId(event.target.checked)} />{' '}
           {platform.requireLabel}
         </label>
-        <span className="field-label">Send hashed, to improve matching</span>
+        <span className="field-label">{translate('conversions', 'sendHashed')}</span>
         <label className="check">
-          <input type="checkbox" checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} /> Email
+          <input type="checkbox" checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />{' '}
+          {translate('conversions', 'email')}
         </label>
         <label className="check">
-          <input type="checkbox" checked={sendPhone} onChange={(event) => setSendPhone(event.target.checked)} /> Phone
+          <input type="checkbox" checked={sendPhone} onChange={(event) => setSendPhone(event.target.checked)} />{' '}
+          {translate('conversions', 'phone')}
         </label>
         <label className="field">
-          <span className="field-label">Phone country code</span>
+          <span className="field-label">{translate('conversions', 'countryCode')}</span>
           <input
             value={phoneCountryCode}
             inputMode="numeric"
-            placeholder="e.g. 1"
+            placeholder={translate('conversions', 'eg1')}
             onChange={(event) => setPhoneCountryCode(event.target.value)}
           />
-          <span className="hint">Added to numbers written without +. Leave empty to send only numbers written with +. Also used to match the opt-out list.</span>
+          <span className="hint">{translate('conversions', 'countryHint')}</span>
         </label>
         <label className="field">
-          <span className="field-label">Consent form field (optional)</span>
+          <span className="field-label">{translate('conversions', 'consentField')}</span>
           <input
             value={consentKey}
             maxLength={MAX_CONVERSION_INTAKE_KEY_LENGTH}
             onChange={(event) => setConsentKey(event.target.value)}
           />
-          <span className="hint">If set, a lead is sent only when this answer is yes, true or checked.</span>
+          <span className="hint">{translate('conversions', 'consentHint')}</span>
         </label>
 
-        <h3>Account</h3>
+        <h3>{translate('conversions', 'account')}</h3>
         {platform.account.map((field) => (
           <div key={field.key}>
             <AccountInput
               field={field}
               value={account[field.key] ?? ''}
               placeholder={
-                field.kind === 'secret' ? (connection.hasSecret ? platform.savedSecretPlaceholder : 'Not set') : undefined
+                field.kind === 'secret' ? (connection.hasSecret ? platform.savedSecretPlaceholder : translate('conversions', 'notSet')) : undefined
               }
               onChange={(value) => setAccount((current) => ({ ...current, [field.key]: value }))}
             />
@@ -723,7 +744,7 @@ function ConnectionPanel({
 
         <div className="form-footer">
           <button type="submit" disabled={busy}>
-            Save
+            {translate('common', 'save')}
           </button>
         </div>
       </form>

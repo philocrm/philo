@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   fetchStages,
@@ -88,15 +89,15 @@ export function FunnelSequences({ funnelId, onSessionExpired }: FunnelSequencesP
 
   return (
     <SettingsSection
-      title="Follow-ups"
-      description="Messages a stage sends a lead over time after they enter it. A sequence stops when the lead replies on any channel or leaves the stage, and starts only for leads that enter after you turn it on."
+      title={translate('sequenceSettings', 'title')}
+      description={translate('sequenceSettings', 'intro')}
     >
       {stages.data === undefined ? (
-        <p className="empty">Loading…</p>
+        <p className="empty">{translate('common', 'loading')}</p>
       ) : (
         <div className="panel">
           <label className="field">
-            <span className="field-label">Stage</span>
+            <span className="field-label">{translate('sequenceSettings', 'stage')}</span>
             <select
               value={chosen === undefined ? '' : String(chosen)}
               onChange={(event) => setStageId(Number(event.target.value))}
@@ -125,7 +126,7 @@ function SequenceEditor({ stageId, onSessionExpired }: SequenceEditorProps) {
   useSessionGuard(saved.error, onSessionExpired)
   if (saved.data === undefined) {
     return saved.error === undefined ? (
-      <p className="empty">Loading…</p>
+      <p className="empty">{translate('common', 'loading')}</p>
     ) : (
       <p className="notice notice-error" role="alert">
         {sequenceErrorMessage(saved.error)}
@@ -172,8 +173,8 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
       const result = await saveStageSequence(stageId, { enabled, businessHours, steps: steps.map(toInput) })
       setStatus(
         result.enabled
-          ? 'Saved. Leads that enter this stage from now on get these steps.'
-          : 'Saved. The sequence is off.',
+          ? translate('sequenceSettings', 'savedOn')
+          : translate('sequenceSettings', 'savedOff'),
       )
     } catch (caught) {
       setError(caught)
@@ -198,23 +199,23 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
     <form className="sequence-editor" onSubmit={(event) => void handleSave(event)}>
       <label className="check">
         <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-        <span>On</span>
+        <span>{translate('sequenceSettings', 'on')}</span>
       </label>
       <label className="check">
         <input type="checkbox" checked={businessHours} onChange={(event) => setBusinessHours(event.target.checked)} />
-        <span>Wait for business hours (Monday to Friday, 9:00 to 17:00 in the business's time zone)</span>
+        <span>{translate('sequenceSettings', 'businessHours')}</span>
       </label>
 
-      {steps.length === 0 && <p className="hint">No steps yet.</p>}
+      {steps.length === 0 && <p className="hint">{translate('sequenceSettings', 'none')}</p>}
       <ol className="sequence-steps">
         {steps.map((step, index) => (
           <li key={index}>
             <fieldset className="sequence-step">
-              <legend>Step {index + 1}</legend>
+              <legend>{translate('sequenceSettings', 'stepN', { n: index + 1 })}</legend>
               <div className="sequence-step-wait">
                 <label className="field">
                   <span className="field-label">
-                    {index === 0 ? 'Wait after entering the stage' : 'Wait after the step before'}
+                    {index === 0 ? translate('sequenceSettings', 'waitFirst') : translate('sequenceSettings', 'waitAfter')}
                   </span>
                   <input
                     type="number"
@@ -225,19 +226,19 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
                   />
                 </label>
                 <label className="field">
-                  <span className="field-label">Unit</span>
+                  <span className="field-label">{translate('sequenceSettings', 'unit')}</span>
                   <select value={step.unit} onChange={(event) => change(index, { unit: event.target.value as Unit })}>
-                    <option value="minutes">minutes</option>
-                    <option value="hours">hours</option>
-                    <option value="days">days</option>
+                    <option value="minutes">{translate('sequenceSettings', 'minutes')}</option>
+                    <option value="hours">{translate('sequenceSettings', 'hours')}</option>
+                    <option value="days">{translate('sequenceSettings', 'days')}</option>
                   </select>
                 </label>
                 <label className="field">
-                  <span className="field-label">Channel</span>
+                  <span className="field-label">{translate('sequenceSettings', 'channel')}</span>
                   <select value={step.channel} onChange={(event) => change(index, { channel: event.target.value })}>
                     {CHANNELS.map((channel) => (
                       <option key={channel} value={channel}>
-                        {channel === 'email' ? 'Email' : channelName(channel)}
+                        {channel === 'email' ? translate('sequenceSettings', 'email') : channelName(channel)}
                       </option>
                     ))}
                   </select>
@@ -245,7 +246,7 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
               </div>
               {step.channel === 'email' && (
                 <label className="field">
-                  <span className="field-label">Subject</span>
+                  <span className="field-label">{translate('sequenceSettings', 'subject')}</span>
                   <input
                     value={step.subject}
                     maxLength={200}
@@ -254,7 +255,7 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
                 </label>
               )}
               <label className="field">
-                <span className="field-label">Message</span>
+                <span className="field-label">{translate('sequenceSettings', 'message')}</span>
                 <textarea
                   rows={4}
                   value={step.body}
@@ -268,7 +269,7 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
                   checked={step.send}
                   onChange={(event) => change(index, { send: event.target.checked })}
                 />
-                <span>Send on its own (otherwise it waits as a draft for someone to approve)</span>
+                <span>{translate('sequenceSettings', 'sendAlone')}</span>
               </label>
               <label className="check">
                 <input
@@ -276,19 +277,20 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
                   checked={step.waitForVisit}
                   onChange={(event) => change(index, { waitForVisit: event.target.checked })}
                 />
-                <span>Wait until the lead visits your website again (needs website tracking)</span>
+                <span>{translate('sequenceSettings', 'waitVisit')}</span>
               </label>
               {previews?.[index] !== undefined && <StepPreview preview={previews[index]} />}
               <button type="button" disabled={busy} onClick={() => remove(index)}>
-                Remove step {index + 1}
+                {translate('sequenceSettings', 'removeStep', { n: index + 1 })}
               </button>
             </fieldset>
           </li>
         ))}
       </ol>
       <p className="hint">
-        Placeholders such as {'{{lead.name}}'} and {'{{business.name}}'} are filled in for each lead. A chat step
-        reaches only leads already on that channel; anyone else's sequence stops there.
+        {translate('sequenceSettings', 'placeholdersA')} <code>{'{{lead.name}}'}</code>{' '}
+        {translate('sequenceSettings', 'and')} <code>{'{{business.name}}'}</code>{' '}
+        {translate('sequenceSettings', 'placeholdersB')}
       </p>
 
       {error !== undefined && (
@@ -307,13 +309,13 @@ function SequenceForm({ stageId, initial, onSessionExpired }: SequenceFormProps)
           disabled={busy || steps.length >= MAX_STEPS}
           onClick={() => setSteps((current) => [...current, { ...NEW_STEP, amount: current.length === 0 ? 0 : 2 }])}
         >
-          Add a step
+          {translate('sequenceSettings', 'addStep')}
         </button>
         <button type="button" disabled={busy || steps.length === 0} onClick={() => void handlePreview()}>
-          Preview
+          {translate('sequenceSettings', 'preview')}
         </button>
         <button type="submit" className="primary" disabled={busy}>
-          Save
+          {translate('common', 'save')}
         </button>
       </div>
     </form>
@@ -324,12 +326,12 @@ function StepPreview({ preview }: { preview: SequenceStepPreview }) {
   if (preview.error !== null) {
     return (
       <p className="notice notice-error" role="alert">
-        This step does not render: {preview.error}
+        {translate('sequenceSettings', 'noRender', { error: preview.error })}
       </p>
     )
   }
   return (
-    <div className="sequence-preview" aria-label="Preview for a sample lead">
+    <div className="sequence-preview" aria-label={translate('sequenceSettings', 'previewSample')}>
       {preview.subject !== '' && <p className="sequence-preview-subject">{preview.subject}</p>}
       <p className="sequence-preview-body">{preview.body}</p>
     </div>

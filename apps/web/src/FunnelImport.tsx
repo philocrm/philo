@@ -1,28 +1,32 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useState, type ChangeEvent } from 'react'
 import { apiErrorMessage, importLeadsCsv, type CsvImportResult } from './api.ts'
 import { SettingsSection } from './SettingsLayout.tsx'
 import { useSessionGuard } from './useResource.ts'
 
 /** Why a row was refused, in words — DESIGN.md (CSV import and export). */
-const ROW_ERRORS: Record<string, string> = {
-  email_or_phone_required: 'needs an email or a phone number',
-  unknown_stage: 'names a stage this funnel does not have',
-  invalid_created_at: 'has a created_at that is not a date, or is in the future',
-  unknown_field: 'names a field this funnel does not have',
-  invalid_field_value: 'has a value its field cannot hold',
+const ROW_ERRORS: Record<string, TranslationKey<'importSettings'>> = {
+  email_or_phone_required: 'rowNeedsContact',
+  unknown_stage: 'rowUnknownStage',
+  invalid_created_at: 'rowBadDate',
+  unknown_field: 'rowUnknownField',
+  invalid_field_value: 'rowBadValue',
 }
 
-const FILE_ERRORS: Record<string, string> = {
-  invalid_csv: 'The file is not valid CSV: a quoted value is never closed.',
-  empty_csv: 'The file has a header row but no leads.',
-  too_many_rows: 'The file has more than 2,000 rows. Split it and import each part.',
-  duplicate_column: 'Two columns have the same name.',
-  payload_too_large: 'The file is larger than 2 MB. Split it and import each part.',
+const FILE_ERRORS: Record<string, TranslationKey<'importSettings'>> = {
+  invalid_csv: 'fileInvalid',
+  empty_csv: 'fileEmpty',
+  too_many_rows: 'fileTooMany',
+  duplicate_column: 'fileDupColumn',
+  payload_too_large: 'fileTooLarge',
 }
 
 function rowErrorText(error: CsvImportResult['errors'][number]): string {
-  const reason = ROW_ERRORS[error.error] ?? error.error
-  return error.key === undefined ? `Row ${error.row} ${reason}.` : `Row ${error.row} ${reason} (${error.key}).`
+  const known = ROW_ERRORS[error.error]
+  const reason = known === undefined ? error.error : translate('importSettings', known)
+  return error.key === undefined
+    ? translate('importSettings', 'row', { row: error.row, reason })
+    : translate('importSettings', 'rowKey', { row: error.row, reason, key: error.key })
 }
 
 export interface FunnelImportProps {
@@ -71,21 +75,21 @@ export function FunnelImport({ funnelId, onSessionExpired }: FunnelImportProps) 
 
   const errorCode = (error as { code?: string } | undefined)?.code
   const errorText =
-    error === undefined ? undefined : (errorCode !== undefined && FILE_ERRORS[errorCode]) || apiErrorMessage(error)
+    error === undefined ? undefined : (errorCode !== undefined && FILE_ERRORS[errorCode] !== undefined && translate('importSettings', FILE_ERRORS[errorCode])) || apiErrorMessage(error)
   const clean = check !== undefined && check.errors.length === 0
 
   return (
     <SettingsSection
-      title="Import leads"
-      description="Add leads from a CSV file. Columns name, email, phone, source, stage and created_at are read by name; field:<key> fills a field; any other column is kept as an intake answer and fills the field that lists it. No emails are sent."
+      title={translate('importSettings', 'title')}
+      description={translate('importSettings', 'intro')}
     >
       <div className="panel">
         <label className="field">
-          <span>CSV file</span>
+          <span>{translate('importSettings', 'file')}</span>
           <input type="file" accept=".csv,text/csv" disabled={busy} onChange={handleFile} />
         </label>
 
-        {busy && <p className="hint">{check === undefined ? 'Checking the file…' : 'Importing…'}</p>}
+        {busy && <p className="hint">{check === undefined ? translate('importSettings', 'checking') : translate('importSettings', 'importing')}</p>}
         {errorText !== undefined && (
           <p className="notice notice-error" role="alert">
             {errorText}
@@ -96,28 +100,27 @@ export function FunnelImport({ funnelId, onSessionExpired }: FunnelImportProps) 
           <div className="import-check" aria-live="polite">
             {clean ? (
               <p>
-                {check.rows} {check.rows === 1 ? 'lead is' : 'leads are'} ready to import.
+                {translate('importSettings', 'ready', { count: check.rows })}
               </p>
             ) : (
               <>
                 <p className="notice notice-error" role="alert">
-                  Nothing was imported: {check.errors.length} {check.errors.length === 1 ? 'row needs' : 'rows need'}{' '}
-                  fixing first.
+                  {translate('importSettings', 'nothingImported', { count: check.errors.length })}
                 </p>
                 <ul className="import-errors">
                   {check.errors.slice(0, 50).map((rowError, index) => (
                     <li key={index}>{rowErrorText(rowError)}</li>
                   ))}
                 </ul>
-                {check.errors.length > 50 && <p className="hint">And {check.errors.length - 50} more.</p>}
+                {check.errors.length > 50 && <p className="hint">{translate('importSettings', 'andMore', { count: check.errors.length - 50 })}</p>}
               </>
             )}
             {check.ignoredColumns.length > 0 && (
-              <p className="hint">Not imported (Philo sets these itself): {check.ignoredColumns.join(', ')}.</p>
+              <p className="hint">{translate('importSettings', 'ignored', { columns: check.ignoredColumns.join(', ') })}</p>
             )}
             {clean && file !== undefined && (
               <button type="button" className="primary" disabled={busy} onClick={() => void run(file, false)}>
-                Import {check.rows} {check.rows === 1 ? 'lead' : 'leads'}
+                {translate('importSettings', 'importN', { count: check.rows })}
               </button>
             )}
           </div>
@@ -125,7 +128,7 @@ export function FunnelImport({ funnelId, onSessionExpired }: FunnelImportProps) 
 
         {done !== undefined && (
           <p className="notice" role="status">
-            Imported {done.created} {done.created === 1 ? 'lead' : 'leads'}.
+            {translate('importSettings', 'imported', { count: done.created })}
           </p>
         )}
       </div>

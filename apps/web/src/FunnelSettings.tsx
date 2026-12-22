@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useState, type FormEvent } from 'react'
 import {
   createFunnel,
@@ -29,17 +30,17 @@ import { useSessionGuard } from './useResource.ts'
  * From address and business name are the server's, under Server settings.
  */
 export const FUNNEL_SECTIONS = {
-  general: 'General',
-  form: 'Website form',
-  fields: 'Fields',
-  checklist: 'Checklist',
-  rules: 'Rules',
-  sequences: 'Follow-ups',
-  bookings: 'Booking links',
-  tracking: 'Ad tracking',
-  emails: 'Email templates',
-  import: 'Import leads',
-} as const
+  general: 'general',
+  form: 'form',
+  fields: 'fields',
+  checklist: 'checklist',
+  rules: 'rules',
+  sequences: 'sequences',
+  bookings: 'bookings',
+  tracking: 'tracking',
+  emails: 'emails',
+  import: 'import',
+} as const satisfies Record<string, TranslationKey<'funnelSettings'>>
 
 export type FunnelSection = keyof typeof FUNNEL_SECTIONS
 
@@ -47,10 +48,12 @@ function funnelPath(section: FunnelSection): string {
   return section === 'general' ? '/funnel' : `/funnel/${section}`
 }
 
-const FUNNEL_NAV = (Object.keys(FUNNEL_SECTIONS) as FunnelSection[]).map((section) => ({
-  to: funnelPath(section),
-  label: FUNNEL_SECTIONS[section],
-}))
+function funnelNav() {
+  return (Object.keys(FUNNEL_SECTIONS) as FunnelSection[]).map((section) => ({
+    to: funnelPath(section),
+    label: translate('funnelSettings', FUNNEL_SECTIONS[section]),
+  }))
+}
 
 export interface FunnelSettingsProps {
   section?: FunnelSection
@@ -72,14 +75,14 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
 
   return (
     <SettingsLayout
-      title={funnel === undefined ? 'Funnel settings' : `${funnel.name} funnel`}
-      description="Settings for this funnel only. Switch funnels from the top bar."
-      nav={FUNNEL_NAV}
+      title={funnel === undefined ? translate('funnelSettings', 'title') : `${funnel.name} funnel`}
+      description={translate('funnelSettings', 'intro')}
+      nav={funnelNav()}
       current={funnelPath(section)}
     >
       {funnel === undefined ? (
         funnels.error === undefined ? (
-          <p className="empty">Loading…</p>
+          <p className="empty">{translate('common', 'loading')}</p>
         ) : (
           <p className="notice notice-error" role="alert">
             {funnelErrorMessage(funnels.error)}
@@ -98,12 +101,12 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
           )}
           {section === 'form' && (
             <SettingsSection
-              title="Website form"
-              description="Where this funnel's leads come from. Each funnel has its own address, so the address alone says which funnel a lead lands in."
+              title={translate('funnelSettings', 'form')}
+              description={translate('funnelSettings', 'formIntro')}
             >
               {funnel.forms.map((form) => (
                 <div key={form.id}>
-                  <h3>Form page</h3>
+                  <h3>{translate('funnelSettings', 'formPage')}</h3>
                   <FormBuilder
                     key={form.id}
                     formId={form.id}
@@ -111,7 +114,7 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
                     funnelName={funnel.name}
                     onSessionExpired={onSessionExpired}
                   />
-                  <h3>Your own website</h3>
+                  <h3>{translate('funnelSettings', 'ownSite')}</h3>
                   <div className="panel">
                     <IntakeDetails form={form} />
                   </div>
@@ -186,8 +189,8 @@ export function FunnelList({ onSessionExpired }: { onSessionExpired: () => void 
 
   return (
     <SettingsSection
-      title="Funnels"
-      description="One funnel per intake flow. Each has its own stages, website form and email templates, and may override the sender name, reply-to and who is notified."
+      title={translate('funnelSettings', 'funnels')}
+      description={translate('funnelSettings', 'funnelsIntro')}
     >
       {failure !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -201,44 +204,44 @@ export function FunnelList({ onSessionExpired }: { onSessionExpired: () => void 
       )}
 
       {funnels.data === undefined ? (
-        funnels.error === undefined && <p className="empty">Loading…</p>
+        funnels.error === undefined && <p className="empty">{translate('common', 'loading')}</p>
       ) : (
-        <ul className="panel row-list" aria-label="Funnels">
+        <ul className="panel row-list" aria-label={translate('funnelSettings', 'funnels')}>
           {funnels.data.map((funnel) => (
             <li key={funnel.id} className="row-list-item">
               <div className="row-list-main">
                 <span className="row-list-title">
                   {funnel.name}
-                  {funnel.isDefault && <span className="tag">Default</span>}
-                  {funnel.id === selectedId && <span className="tag tag-accent">Selected</span>}
+                  {funnel.isDefault && <span className="tag">{translate('funnelSettings', 'default')}</span>}
+                  {funnel.id === selectedId && <span className="tag tag-accent">{translate('funnelSettings', 'selected')}</span>}
                 </span>
                 <span className="hint numeric">
-                  {listedLeadCount(funnel)} {listedLeadCount(funnel) === 1 ? 'lead' : 'leads'}
-                  {funnel.spamCount > 0 && `, ${funnel.spamCount} in spam`}
+                  {translate('funnelSettings', 'leadCount', { count: listedLeadCount(funnel) })}
+                  {funnel.spamCount > 0 && translate('funnelSettings', 'spamShort', { count: funnel.spamCount })}
                 </span>
               </div>
-              <button type="button" aria-label={`Open ${funnel.name} settings`} onClick={() => openSettings(funnel)}>
-                Settings
+              <button type="button" aria-label={translate('funnelSettings', 'openNamed', { name: funnel.name })} onClick={() => openSettings(funnel)}>
+                {translate('funnelSettings', 'settings')}
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      <form className="panel inline-form" aria-label="Add a funnel" onSubmit={(event) => void handleCreate(event)}>
+      <form className="panel inline-form" aria-label={translate('funnelSettings', 'addTitle')} onSubmit={(event) => void handleCreate(event)}>
         <label className="field field-grow">
-          <span className="field-label">New funnel</span>
+          <span className="field-label">{translate('funnelSettings', 'newFunnel')}</span>
           <input
             value={newName}
-            placeholder="Funnel name"
+            placeholder={translate('funnelSettings', 'funnelName')}
             maxLength={MAX_FUNNEL_NAME_LENGTH}
             onChange={(event) => setNewName(event.target.value)}
           />
         </label>
         <button type="submit" disabled={busy || newName.trim() === ''}>
-          Add funnel
+          {translate('funnelSettings', 'add')}
         </button>
-        <p className="hint inline-form-hint">Starts with the default stages, both email templates and its own website form.</p>
+        <p className="hint inline-form-hint">{translate('funnelSettings', 'addHint')}</p>
       </form>
     </SettingsSection>
   )
@@ -298,17 +301,17 @@ function FunnelEditor({ funnel, deletable, lastFunnel, onChanged }: FunnelEditor
           notifyRecipients: parseRecipients(recipients),
           ...(approval === funnel.approval ? {} : { approval }),
         }),
-      'Funnel saved.',
+      translate('funnelSettings', 'saved'),
     )
   }
 
   function handleDelete() {
-    if (!window.confirm(`Delete the ${funnel.name} funnel? Its website form stops accepting submissions.`)) return
-    void run(() => deleteFunnel(funnel.id), 'Funnel deleted.')
+    if (!window.confirm(translate('funnelSettings', 'confirmDelete', { name: funnel.name }))) return
+    void run(() => deleteFunnel(funnel.id), translate('funnelSettings', 'deleted'))
   }
 
   return (
-    <SettingsSection title="General">
+    <SettingsSection title={translate('funnelSettings', 'general')}>
       {error !== undefined && (
         <p className="notice notice-error" role="alert">
           {funnelErrorMessage(error)}
@@ -320,102 +323,102 @@ function FunnelEditor({ funnel, deletable, lastFunnel, onChanged }: FunnelEditor
         </p>
       )}
 
-      <form className="panel settings-cards" aria-label={`${funnel.name} funnel`} onSubmit={handleSave}>
+      <form className="panel settings-cards" aria-label={translate('funnelSettings', 'ariaFunnel', { name: funnel.name })} onSubmit={handleSave}>
         <SettingsCard
-          title="Name"
+          title={translate('funnelSettings', 'name')}
           description={
             <>
-              Holds {listedLeadCount(funnel)} {listedLeadCount(funnel) === 1 ? 'lead' : 'leads'}
-              {funnel.spamCount > 0 && `, and ${funnel.spamCount} in spam`}.
-              {funnel.isDefault && ' The default funnel.'} Stages are edited on the{' '}
-              <Link to="/board">board</Link>.
+              {translate('funnelSettings', 'holds', { count: listedLeadCount(funnel) })}
+              {funnel.spamCount > 0 && translate('funnelSettings', 'inSpam', { count: funnel.spamCount })}.
+              {funnel.isDefault && ` ${translate('funnelSettings', 'isDefault')}`}{' '}
+              {translate('funnelSettings', 'stagesOn')} <Link to="/board">{translate('funnelSettings', 'board')}</Link>.
             </>
           }
         >
           <label className="field">
-            <span className="field-label">Funnel name</span>
+            <span className="field-label">{translate('funnelSettings', 'funnelName')}</span>
             <input value={name} maxLength={MAX_FUNNEL_NAME_LENGTH} onChange={(event) => setName(event.target.value)} />
           </label>
         </SettingsCard>
         <SettingsCard
-          title="Sender"
-          description="Overrides for email about this funnel's leads. Leave a box blank to use the server's settings. Your mail provider has to allow sending as a From address set here, usually by verifying its domain."
+          title={translate('funnelSettings', 'sender')}
+          description={translate('funnelSettings', 'senderIntro')}
         >
           <label className="field">
-            <span className="field-label">From name for this funnel</span>
+            <span className="field-label">{translate('funnelSettings', 'fromName')}</span>
             <input
               value={fromName}
-              placeholder="Same as the server"
+              placeholder={translate('funnelSettings', 'sameAsServer')}
               maxLength={MAX_SETTINGS_NAME_LENGTH}
               onChange={(event) => setFromName(event.target.value)}
             />
           </label>
           <label className="field">
-            <span className="field-label">From address for this funnel</span>
+            <span className="field-label">{translate('funnelSettings', 'fromAddress')}</span>
             <input
               type="email"
               value={fromAddress}
               autoComplete="off"
-              placeholder="Same as the server"
+              placeholder={translate('funnelSettings', 'sameAsServer')}
               onChange={(event) => setFromAddress(event.target.value)}
             />
           </label>
           <label className="field">
-            <span className="field-label">Reply-to for this funnel</span>
+            <span className="field-label">{translate('funnelSettings', 'replyTo')}</span>
             <input
               type="email"
               value={replyTo}
               autoComplete="off"
-              placeholder="Same as the server"
+              placeholder={translate('funnelSettings', 'sameAsServer')}
               onChange={(event) => setReplyTo(event.target.value)}
             />
           </label>
         </SettingsCard>
         <SettingsCard
-          title="Approve before sending"
-          description="Hold email to this funnel's leads until a person approves it. Drafts wait on the lead and under Email in the top bar; approving sends it. Agents can draft but never approve."
+          title={translate('funnelSettings', 'approveTitle')}
+          description={translate('funnelSettings', 'approveIntro')}
         >
           <label className="field">
-            <span className="field-label">Hold email for approval</span>
+            <span className="field-label">{translate('funnelSettings', 'hold')}</span>
             <select value={approval} onChange={(event) => setApproval(event.target.value as typeof approval)}>
-              <option value="off">Never: send right away</option>
-              <option value="agents">From agents (API keys and connectors)</option>
-              <option value="everyone">From everyone</option>
+              <option value="off">{translate('funnelSettings', 'never')}</option>
+              <option value="agents">{translate('funnelSettings', 'fromAgents')}</option>
+              <option value="everyone">{translate('funnelSettings', 'fromEveryone')}</option>
             </select>
           </label>
         </SettingsCard>
-        <SettingsCard title="Who is notified" description="One address per line. Leave empty to notify every admin.">
+        <SettingsCard title={translate('funnelSettings', 'whoNotified')} description={translate('funnelSettings', 'notifyHint')}>
           <label className="field">
-            <span className="field-label">Notify about new leads</span>
+            <span className="field-label">{translate('funnelSettings', 'notify')}</span>
             <textarea
               value={recipients}
               rows={3}
-              placeholder="Everyone who can sign in"
+              placeholder={translate('funnelSettings', 'everyone')}
               onChange={(event) => setRecipients(event.target.value)}
             />
           </label>
         </SettingsCard>
         <div className="form-footer">
           <button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save funnel'}
+            {busy ? translate('common', 'saving') : translate('funnelSettings', 'save')}
           </button>
         </div>
       </form>
 
       <div className="panel danger-zone">
         <div>
-          <h3>Delete this funnel</h3>
+          <h3>{translate('funnelSettings', 'deleteTitle')}</h3>
           <p className="hint">
             {deletable
-              ? 'Its stages, templates and website form go with it.'
+              ? translate('funnelSettings', 'deleteHint')
               : lastFunnel
-                ? 'The server keeps its last funnel.'
-                : 'Only an empty funnel can be deleted. Move or delete its leads first.'}
+                ? translate('funnelSettings', 'lastFunnel')
+                : translate('funnelSettings', 'notEmpty')}
           </p>
         </div>
         {deletable && (
           <button type="button" className="danger" disabled={busy} onClick={handleDelete}>
-            Delete funnel
+            {translate('funnelSettings', 'delete')}
           </button>
         )}
       </div>

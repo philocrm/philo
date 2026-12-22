@@ -58,6 +58,15 @@ const TRANSLATED_SCREENS = [
   'Webhooks.tsx',
   'EmailTemplates.tsx',
   'IntakeDetails.tsx',
+  'FunnelSettings.tsx',
+  'FunnelFields.tsx',
+  'FunnelChecklist.tsx',
+  'FunnelRules.tsx',
+  'FunnelBookings.tsx',
+  'FunnelSequences.tsx',
+  'FunnelImport.tsx',
+  'FormBuilder.tsx',
+  'FunnelConversions.tsx',
 ]
 /** Words that are the same in every language. */
 const ALLOWED = new Set(['Philo', 'start_date', 'Authorization', 'Bearer …'])
@@ -68,7 +77,7 @@ const EXPRESSION = /\{[^{}<>]*\}/g
 /** Comments, which hold prose that is never shown. */
 const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm
 /** Code, and example addresses and keys, which read the same in every language. */
-const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b|^https?:\/\/|^\S*[@:…]\S*$|^\S+\.\S+$/
+const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b|^https?:\/\/|^\S*[@:…]\S*$|^\S+\.\S+$|^[a-z]+(_[a-z]+)+$/
 
 const slots = (message: Message) =>
   (typeof message === 'string' ? [message] : Object.values(message))

@@ -385,8 +385,9 @@ function ChatPane({
         ) : (
           translate('desk', 'anonymous')
         )}
-        {chat.data !== undefined && (chat.data.chat.watched ? ' · On the page now' : ' · Not on the page')}
-        {chat.data?.chat.aiPaused === true && ' · AI stopped here; a person answers'}
+        {chat.data !== undefined &&
+          ` · ${chat.data.chat.watched ? translate('desk', 'onPage') : translate('desk', 'notOnPage')}`}
+        {chat.data?.chat.aiPaused === true && ` · ${translate('desk', 'aiStopped')}`}
       </p>
       {chat.error !== undefined && (
         <p className="notice notice-error" role="alert">

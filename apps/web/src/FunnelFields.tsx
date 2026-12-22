@@ -1,3 +1,4 @@
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   createField,
@@ -18,13 +19,13 @@ import { SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
 /** How each type reads to a person. */
-export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
-  text: 'Text',
-  number: 'Number',
-  date: 'Date',
-  boolean: 'Yes / no',
-  select: 'One choice',
-  multi_select: 'Several choices',
+export const FIELD_TYPE_LABELS: Record<FieldType, TranslationKey<'fieldsSettings'>> = {
+  text: 'tText',
+  number: 'tNumber',
+  date: 'tDate',
+  boolean: 'tBoolean',
+  select: 'tSelect',
+  multi_select: 'tMulti',
 }
 
 function hasOptions(type: FieldType): boolean {
@@ -102,8 +103,8 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
 
   return (
     <SettingsSection
-      title="Fields"
-      description="What a lead in this funnel can hold beyond its submitted answers, each with a type. A field can be filled from a website form answer; the answer itself is always kept as sent."
+      title={translate('fieldsSettings', 'title')}
+      description={translate('fieldsSettings', 'intro')}
     >
       {(error ?? fields.error) !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -116,7 +117,7 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
         </p>
       )}
 
-      {fields.data !== undefined && list.length === 0 && <p className="empty">This funnel has no fields yet.</p>}
+      {fields.data !== undefined && list.length === 0 && <p className="empty">{translate('fieldsSettings', 'none')}</p>}
       {list.length > 0 && (
         <ol className="fielddef-list">
           {list.map((field, index) => (
@@ -138,29 +139,29 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
                 <div className="fielddef-row">
                   <div>
                     <p className="fielddef-title">
-                      <strong>{field.label}</strong> <span className="tag">{FIELD_TYPE_LABELS[field.type]}</span>
+                      <strong>{field.label}</strong> <span className="tag">{translate('fieldsSettings', FIELD_TYPE_LABELS[field.type])}</span>
                     </p>
                     <p className="hint">
-                      Key <code>{field.key}</code>
-                      {hasOptions(field.type) && ` · ${field.options.map((option) => option.label).join(', ') || 'no choices'}`}
-                      {field.intakeKeys.length > 0 && ` · filled from ${field.intakeKeys.join(', ')}`}
-                      {field.aiExcluded && ' · not sent to AI'}
+                      {translate('fieldsSettings', 'key')} <code>{field.key}</code>
+                      {hasOptions(field.type) && ` · ${field.options.map((option) => option.label).join(', ') || translate('fieldsSettings', 'noChoices')}`}
+                      {field.intakeKeys.length > 0 && ` · ${translate('fieldsSettings', 'filledFrom', { keys: field.intakeKeys.join(', ') })}`}
+                      {field.aiExcluded && ` · ${translate('fieldsSettings', 'notSentAi')}`}
                     </p>
                   </div>
                   <div className="row-actions">
-                    <button type="button" disabled={busy || index === 0} aria-label={`Move ${field.label} up`} onClick={() => move(index, -1)}>
+                    <button type="button" disabled={busy || index === 0} aria-label={translate('fieldsSettings', 'moveUp', { name: field.label })} onClick={() => move(index, -1)}>
                       ↑
                     </button>
                     <button
                       type="button"
                       disabled={busy || index === list.length - 1}
-                      aria-label={`Move ${field.label} down`}
+                      aria-label={translate('fieldsSettings', 'moveDown', { name: field.label })}
                       onClick={() => move(index, 1)}
                     >
                       ↓
                     </button>
                     <button type="button" disabled={busy} onClick={() => setEditing(field.id)}>
-                      Edit
+                      {translate('fieldsSettings', 'edit')}
                     </button>
                     {field.intakeKeys.length > 0 && (
                       <button
@@ -169,13 +170,14 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
                         onClick={() =>
                           void run(async () => {
                             const result = await fillFieldFromIntake(funnelId, field.id)
-                            return `Filled ${field.label} on ${result.filled} ${result.filled === 1 ? 'lead' : 'leads'}${
-                              result.issues > 0 ? `; ${result.issues} had an answer that did not fit` : ''
-                            }.`
+                            const values = { name: field.label, count: result.filled, issues: result.issues }
+                            return result.issues > 0
+                              ? translate('fieldsSettings', 'filledIssues', values)
+                              : translate('fieldsSettings', 'filled', values)
                           })
                         }
                       >
-                        Fill from form answers
+                        {translate('fieldsSettings', 'fillFrom')}
                       </button>
                     )}
                     <button
@@ -183,14 +185,14 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
                       className="danger"
                       disabled={busy}
                       onClick={() => {
-                        if (!window.confirm(`Delete the ${field.label} field? Values already on leads are kept.`)) return
+                        if (!window.confirm(translate('fieldsSettings', 'confirmDelete', { name: field.label }))) return
                         void run(async () => {
                           await deleteField(funnelId, field.id)
-                          return `${field.label} deleted. Values already on leads are kept.`
+                          return translate('fieldsSettings', 'deleted', { name: field.label })
                         })
                       }}
                     >
-                      Delete
+                      {translate('fieldsSettings', 'delete')}
                     </button>
                   </div>
                 </div>
@@ -252,14 +254,14 @@ function NewFieldForm({
   }
 
   return (
-    <form className="panel fields" aria-label="Add a field" onSubmit={handleSubmit}>
-      <h3>Add a field</h3>
+    <form className="panel fields" aria-label={translate('fieldsSettings', 'addTitle')} onSubmit={handleSubmit}>
+      <h3>{translate('fieldsSettings', 'addTitle')}</h3>
       <label className="field">
-        <span className="field-label">Label</span>
+        <span className="field-label">{translate('fieldsSettings', 'label')}</span>
         <input value={label} maxLength={MAX_FIELD_TEXT_LENGTH} onChange={(event) => setLabel(event.target.value)} />
       </label>
       <label className="field">
-        <span className="field-label">Key (cannot change later)</span>
+        <span className="field-label">{translate('fieldsSettings', 'keyFixed')}</span>
         <input
           value={effectiveKey}
           maxLength={64}
@@ -270,35 +272,35 @@ function NewFieldForm({
         />
       </label>
       <label className="field">
-        <span className="field-label">Type (cannot change later)</span>
+        <span className="field-label">{translate('fieldsSettings', 'typeFixed')}</span>
         <select value={type} onChange={(event) => setType(event.target.value as FieldType)}>
           {FIELD_TYPES.map((option) => (
             <option key={option} value={option}>
-              {FIELD_TYPE_LABELS[option]}
+              {translate('fieldsSettings', FIELD_TYPE_LABELS[option])}
             </option>
           ))}
         </select>
       </label>
       {hasOptions(type) && (
         <label className="field">
-          <span className="field-label">Choices, one per line</span>
+          <span className="field-label">{translate('fieldsSettings', 'choicesLines')}</span>
           <textarea rows={4} value={choices} onChange={(event) => setChoices(event.target.value)} />
         </label>
       )}
       <label className="field">
-        <span className="field-label">Fill from form keys (comma-separated, optional)</span>
+        <span className="field-label">{translate('fieldsSettings', 'fillKeys')}</span>
         <input value={intakeKeys} placeholder="years_experience" onChange={(event) => setIntakeKeys(event.target.value)} />
       </label>
       {effectiveKey !== '' && !keyValid && (
         <p className="hint" role="status">
           {existingKeys.includes(effectiveKey)
-            ? 'This funnel already has a field with that key.'
-            : 'A key starts with a lowercase letter and uses only lowercase letters, digits and underscores.'}
+            ? translate('fieldsSettings', 'dupKey')
+            : translate('fieldsSettings', 'badKey')}
         </p>
       )}
       <div className="form-footer">
         <button type="submit" disabled={busy || label.trim() === '' || !keyValid}>
-          Add field
+          {translate('fieldsSettings', 'add')}
         </button>
       </div>
     </form>
@@ -348,23 +350,24 @@ function FieldEditor({
   }
 
   return (
-    <form className="fields" aria-label={`Edit ${field.label}`} onSubmit={handleSubmit}>
+    <form className="fields" aria-label={translate('fieldsSettings', 'editNamed', { name: field.label })} onSubmit={handleSubmit}>
       <p className="hint">
-        Key <code>{field.key}</code> · {FIELD_TYPE_LABELS[field.type]}
+        {translate('fieldsSettings', 'key')} <code>{field.key}</code> ·{' '}
+        {translate('fieldsSettings', FIELD_TYPE_LABELS[field.type])}
       </p>
       <label className="field">
-        <span className="field-label">Label</span>
+        <span className="field-label">{translate('fieldsSettings', 'label')}</span>
         <input value={label} maxLength={MAX_FIELD_TEXT_LENGTH} onChange={(event) => setLabel(event.target.value)} />
       </label>
       {hasOptions(field.type) && (
         <>
           {existing.length > 0 && (
             <fieldset className="field">
-              <legend className="field-label">Choices</legend>
+              <legend className="field-label">{translate('fieldsSettings', 'choices')}</legend>
               {existing.map((option, index) => (
                 <div key={option.value} className="row-actions">
                   <input
-                    aria-label={`Choice ${index + 1}`}
+                    aria-label={translate('fieldsSettings', 'choiceN', { n: index + 1 })}
                     value={option.label}
                     maxLength={MAX_OPTION_LENGTH}
                     onChange={(event) =>
@@ -374,36 +377,35 @@ function FieldEditor({
                   <button
                     type="button"
                     className="link-button"
-                    aria-label={`Remove choice ${option.label}`}
+                    aria-label={translate('fieldsSettings', 'removeChoice', { name: option.label })}
                     onClick={() => setExisting(existing.filter((o) => o.value !== option.value))}
                   >
-                    Remove
+                    {translate('common', 'remove')}
                   </button>
                 </div>
               ))}
-              <span className="hint">Renaming a choice keeps it on the leads that have it. Removing one leaves those values to clear by hand.</span>
+              <span className="hint">{translate('fieldsSettings', 'renameHint')}</span>
             </fieldset>
           )}
           <label className="field">
-            <span className="field-label">New choices, one per line</span>
+            <span className="field-label">{translate('fieldsSettings', 'newChoices')}</span>
             <textarea rows={3} value={added} onChange={(event) => setAdded(event.target.value)} />
           </label>
         </>
       )}
       <label className="field">
-        <span className="field-label">Fill from form keys (comma-separated, optional)</span>
+        <span className="field-label">{translate('fieldsSettings', 'fillKeys')}</span>
         <input value={intakeKeys} onChange={(event) => setIntakeKeys(event.target.value)} />
       </label>
       <label className="check">
-        <input type="checkbox" checked={aiExcluded} onChange={(event) => setAiExcluded(event.target.checked)} /> Not sent to
-        AI
+        <input type="checkbox" checked={aiExcluded} onChange={(event) => setAiExcluded(event.target.checked)} /> {translate('fieldsSettings', 'notAi')}
       </label>
       <div className="form-footer">
         <button type="button" onClick={onCancel}>
-          Cancel
+          {translate('common', 'cancel')}
         </button>
         <button type="submit" disabled={busy || label.trim() === ''}>
-          Save field
+          {translate('fieldsSettings', 'save')}
         </button>
       </div>
     </form>

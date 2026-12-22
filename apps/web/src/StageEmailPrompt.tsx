@@ -104,7 +104,7 @@ export function useStageEmailMover(): StageEmailMover {
             </p>
             <p className="field-label">{translate('stagePrompt', 'subject')}</p>
             <p className="preview-subject">{pending.email.subject}</p>
-            <PreviewFrame html={pending.email.body} title={`${pending.stageName} email preview`} />
+            <PreviewFrame html={pending.email.body} title={translate('stagePrompt', 'previewTitle', { stage: pending.stageName })} />
             <div className="settings-actions">
               <button type="button" autoFocus onClick={() => pending.resolve('skip')}>
                 {translate('stagePrompt', 'moveNoSend')}

@@ -729,7 +729,13 @@ function AttachmentsPanel({ attachments, busy, onUpload, onDownload, onRemove, o
     input.value = ''
     if (file === undefined) return
     if (file.size > MAX_ATTACHMENT_BYTES) {
-      onRejected(`${file.name} is ${formatBytes(file.size)}; a file can be at most ${formatBytes(MAX_ATTACHMENT_BYTES)}.`)
+      onRejected(
+        translate('lead', 'tooLarge', {
+          name: file.name,
+          size: formatBytes(file.size),
+          max: formatBytes(MAX_ATTACHMENT_BYTES),
+        }),
+      )
       return
     }
     void onUpload(file)

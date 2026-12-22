@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   checklistErrorMessage,
@@ -59,8 +60,8 @@ export function FunnelChecklist({ funnelId, onSessionExpired }: { funnelId: numb
 
   return (
     <SettingsSection
-      title="Screening checklist"
-      description="Questions to check off for each lead in this funnel: each one passes, is flagged, or is not settled yet. A lead's overall result is flagged if any item is, and passed only once every item has passed. A working aid for sorting candidates, not a compliance record."
+      title={translate('checklistSettings', 'title')}
+      description={translate('checklistSettings', 'intro')}
     >
       {(error ?? items.error) !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -73,7 +74,7 @@ export function FunnelChecklist({ funnelId, onSessionExpired }: { funnelId: numb
         </p>
       )}
 
-      {items.data !== undefined && list.length === 0 && <p className="empty">This funnel has no checklist yet.</p>}
+      {items.data !== undefined && list.length === 0 && <p className="empty">{translate('checklistSettings', 'none')}</p>}
       {list.length > 0 && (
         <ol className="fielddef-list">
           {list.map((item, index) => (
@@ -86,7 +87,7 @@ export function FunnelChecklist({ funnelId, onSessionExpired }: { funnelId: numb
                   onSave={async (question) => {
                     const saved = await run(async () => {
                       await updateChecklistItem(funnelId, item.id, question)
-                      return 'Question saved.'
+                      return translate('checklistSettings', 'saved')
                     })
                     if (saved) setEditing(undefined)
                   }}
@@ -98,38 +99,38 @@ export function FunnelChecklist({ funnelId, onSessionExpired }: { funnelId: numb
                       <strong>{item.question}</strong>
                     </p>
                     <p className="hint">
-                      Key <code>{item.key}</code>
+                      {translate('checklistSettings', 'key')} <code>{item.key}</code>
                     </p>
                   </div>
                   <div className="row-actions">
-                    <button type="button" disabled={busy || index === 0} aria-label={`Move ${item.question} up`} onClick={() => move(index, -1)}>
+                    <button type="button" disabled={busy || index === 0} aria-label={translate('checklistSettings', 'moveUp', { name: item.question })} onClick={() => move(index, -1)}>
                       ↑
                     </button>
                     <button
                       type="button"
                       disabled={busy || index === list.length - 1}
-                      aria-label={`Move ${item.question} down`}
+                      aria-label={translate('checklistSettings', 'moveDown', { name: item.question })}
                       onClick={() => move(index, 1)}
                     >
                       ↓
                     </button>
-                    <button type="button" disabled={busy} aria-label={`Edit ${item.question}`} onClick={() => setEditing(item.id)}>
-                      Edit
+                    <button type="button" disabled={busy} aria-label={translate('checklistSettings', 'editNamed', { name: item.question })} onClick={() => setEditing(item.id)}>
+                      {translate('checklistSettings', 'edit')}
                     </button>
                     <button
                       type="button"
                       className="danger"
                       disabled={busy}
-                      aria-label={`Delete ${item.question}`}
+                      aria-label={translate('checklistSettings', 'deleteNamed', { name: item.question })}
                       onClick={() => {
-                        if (!window.confirm(`Delete “${item.question}”? Results already recorded on leads are kept.`)) return
+                        if (!window.confirm(translate('checklistSettings', 'confirmDelete', { name: item.question }))) return
                         void run(async () => {
                           await deleteChecklistItem(funnelId, item.id)
-                          return 'Item deleted. Results already recorded on leads are kept.'
+                          return translate('checklistSettings', 'deleted')
                         })
                       }}
                     >
-                      Delete
+                      {translate('checklistSettings', 'delete')}
                     </button>
                   </div>
                 </div>
@@ -145,7 +146,7 @@ export function FunnelChecklist({ funnelId, onSessionExpired }: { funnelId: numb
         onCreate={(item) =>
           run(async () => {
             await createChecklistItem(funnelId, item)
-            return 'Item added.'
+            return translate('checklistSettings', 'added')
           })
         }
       />
@@ -179,19 +180,19 @@ function NewItemForm({
   }
 
   return (
-    <form className="panel fields" aria-label="Add a checklist item" onSubmit={handleSubmit}>
-      <h3>Add an item</h3>
+    <form className="panel fields" aria-label={translate('checklistSettings', 'addTitle')} onSubmit={handleSubmit}>
+      <h3>{translate('checklistSettings', 'addItem')}</h3>
       <label className="field">
-        <span className="field-label">Question</span>
+        <span className="field-label">{translate('checklistSettings', 'question')}</span>
         <input
           value={question}
           maxLength={MAX_CHECKLIST_TEXT_LENGTH}
-          placeholder="Available weekends?"
+          placeholder={translate('checklistSettings', 'example')}
           onChange={(event) => setQuestion(event.target.value)}
         />
       </label>
       <label className="field">
-        <span className="field-label">Key (cannot change later)</span>
+        <span className="field-label">{translate('checklistSettings', 'keyFixed')}</span>
         <input
           value={effectiveKey}
           maxLength={64}
@@ -204,13 +205,13 @@ function NewItemForm({
       {effectiveKey !== '' && !keyValid && (
         <p className="hint" role="status">
           {existingKeys.includes(effectiveKey)
-            ? 'This checklist already has an item with that key.'
-            : 'A key starts with a lowercase letter and uses only lowercase letters, digits and underscores.'}
+            ? translate('checklistSettings', 'dupKey')
+            : translate('checklistSettings', 'badKey')}
         </p>
       )}
       <div className="form-footer">
         <button type="submit" disabled={busy || question.trim() === '' || !keyValid}>
-          Add item
+          {translate('checklistSettings', 'add')}
         </button>
       </div>
     </form>
@@ -232,25 +233,25 @@ function QuestionEditor({
   return (
     <form
       className="fields"
-      aria-label={`Edit ${item.question}`}
+      aria-label={translate('checklistSettings', 'editNamed', { name: item.question })}
       onSubmit={(event) => {
         event.preventDefault()
         void onSave(question.trim())
       }}
     >
       <p className="hint">
-        Key <code>{item.key}</code>
+        {translate('checklistSettings', 'key')} <code>{item.key}</code>
       </p>
       <label className="field">
-        <span className="field-label">Question</span>
+        <span className="field-label">{translate('checklistSettings', 'question')}</span>
         <input value={question} maxLength={MAX_CHECKLIST_TEXT_LENGTH} onChange={(event) => setQuestion(event.target.value)} />
       </label>
       <div className="form-footer">
         <button type="button" onClick={onCancel}>
-          Cancel
+          {translate('common', 'cancel')}
         </button>
         <button type="submit" disabled={busy || question.trim() === ''}>
-          Save question
+          {translate('checklistSettings', 'save')}
         </button>
       </div>
     </form>
