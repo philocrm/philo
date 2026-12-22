@@ -30,6 +30,7 @@ import { startConversionDelivery } from './conversions/dispatch.ts'
 import { startRuleRunner } from './rules/service.ts'
 import { startDigestRunner } from './digest/service.ts'
 import { startMessageSender } from './messages/service.ts'
+import { startSequenceRunner } from './sequences/runner.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
 export { loadConfig, type Config } from './config.ts'
@@ -161,6 +162,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   startRuleRunner(tenancy)
   // Messages to leads still queued, from before a restart or awaiting a retry — ADR-0019.
   startMessageSender(tenancy, (tenant) => ({ tenant, createSender, channels: channelsOf(tenant) }))
+  // Follow-up sequences take their due steps — ADR-0035.
+  startSequenceRunner(tenancy, (tenant) => ({ tenant, channels: channelsOf(tenant) }))
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

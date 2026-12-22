@@ -434,6 +434,26 @@ same way within five minutes; anything else answers 404. The business may
 open a conversation here, so a person can set a lead's address on the
 gateway (a phone number, say) from the lead page.
 
+## Follow-up sequences
+
+ADR-0035, roadmap phase 14. A stage may have one sequence
+(`stage_sequences`, `sequence_steps`): up to 10 steps, each a delay, a
+channel, a plain-text subject and body rendered like a stage email, and a
+send mode (`draft` by default, or `send`; a funnel that holds mail holds
+steps too). `sequences/runs.ts` starts a run (`lead_sequence_runs`) in the
+same transaction that puts a lead in the stage (creation, a move, a spam
+promotion; not an import) and stops the lead's other run with
+`stage_changed`. `sequences/runner.ts` checks due runs every minute per
+business. Before each step it stops the run when the lead replied on any
+channel since the run began, is spam, left the stage, or cannot be reached on
+the step's channel; with business hours it waits for Monday to Friday, 9:00 to
+17:00 in the business's time zone. A step is claimed before it is composed,
+then queued through `composeMessage` with actor `sequence:<stage id>`, so the
+ordinary queue, approval and channel rules apply. The timeline records
+`sequence_started`, `sequence_step` and `sequence_stopped`. Saving a sequence
+renders every step for the sample lead first, and turning one off stops its
+runs at once.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

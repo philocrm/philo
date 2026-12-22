@@ -317,6 +317,9 @@ export const leadEvents = sqliteTable(
         'message_received',
         'message_drafted',
         'channel_opt_out',
+        'sequence_started',
+        'sequence_step',
+        'sequence_stopped',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),
@@ -873,5 +876,68 @@ export const leadChannelIdentities = sqliteTable(
   (table) => [
     uniqueIndex('lead_channel_identities_address_idx').on(table.channel, table.address),
     index('lead_channel_identities_lead_idx').on(table.leadId),
+  ],
+)
+
+/** A stage's follow-up sequence — ADR-0035. One per stage; runs for leads that enter it while enabled. */
+export const stageSequences = sqliteTable(
+  'stage_sequences',
+  {
+    id: id(),
+    stageId: integer('stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'cascade' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    /** Steps wait for Monday to Friday, 9:00 to 17:00 in the business's time zone. */
+    businessHours: integer('business_hours', { mode: 'boolean' }).notNull().default(true),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('stage_sequences_stage_idx').on(table.stageId)],
+)
+
+/** One step of a stage's sequence — ADR-0035. */
+export const sequenceSteps = sqliteTable(
+  'sequence_steps',
+  {
+    id: id(),
+    stageId: integer('stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    /** From entering the stage for the first step, from the previous step after. */
+    delayMinutes: integer('delay_minutes').notNull(),
+    /** `email` or a chat channel — ADR-0034. */
+    channel: text('channel').notNull().default('email'),
+    /** Template sources, rendered like a stage email; empty for a chat step. */
+    subject: text('subject').notNull().default(''),
+    body: text('body').notNull(),
+    /** `draft` waits for a person (the default); `send` goes on its own. */
+    sendMode: text('send_mode', { enum: ['draft', 'send'] }).notNull().default('draft'),
+  },
+  (table) => [index('sequence_steps_stage_idx').on(table.stageId, table.position)],
+)
+
+/** A lead's run through a stage's sequence — ADR-0035. At most one active per lead. */
+export const leadSequenceRuns = sqliteTable(
+  'lead_sequence_runs',
+  {
+    id: id(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    stageId: integer('stage_id')
+      .notNull()
+      .references(() => stages.id, { onDelete: 'cascade' }),
+    /** Index into the steps, by position order; equal to the step count once done. */
+    nextStep: integer('next_step').notNull().default(0),
+    nextAt: timestamp('next_at'),
+    status: text('status', { enum: ['active', 'done', 'stopped'] }).notNull(),
+    stopReason: text('stop_reason'),
+    startedAt: timestamp('started_at').notNull(),
+    endedAt: timestamp('ended_at'),
+  },
+  (table) => [
+    index('lead_sequence_runs_lead_idx').on(table.leadId),
+    index('lead_sequence_runs_due_idx').on(table.status, table.nextAt),
   ],
 )

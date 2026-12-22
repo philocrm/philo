@@ -42,3 +42,6 @@ export const savedViews = tables.savedViews
 export const aiRequests = tables.aiRequests
 export const aiBriefs = tables.aiBriefs
 export const leadChannelIdentities = tables.leadChannelIdentities
+export const stageSequences = tables.stageSequences
+export const sequenceSteps = tables.sequenceSteps
+export const leadSequenceRuns = tables.leadSequenceRuns

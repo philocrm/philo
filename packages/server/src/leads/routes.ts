@@ -9,6 +9,7 @@ import { inArray } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
+import { leadSequence, stopLeadSequence } from '../sequences/service.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
 import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -627,6 +628,24 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: result.error }, status)
     }
     return c.json({ channel: result.value })
+  })
+
+  /** The lead's follow-up sequence run, latest first — ADR-0035. */
+  routes.get('/:id/sequence', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await leadSequence(deps.tenant, id)
+    return result.ok ? c.json({ run: result.value }) : c.json({ error: result.error }, 404)
+  })
+
+  /** A person stops the lead's sequence — ADR-0035. */
+  routes.post('/:id/sequence/stop', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await stopLeadSequence(deps.tenant, id, actorOf(c))
+    if (!result.ok) return c.json({ error: result.error }, 404)
+    await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.updated', id, actorOf(c))
+    return c.json({ run: result.value })
   })
 
   /** A link that starts a Telegram chat with the business's bot as this lead — ADR-0034. */

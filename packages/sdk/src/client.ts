@@ -78,6 +78,11 @@ import type {
   StageEmailPreview,
   StageEmailSkip,
   StageMove,
+  LeadSequenceRun,
+  SequenceStepInput,
+  SequenceStepPreview,
+  StageSequence,
+  StageSequencePatch,
 } from './types.ts'
 
 export type PhiloClientOptions = TransportOptions
@@ -261,6 +266,18 @@ export class PhiloClient {
         { address },
       )
       return body.channel
+    },
+
+    /** The lead's latest follow-up sequence run, or null — ADR-0035. */
+    sequence: async (id: number, signal?: AbortSignal): Promise<LeadSequenceRun | null> => {
+      const body = await this.#http.request<{ run: LeadSequenceRun | null }>('GET', `${API}/leads/${id}/sequence`, undefined, signal)
+      return body.run
+    },
+
+    /** Stops the lead's sequence; stopping nothing is not an error. */
+    stopSequence: async (id: number): Promise<LeadSequenceRun | null> => {
+      const body = await this.#http.request<{ run: LeadSequenceRun | null }>('POST', `${API}/leads/${id}/sequence/stop`, {})
+      return body.run
     },
 
     /** A link that starts a Telegram chat with the business's bot as this lead. Send it to them. */
@@ -657,6 +674,27 @@ export class PhiloClient {
     delete: async (id: number): Promise<StageRecord[]> => {
       const body = await this.#http.request<{ stages: StageRecord[] }>('DELETE', `${API}/stages/${id}`)
       return body.stages
+    },
+
+    /** The stage's follow-up sequence — ADR-0035. Off with no steps until an admin sets one. */
+    sequence: async (id: number, signal?: AbortSignal): Promise<StageSequence> => {
+      const body = await this.#http.request<{ sequence: StageSequence }>('GET', `${API}/stages/${id}/sequence`, undefined, signal)
+      return body.sequence
+    },
+
+    /** Admin only. `steps`, when given, replaces them all; it applies to leads that enter from now on. */
+    setSequence: async (id: number, patch: StageSequencePatch): Promise<StageSequence> => {
+      const body = await this.#http.request<{ sequence: StageSequence }>('PATCH', `${API}/stages/${id}/sequence`, patch)
+      return body.sequence
+    },
+
+    /** Admin only. Each step rendered for a lead, or the sample lead without one. */
+    previewSequence: async (
+      id: number,
+      input: { steps?: SequenceStepInput[] | undefined; leadId?: number | undefined } = {},
+    ): Promise<SequenceStepPreview[]> => {
+      const body = await this.#http.request<{ steps: SequenceStepPreview[] }>('POST', `${API}/stages/${id}/sequence/preview`, input)
+      return body.steps
     },
   }
 

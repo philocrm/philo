@@ -362,9 +362,9 @@ Instagram drivers.
 Depends on phase 13. Bounded, so it is not the general automation engine ruled
 out below: one cadence per stage, previewed like rules.
 
-- [ ] 14.0 New ADR: steps and delays, stop on reply, stage change or
-      opt-out, business hours, optional approval per step
-- [ ] 14.1 Service, REST, SDK and MCP
+- [x] 14.0 New ADR: steps and delays, stop on reply, stage change or
+      opt-out, business hours, optional approval per step (ADR-0035)
+- [x] 14.1 Service, REST, SDK and MCP
 - [ ] 14.2 PWA sequence editor and per-lead status
 
 ## Phase 15: booking links

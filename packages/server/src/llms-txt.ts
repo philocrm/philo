@@ -375,6 +375,23 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   when they move a lead in, such as a close reason on a terminal stage. It can
   be skipped, and moves by rules, the API or agents are never asked. Deleting
   the field clears it.
+- GET /stages/{id}/sequence — the stage's follow-up sequence, ADR-0035:
+  \`{ sequence: { enabled, businessHours, steps } }\`, each step
+  \`{ delayMinutes, channel, subject, body, sendMode }\`. PATCH (admin)
+  takes any of those three; \`steps\` replaces them all (at most 10; delay 0
+  to 129600 minutes, from entering the stage for the first step and from the
+  previous step after; an email step needs a subject; \`sendMode\` \`draft\`
+  by default or \`send\`). A bad step is 400 \`invalid_step\` or
+  \`invalid_template\` with its index in \`step\`. A run starts when a lead
+  enters the stage while the sequence is on, and stops on a reply on any
+  channel, leaving the stage, spam, an unreachable channel, or turning it off.
+  With \`businessHours\`, steps wait for Monday to Friday, 9:00 to 17:00 in
+  the business's time zone. POST /stages/{id}/sequence/preview (admin) takes
+  optional \`steps\` and \`leadId\` and answers \`{ steps: [{ subject, body,
+  error }] }\` for that lead or a sample one.
+- GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
+  \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
+  POST /leads/{id}/sequence/stop stops it.
 - GET /ai — \`{ enabled }\`: whether an admin has turned AI on.
 - GET and POST /ai/leads/{id}/brief — a model's short brief of one lead,
   kept until rewritten; \`stale\` once the lead has changed. POST asks for a

@@ -6,6 +6,7 @@ import { parseFunnelParam, resolveFunnelId } from '../funnels/service.ts'
 import { readJsonBody } from '../json-body.ts'
 import { rulesNamingStage } from '../rules/service.ts'
 import type { Result } from '../result.ts'
+import { getSequence, previewSequence, setSequence, type SequenceError } from '../sequences/service.ts'
 import {
   createStage,
   deleteStage,
@@ -50,6 +51,11 @@ function parseId(raw: string | undefined): number | undefined {
   if (raw === undefined || !/^\d+$/.test(raw)) return undefined
   const id = Number(raw)
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+function sequenceFail(c: Context, result: { error: SequenceError; key?: string }) {
+  const status = result.error === 'not_found' ? 404 : 400
+  return c.json(result.key === undefined ? { error: result.error } : { error: result.error, step: Number(result.key) }, status)
 }
 
 export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
@@ -133,6 +139,32 @@ export function createStageRoutes(deps: StageRoutesDeps): Hono<AuthEnv> {
       return c.json({ error: 'stage_in_use', rules: await rulesNamingStage(deps.tenant.db, id) }, 409)
     }
     return respondList(c, result, funnelId)
+  })
+
+  // A stage's follow-up sequence — ADR-0035. Any user reads; an admin edits.
+  routes.get('/:id/sequence', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await getSequence(deps.tenant, id)
+    return result.ok ? c.json({ sequence: result.value }) : sequenceFail(c, result)
+  })
+
+  routes.patch('/:id/sequence', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await setSequence(deps.tenant, id, body)
+    return result.ok ? c.json({ sequence: result.value }) : sequenceFail(c, result)
+  })
+
+  routes.post('/:id/sequence/preview', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await previewSequence(deps.tenant, id, body)
+    return result.ok ? c.json({ steps: result.value }) : sequenceFail(c, result)
   })
 
   return routes

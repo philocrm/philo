@@ -982,6 +982,99 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     ({ stageId, ...patch }) => call('stage', () => philo.stages.update(stageId, patch)),
   )
 
+  // Follow-up sequences — ADR-0035.
+  const SEQUENCE_STEP = z.object({
+    delayMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(129_600)
+      .describe('Minutes to wait: from entering the stage for the first step, from the previous step after.'),
+    channel: z.string().min(1).max(32).optional().describe('"email" (the default) or a chat channel such as "telegram".'),
+    subject: z.string().max(200).optional().describe('Required for email; ignored for chat. Template, e.g. {{lead.name}}.'),
+    body: z.string().min(1).max(10_000).describe('Plain-text template, rendered like a stage email.'),
+    sendMode: z
+      .enum(['draft', 'send'])
+      .optional()
+      .describe('"draft" (the default) waits for a person to approve; "send" goes on its own unless the funnel holds mail.'),
+  })
+
+  server.registerTool(
+    'get_stage_sequence',
+    {
+      title: 'Read a stage\'s follow-up sequence',
+      description:
+        'The steps a lead entering this stage is sent over time, whether the sequence is on, and whether steps ' +
+        'wait for business hours (Monday to Friday, 9:00 to 17:00 in the business\'s time zone).',
+      inputSchema: z.object({ stageId: STAGE_ID }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ stageId }) => call('sequence', () => philo.stages.sequence(stageId)),
+  )
+
+  server.registerTool(
+    'set_stage_sequence',
+    {
+      title: 'Set a stage\'s follow-up sequence',
+      description:
+        'Turns the sequence on or off and, when steps are given, replaces them all (at most 10). It starts only ' +
+        'for leads that enter the stage from now on, and stops for a lead who replies on any channel or leaves ' +
+        'the stage. Turning it off stops every run in the stage. Preview first with preview_stage_sequence.',
+      inputSchema: z.object({
+        stageId: STAGE_ID,
+        enabled: z.boolean().optional(),
+        businessHours: z.boolean().optional(),
+        steps: z.array(SEQUENCE_STEP).max(10).optional(),
+      }),
+      // A step set to "send" emails real leads later, unattended.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    ({ stageId, ...patch }) => call('sequence', () => philo.stages.setSequence(stageId, patch)),
+  )
+
+  server.registerTool(
+    'preview_stage_sequence',
+    {
+      title: 'Preview a stage\'s follow-up sequence',
+      description:
+        'Renders each step for a lead, or for a sample lead when leadId is left out. Pass steps to preview ' +
+        'changes before saving them; without steps it renders the saved ones. Sends nothing.',
+      inputSchema: z.object({
+        stageId: STAGE_ID,
+        leadId: LEAD_ID.optional(),
+        steps: z.array(SEQUENCE_STEP).max(10).optional(),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ stageId, ...input }) => call(null, async () => ({ steps: await philo.stages.previewSequence(stageId, input) })),
+  )
+
+  server.registerTool(
+    'get_lead_sequence',
+    {
+      title: 'Read a lead\'s follow-up sequence',
+      description:
+        'The lead\'s latest sequence run: active, done or stopped (and why), steps taken, and when the next ' +
+        'step is due. Null when the lead never had one.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ run: await philo.leads.sequence(leadId) })),
+  )
+
+  server.registerTool(
+    'stop_lead_sequence',
+    {
+      title: 'Stop a lead\'s follow-up sequence',
+      description:
+        'Stops the lead\'s active sequence so no further steps are drafted or sent. Drafts it already made ' +
+        'stay. Stopping a lead with no active sequence does nothing.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ run: await philo.leads.stopSequence(leadId) })),
+  )
+
   server.registerTool(
     'reorder_stages',
     {
@@ -1513,6 +1606,8 @@ export const ADMIN_TOOLS: ReadonlySet<string> = new Set([
   'update_stage',
   'reorder_stages',
   'delete_stage',
+  'set_stage_sequence',
+  'preview_stage_sequence',
   'create_field',
   'update_field',
   'reorder_fields',

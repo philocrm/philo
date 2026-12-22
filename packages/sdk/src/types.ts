@@ -1260,3 +1260,57 @@ export interface CsvImportResult {
   mappedColumns: string[]
   ignoredColumns: string[]
 }
+
+/** One step of a stage's follow-up sequence — ADR-0035. */
+export interface SequenceStep {
+  /** From entering the stage for the first step, from the previous step after. 0 to 90 days. */
+  delayMinutes: number
+  /** `email` or a chat channel. */
+  channel: string
+  /** Template source; empty for a chat step. */
+  subject: string
+  body: string
+  /** `draft` waits for a person; `send` goes on its own unless the funnel holds mail. */
+  sendMode: 'draft' | 'send'
+}
+
+export interface SequenceStepInput {
+  delayMinutes: number
+  channel?: string | undefined
+  subject?: string | undefined
+  body: string
+  sendMode?: 'draft' | 'send' | undefined
+}
+
+export interface StageSequence {
+  stageId: number
+  enabled: boolean
+  /** Steps wait for Monday to Friday, 9:00 to 17:00 in the business's time zone. */
+  businessHours: boolean
+  steps: SequenceStep[]
+}
+
+export interface StageSequencePatch {
+  enabled?: boolean | undefined
+  businessHours?: boolean | undefined
+  steps?: SequenceStepInput[] | undefined
+}
+
+export interface SequenceStepPreview {
+  subject: string
+  body: string
+  /** Why the step did not render, or null. */
+  error: string | null
+}
+
+export interface LeadSequenceRun {
+  id: number
+  stageId: number
+  status: 'active' | 'done' | 'stopped'
+  stepsTaken: number
+  steps: number
+  nextAt: string | null
+  stopReason: 'stage_changed' | 'replied' | 'unreachable' | 'spam' | 'render_failed' | 'stopped_by_person' | 'sequence_off' | null
+  startedAt: string
+  endedAt: string | null
+}

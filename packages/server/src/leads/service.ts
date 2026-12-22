@@ -1,3 +1,4 @@
+import { enterStageInTx } from '../sequences/runs.ts'
 import { phoneKey } from './phone-key.ts'
 import { kickBlobDeletions } from '../blobs/upkeep.ts'
 import { deleteUnmatchedFrom } from '../inbound/erasure.ts'
@@ -1031,6 +1032,9 @@ export async function createLead(
         actor,
         createdAt: now,
       })
+    // ADR-0035: a new lead enters its first stage, so its sequence starts — not
+    // for an import, whose leads entered long ago.
+    if (options.via !== CREATED_VIA_IMPORT) await enterStageInTx(tx, lead.id, stage.id, now)
     return lead.id
   })
 
@@ -1306,6 +1310,8 @@ export async function moveLeadInTx(
       actor,
       createdAt: movedAt,
     })
+  // The old stage's sequence stops and the new one's starts — ADR-0035.
+  await enterStageInTx(tx, id, target.id, movedAt)
   return 'moved'
 }
 
@@ -1520,7 +1526,10 @@ export async function clearLeadSpam(ctx: PhiloTenantContext, id: number, actor: 
     // The lead reaches the funnel now, as its delayed notifications do, so its
     // stage clock starts now: a rule must not move it at the next sweep for
     // days it spent in the quarantine — ADR-0014.
-    await tx.update(leads).set({ isSpam: false, stageEnteredAt: new Date() }).where(eq(leads.id, id))
+    const promotedAt = new Date()
+    await tx.update(leads).set({ isSpam: false, stageEnteredAt: promotedAt }).where(eq(leads.id, id))
+    const [entered] = await tx.select({ stageId: leads.currentStageId }).from(leads).where(eq(leads.id, id)).limit(1)
+    if (entered !== undefined) await enterStageInTx(tx, id, entered.stageId, promotedAt)
     await tx.insert(leadEvents)
       .values({
         leadId: id,

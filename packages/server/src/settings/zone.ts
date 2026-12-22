@@ -152,3 +152,23 @@ export function localDayBounds(day: string, timezone: string): { start: Date; en
   const next = localMidnight(timezone, year, month, date + 1)
   return { start: new Date(start), end: new Date(next - 1) }
 }
+
+/** Monday to Friday, 9:00 to 17:00 on the business's clock — ADR-0035. */
+export const BUSINESS_HOURS = { start: 9, end: 17 } as const
+
+/** `at` itself when it falls in business hours, otherwise the next opening. */
+export function nextBusinessTime(timezone: string, at: Date): Date {
+  let t = at.getTime()
+  // A Friday evening reaches Monday in three steps; eight is room to spare.
+  for (let step = 0; step < 8; step++) {
+    const wall = new Date(t + zoneOffset(timezone, t))
+    const weekday = wall.getUTCDay()
+    const hour = wall.getUTCHours()
+    const workday = weekday >= 1 && weekday <= 5
+    if (workday && hour >= BUSINESS_HOURS.start && hour < BUSINESS_HOURS.end) return new Date(t)
+    const sameDay = workday && hour < BUSINESS_HOURS.start
+    const day = wall.getUTCDate() + (sameDay ? 0 : 1)
+    t = localMidnight(timezone, wall.getUTCFullYear(), wall.getUTCMonth(), day) + BUSINESS_HOURS.start * 3_600_000
+  }
+  return new Date(t)
+}

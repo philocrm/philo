@@ -1,3 +1,4 @@
+import { enterStageInTx } from '../sequences/runs.ts'
 import { phoneKey } from '../leads/phone-key.ts'
 import { asc, eq } from 'drizzle-orm'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
@@ -314,6 +315,8 @@ async function createLead(
         payload: JSON.stringify({ via: 'intake', form: form.name, isSpam: submission.isSpam }),
         actor: `form:${form.formKey}`,
       })
+    // ADR-0035: a quarantined lead starts its sequence only once promoted.
+    if (!submission.isSpam) await enterStageInTx(tx, lead.id, stage.id, now)
 
     return { id: lead.id, formId: form.id, isSpam: submission.isSpam }
   })
