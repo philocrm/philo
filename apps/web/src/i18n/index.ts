@@ -97,7 +97,7 @@ function pluralRules(language: Language): Intl.PluralRules {
   return rules
 }
 
-/** Fill `{name}` slots; a plural message picks its form from `count`. */
+/** Fill `{name}` slots; a plural message picks its form from `count`. An `{id}` is a name, not an amount: no separators. */
 export function format(message: Message, values: Values | undefined, language: Language = current): string {
   let text: string
   if (typeof message === 'string') text = message
@@ -110,7 +110,7 @@ export function format(message: Message, values: Values | undefined, language: L
   return text.replace(/\{(\w+)\}/g, (slot, name: string) => {
     const value = values[name]
     if (value === undefined) return slot
-    return typeof value === 'number' ? value.toLocaleString(language) : value
+    return typeof value === 'number' && name !== 'id' ? value.toLocaleString(language) : String(value)
   })
 }
 

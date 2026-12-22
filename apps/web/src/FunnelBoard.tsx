@@ -66,6 +66,10 @@ export function FunnelBoard({ canConfigure, onSessionExpired }: FunnelBoardProps
       funnels.refresh()
       fields.refresh()
     }
+  }, () => {
+    if (!pendingRef.current) board.refresh()
+    funnels.refresh()
+    fields.refresh()
   }, funnelId)
 
   const error = firstFailure(funnels.error, board.error, actionError)

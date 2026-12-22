@@ -41,7 +41,8 @@ export function format(message: Message, values: Values | undefined, language: L
   return text.replace(/\{(\w+)\}/g, (slot, name: string) => {
     const value = values[name]
     if (value === undefined) return slot
-    return typeof value === 'number' ? value.toLocaleString(language) : value
+    // An id is a name, not an amount: no separators.
+    return typeof value === 'number' && name !== 'id' ? value.toLocaleString(language) : String(value)
   })
 }
 

@@ -182,7 +182,7 @@ export interface FakeApi {
   /** What a test delivery reports, for every webhook. */
   webhookTestResult: WebhookDelivery
   /** Open `GET /api/v1/events` streams, each with the funnel it asked for. */
-  changeStreams: { funnelId: number | undefined; send: (event: ChangeEvent) => void }[]
+  changeStreams: { funnelId: number | undefined; send: (event: ChangeEvent) => void; end: () => void }[]
   /** Rows in `users`, as `GET /api/v1/users` lists them — ADR-0012. The signed-in user is one of them. */
   people: Person[]
   /** False with an external IdP: no invites, no reset links, no password or email here. */
@@ -1728,11 +1728,17 @@ function changeResponse(api: FakeApi, query: URLSearchParams, signal: AbortSigna
         funnelId: funnel === null ? undefined : Number(funnel),
         send: (event: ChangeEvent) =>
           controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)),
+        /** What the server does every few minutes, or a dropped connection does at any time. */
+        end: () => {
+          api.changeStreams = api.changeStreams.filter((open) => open !== stream)
+          controller.close()
+        },
       }
       api.changeStreams.push(stream)
       signal?.addEventListener(
         'abort',
         () => {
+          if (!api.changeStreams.includes(stream)) return
           api.changeStreams = api.changeStreams.filter((open) => open !== stream)
           controller.error(new DOMException('Aborted', 'AbortError'))
         },

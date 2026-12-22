@@ -24,7 +24,7 @@ import { channelName, formatElapsed } from './format.ts'
 import { aiRequestMessage } from './LeadBrief.tsx'
 import { holdStream } from './live.ts'
 import { Link } from './router.tsx'
-import { useResource, useSessionGuard } from './useResource.ts'
+import { useRefreshOn, useResource, useSessionGuard } from './useResource.ts'
 
 // The desk — ADR-0038, roadmap 17.2. Every open conversation in one place:
 // leads whose last message came in unanswered, and open website chats. A
@@ -90,6 +90,7 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
           }
         }, signal),
       controller.signal,
+      () => refresh.current(),
     )
     return () => {
       controller.abort()
@@ -266,6 +267,9 @@ function ChatPane({
 }) {
   const load = useCallback((signal: AbortSignal) => fetchChat(chatId, signal), [chatId])
   const chat = useResource(load)
+  const { refresh } = chat
+  // Whether the visitor is on the page and the AI has stepped back change with the talk.
+  useRefreshOn(item?.lastAt, refresh)
   const [live, setLive] = useState<ChatMessage[]>([])
   const [visitorTyping, setVisitorTyping] = useState(false)
   const [text, setText] = useState('')
@@ -299,12 +303,13 @@ function ChatPane({
           signal,
         ),
       controller.signal,
+      refresh,
     )
     return () => {
       controller.abort()
       clearTimeout(fade)
     }
-  }, [chatId])
+  }, [chatId, refresh])
 
   const stored = chat.data?.messages ?? []
   const messages = [...stored, ...live.filter((one) => !stored.some((kept) => kept.id === one.id))]

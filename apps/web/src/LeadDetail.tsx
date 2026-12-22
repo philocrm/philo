@@ -140,21 +140,26 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
   const people = usePeopleNames()
   const [deletedElsewhere, setDeletedElsewhere] = useState(false)
 
+  function refreshFunnel() {
+    stages.refresh()
+    funnels.refresh()
+    fieldDefinitions.refresh()
+    checklistItems.refresh()
+  }
+
   // Somebody else — an agent, a teammate, another tab — changing this lead or
   // its funnel while it is open.
   useLiveChanges((events) => {
     const touched = events.filter((event) => (event.data.lead?.id ?? event.data.leadId) === leadId)
     if (touched.some((event) => event.type === 'lead.deleted')) setDeletedElsewhere(true)
     else if (touched.length > 0) lead.refresh()
-    if (events.some((event) => event.type === 'funnel.changed' || event.type === 'lead.stage_changed')) {
-      stages.refresh()
-      funnels.refresh()
-      fieldDefinitions.refresh()
-      checklistItems.refresh()
-    }
+    if (events.some((event) => event.type === 'funnel.changed' || event.type === 'lead.stage_changed')) refreshFunnel()
     // The overall checklist result is derived from the funnel's items on the
     // server, so a change to the items changes the lead as read.
     if (touched.length === 0 && events.some((event) => event.type === 'funnel.changed')) lead.refresh()
+  }, () => {
+    lead.refresh()
+    refreshFunnel()
   })
 
   // A 401 anywhere wins over an earlier non-401, so a blip on the funnel
@@ -208,10 +213,10 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
   }
 
   const record = lead.data
+  const missing = lead.error instanceof ApiError && lead.error.status === 404
 
   if (record === undefined) {
     if (lead.error !== undefined) {
-      const missing = lead.error instanceof ApiError && lead.error.status === 404
       return (
         <section className="screen">
           <p className="notice notice-error" role="alert">
@@ -232,7 +237,8 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
     )
   }
 
-  if (deletedElsewhere) {
+  // Heard as it happened, or found gone on a later read.
+  if (deletedElsewhere || missing) {
     return (
       <section className="screen">
         <p className="notice notice-error" role="alert">

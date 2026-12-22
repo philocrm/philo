@@ -11,19 +11,40 @@ import { streamChanges, type ChangeEvent } from './api.ts'
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 60_000
 
+/** A stream open this long is taken as connected: `open` itself only says when one ends. */
+export const STREAM_STEADY_MS = 1_000
+
 /**
  * Holds a stream open until `signal` aborts. The server ends each stream every
  * few minutes so the next connect carries a fresh token; a dropped connection
  * backs off rather than hammering a server that is down.
+ *
+ * Nothing sent between two connections is sent again, and a laptop that slept
+ * can have been away for hours, so `onReconnect` runs each time a later
+ * connection settles: the moment to read afresh whatever the stream keeps current.
  */
-export async function holdStream(open: (signal: AbortSignal) => Promise<void>, signal: AbortSignal): Promise<void> {
+export async function holdStream(
+  open: (signal: AbortSignal) => Promise<void>,
+  signal: AbortSignal,
+  onReconnect?: () => void,
+): Promise<void> {
   let delay = RECONNECT_MIN_MS
+  let first = true
   while (!signal.aborted) {
+    const again = !first
+    first = false
+    const steady = setTimeout(() => {
+      // A connection that worked and then dropped is not a server that is down.
+      delay = RECONNECT_MIN_MS
+      if (again && !signal.aborted) onReconnect?.()
+    }, STREAM_STEADY_MS)
     try {
       await open(signal)
       delay = RECONNECT_MIN_MS
     } catch {
       delay = Math.min(delay * 2, RECONNECT_MAX_MS)
+    } finally {
+      clearTimeout(steady)
     }
     await wait(delay, signal)
   }
@@ -51,12 +72,19 @@ export const LIVE_BATCH_MS = 250
 
 /**
  * Calls `onChanges` with each batch of changes while mounted, scoped to one
- * funnel when `funnelId` is given. `onChanges` may change every render; the
- * stream is reopened only when the funnel does.
+ * funnel when `funnelId` is given, and `onMissed` when some may have gone by
+ * unheard, which should refetch everything the screen shows. Both may change
+ * every render; the stream is reopened only when the funnel does.
  */
-export function useLiveChanges(onChanges: (events: ChangeEvent[]) => void, funnelId?: number): void {
+export function useLiveChanges(
+  onChanges: (events: ChangeEvent[]) => void,
+  onMissed: () => void,
+  funnelId?: number,
+): void {
   const handler = useRef(onChanges)
   handler.current = onChanges
+  const missed = useRef(onMissed)
+  missed.current = onMissed
 
   useEffect(() => {
     const controller = new AbortController()
@@ -79,6 +107,7 @@ export function useLiveChanges(onChanges: (events: ChangeEvent[]) => void, funne
           funnelId,
         ),
       controller.signal,
+      () => missed.current(),
     )
     return () => {
       controller.abort()

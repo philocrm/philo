@@ -1,5 +1,5 @@
 import { translate } from './i18n/index.ts'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
   fetchLeadChannels,
@@ -9,7 +9,7 @@ import {
   type LeadChannel,
 } from './api.ts'
 import { channelName } from './format.ts'
-import { useResource } from './useResource.ts'
+import { useRefreshOn, useResource } from './useResource.ts'
 
 const MAX_CHAT_LENGTH = 4096
 
@@ -28,10 +28,7 @@ export interface LeadChatsProps {
 export function LeadChats({ leadId, version, onSent }: LeadChatsProps) {
   const load = useCallback((signal: AbortSignal) => fetchLeadChannels(leadId, signal), [leadId])
   const channels = useResource(load)
-  const { refresh } = channels
-  useEffect(() => {
-    if (version > 0) refresh()
-  }, [version, refresh])
+  useRefreshOn(version, channels.refresh)
   if (channels.data === undefined || channels.data.length === 0) return null
   return (
     <div className="lead-chats">

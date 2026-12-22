@@ -1,8 +1,8 @@
 import { translate } from './i18n/index.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { fetchLeadVisits, type SiteVisit } from './api.ts'
 import { formatDateTime } from './format.ts'
-import { useResource } from './useResource.ts'
+import { useRefreshOn, useResource } from './useResource.ts'
 
 export interface LeadVisitsPanelProps {
   leadId: number
@@ -19,11 +19,7 @@ const FIRST_VISITS = 5
  */
 export function LeadVisitsPanel({ leadId, version }: LeadVisitsPanelProps) {
   const visits = useResource(useCallback((signal: AbortSignal) => fetchLeadVisits(leadId, signal), [leadId]))
-  const { refresh } = visits
-  const first = useRef(version)
-  useEffect(() => {
-    if (version !== first.current) refresh()
-  }, [version, refresh])
+  useRefreshOn(version, visits.refresh)
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<number | undefined>(undefined)
 

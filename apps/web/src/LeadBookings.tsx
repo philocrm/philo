@@ -1,8 +1,8 @@
 import { translate } from './i18n/index.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { bookingErrorMessage, cancelBooking, fetchLeadBookingLinks, fetchLeadBookings, type Booking } from './api.ts'
 import { formatDateTime } from './format.ts'
-import { useResource } from './useResource.ts'
+import { useRefreshOn, useResource } from './useResource.ts'
 
 export interface LeadBookingsPanelProps {
   leadId: number
@@ -17,11 +17,7 @@ export interface LeadBookingsPanelProps {
 export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
   const bookings = useResource(useCallback((signal: AbortSignal) => fetchLeadBookings(leadId, signal), [leadId]))
   const links = useResource(useCallback((signal: AbortSignal) => fetchLeadBookingLinks(leadId, signal), [leadId]))
-  const { refresh } = bookings
-  const first = useRef(version)
-  useEffect(() => {
-    if (version !== first.current) refresh()
-  }, [version, refresh])
+  useRefreshOn(version, bookings.refresh)
   const [busy, setBusy] = useState<number | undefined>(undefined)
   const [error, setError] = useState<unknown>(undefined)
   const [copied, setCopied] = useState<number | undefined>(undefined)

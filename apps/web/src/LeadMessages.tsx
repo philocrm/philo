@@ -19,7 +19,7 @@ import { PreviewFrame } from './EmailTemplates.tsx'
 import { aiRequestMessage } from './LeadBrief.tsx'
 import { actorLabel, channelName, formatDateTime, sensitiveNotice } from './format.ts'
 import { LeadChats } from './LeadChats.tsx'
-import { useResource } from './useResource.ts'
+import { useRefreshOn, useResource } from './useResource.ts'
 
 const STATUS_LABELS: Record<LeadMessage['status'], TranslationKey<'messages'>> = {
   draft: 'stDraft',
@@ -82,19 +82,17 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
       setBusy(false)
     }
   }
-  useEffect(() => {
-    if (version > 0) refresh()
-  }, [version, refresh])
+  useRefreshOn(version, refresh)
 
   const data = thread.data
   const messages = data?.messages ?? []
   const pending = messages.some((message) => message.status === 'queued')
-  // A queued message settles within a moment; look again until it has.
+  // A queued message settles within a moment; look again until it has, a failed look included.
   useEffect(() => {
     if (!pending) return
     const timer = setTimeout(refresh, RECHECK_MS)
     return () => clearTimeout(timer)
-  }, [pending, data, refresh])
+  }, [pending, data, thread.error, refresh])
 
   /** A .eml from the person's mail client, filed with its own date — roadmap 5.5. */
   async function handleImport(event: ChangeEvent<HTMLInputElement>) {

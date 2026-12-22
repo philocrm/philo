@@ -35,6 +35,8 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
   const [state, setState] = useState<State<T>>({ loading: true })
   const [nonce, setNonce] = useState(0)
   const quiet = useRef(false)
+  /** The `load` whose answer is on screen. */
+  const shown = useRef<unknown>(undefined)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -44,11 +46,18 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
     else setState((previous) => ({ ...previous, loading: true }))
     load(controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setState({ data, loading: false })
+        if (controller.signal.aborted) return
+        shown.current = load
+        setState({ data, loading: false })
       },
       (error: unknown) => {
         // An aborted request is a superseded one, not a failure to report.
-        if (!controller.signal.aborted) setState({ error, loading: false })
+        if (controller.signal.aborted) return
+        // A failed refetch says so beside what is already there: blanking the
+        // screen would take a half-written reply with it. What another query
+        // answered goes, since it is not this one's.
+        const kept = shown.current === load
+        setState((previous) => ({ ...(kept ? previous : {}), error, loading: false }))
       },
     )
     return () => controller.abort()
@@ -71,6 +80,16 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
   const set = useCallback((value: T) => setState({ data: value, loading: false }), [])
 
   return { data: state.data, error: state.error, loading: state.loading, reload, refresh, set }
+}
+
+/** Refetches when `version` changes, and not on mount, when the first load is already on its way. */
+export function useRefreshOn(version: string | number | undefined, refresh: () => void): void {
+  const seen = useRef(version)
+  useEffect(() => {
+    if (seen.current === version) return
+    seen.current = version
+    refresh()
+  }, [version, refresh])
 }
 
 /**

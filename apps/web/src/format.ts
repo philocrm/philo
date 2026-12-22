@@ -401,7 +401,6 @@ export function formatDuration(seconds: number): string {
   return spanOf(minutes)
 }
 
-/** A channel's name for people — ADR-0034. */
 /** Why follow-ups stopped, for the timeline — ADR-0035. */
 const SEQUENCE_STOPS: Record<string, TranslationKey<'timeline'>> = {
   stage_changed: 'stopStage',
@@ -413,6 +412,7 @@ const SEQUENCE_STOPS: Record<string, TranslationKey<'timeline'>> = {
   sequence_off: 'stopOff',
 }
 
+/** A channel's name for people — ADR-0034. */
 export function channelName(channel: string): string {
   if (channel === 'email') return translate('timeline', 'chEmail')
   if (channel === 'telegram') return 'Telegram'

@@ -225,6 +225,10 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
       funnels.refresh()
       stages.refresh()
     }
+  }, () => {
+    page.refresh()
+    funnels.refresh()
+    stages.refresh()
   }, inView.funnelId)
   const funnelNames = new Map((funnels.data ?? []).map((funnel) => [funnel.id, funnel.name]))
 
@@ -311,8 +315,10 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
           <p className="count" aria-live="polite">
             {blocked
               ? t('searchNotRun')
-              : page.loading && page.data === undefined
-              ? translate('common', 'loading')
+              : page.data === undefined
+              ? page.error === undefined
+                ? translate('common', 'loading')
+                : ''
               : t('count', { count: total })}
           </p>
         </div>
@@ -375,8 +381,9 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
         </p>
       )}
 
-      {/* Under a mistake the list is the last search's, so an empty one does not speak for this search. */}
-      {blocked || (leads.length === 0 && !page.loading && settled.errors.length > 0) ? null : leads.length === 0 &&
+      {/* Under a mistake the list is the last search's, so an empty one does not speak for this
+          search; and a list that failed to load is not an empty one. */}
+      {blocked || (leads.length === 0 && !page.loading && (settled.errors.length > 0 || page.error !== undefined)) ? null : leads.length === 0 &&
         !page.loading ? (
         <p className="empty">
           {isSpam && search === ''

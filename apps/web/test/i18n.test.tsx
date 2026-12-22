@@ -108,6 +108,8 @@ describe('catalogs', () => {
     const message = { one: '{count} code', other: '{count} codes' }
     expect(format(message, { count: 1 }, 'en')).toBe('1 code')
     expect(format(message, { count: 1200 }, 'en')).toBe('1,200 codes')
+    // An id is a name, not an amount.
+    expect(format('Lead #{id}', { id: 1200 }, 'en')).toBe('Lead #1200')
     expect(format('Last used {date}', { date: 'today' }, 'en')).toBe('Last used today')
   })
 

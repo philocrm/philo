@@ -1,8 +1,8 @@
 import { translate, type TranslationKey } from './i18n/index.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { fetchLeadSequence, sequenceErrorMessage, stopLeadSequence, type LeadSequenceRun } from './api.ts'
 import { formatDateTime } from './format.ts'
-import { useResource } from './useResource.ts'
+import { useRefreshOn, useResource } from './useResource.ts'
 
 /** Why a run ended, in words — ADR-0035. */
 const STOP_REASONS: Record<string, TranslationKey<'sequence'>> = {
@@ -38,11 +38,7 @@ export interface LeadSequencePanelProps {
 export function LeadSequencePanel({ leadId, version }: LeadSequencePanelProps) {
   const run = useResource(useCallback((signal: AbortSignal) => fetchLeadSequence(leadId, signal), [leadId]))
   // A new `version` means the lead changed: a move may have started or stopped a run.
-  const { refresh } = run
-  const first = useRef(version)
-  useEffect(() => {
-    if (version !== first.current) refresh()
-  }, [version, refresh])
+  useRefreshOn(version, run.refresh)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
 

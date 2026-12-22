@@ -658,7 +658,6 @@ export function compileAiSearch(text: string, funnelId: number | undefined): Pro
   return philo.ai.compileSearch(text, funnelId)
 }
 
-/** Values the model read for empty fields — ADR-0033, roadmap 12.3. Nothing is written. */
 /** The business's chat channels and where the lead stands on each — ADR-0034. */
 export function fetchLeadChannels(leadId: number, signal?: AbortSignal): Promise<LeadChannel[]> {
   return philo.leads.channels(leadId, signal)
@@ -700,6 +699,7 @@ export function suggestLeadNextStep(leadId: number): Promise<NextStepSuggestion 
   return philo.ai.suggestNextStep(leadId)
 }
 
+/** Values the model read for empty fields — ADR-0033, roadmap 12.3. Nothing is written. */
 export function suggestLeadFields(leadId: number): Promise<FieldSuggestion[]> {
   return philo.ai.suggestFields(leadId)
 }
