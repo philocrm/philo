@@ -11,5 +11,7 @@ export default defineConfig({
     // Postgres runs (PHILO_DB=postgres) copy each test's database from a
     // template this prepares; on SQLite it does nothing.
     globalSetup: ['test/support/postgres-setup.ts'],
+    // Several tests build whole databases; five seconds is too short on a busy machine.
+    testTimeout: 20_000,
   },
 })
