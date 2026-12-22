@@ -22,6 +22,7 @@ import { createFormRoutes } from './forms/routes.ts'
 import { createFormPageRoutes } from './forms/public.ts'
 import { createBookingPageRoutes } from './bookings/public.ts'
 import { calendarBusy, type CalendarTuning } from './bookings/caldav.ts'
+import { createTrackingRoutes, createTrackingScriptRoutes } from './tracking/public.ts'
 import { createBookingRoutes, createBookingTypeRoutes } from './bookings/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
@@ -125,6 +126,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/leads/:id/channels`],
   ['GET', `${API_PREFIX}/leads/:id/sequence`],
   ['GET', `${API_PREFIX}/leads/:id/bookings`],
+  ['GET', `${API_PREFIX}/leads/:id/visits`],
   ['GET', `${API_PREFIX}/leads/:id/booking-links`],
   ['POST', `${API_PREFIX}/bookings/:id/cancel`],
   ['GET', `${API_PREFIX}/booking-types`],
@@ -488,6 +490,9 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       external: calendarBusy(options.calendarTuning),
     }),
   )
+  // Website activity — ADR-0037. The script is public; page views only from listed sites.
+  app.route('/t.js', createTrackingScriptRoutes())
+  app.route('/api/t', createTrackingRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
   app.route(
     '/api/channels',

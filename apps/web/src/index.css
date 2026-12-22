@@ -2661,3 +2661,14 @@ fieldset.field > legend {
   align-items: center;
   gap: 0.5rem;
 }
+
+/* Website tracking — ADR-0037. */
+.tracking-tag {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted, #f6f7f9);
+  font-size: 0.8rem;
+}

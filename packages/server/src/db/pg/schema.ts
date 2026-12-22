@@ -1110,3 +1110,57 @@ export const bookings = pgTable(
     uniqueIndex('bookings_cancel_token_idx').on(table.tenantId, table.cancelToken),
   ],
 )
+
+// Website activity — ADR-0037.
+
+/** Which lead a site visitor id belongs to. Erasing the lead deletes the row, so the id is forgotten. */
+export const siteVisitors = pgTable(
+  'site_visitors',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    visitorId: text('visitor_id').notNull(),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    joinedAt: createdAt(),
+  },
+  (table) => [uniqueIndex('site_visitors_visitor_idx').on(table.tenantId, table.visitorId), index('site_visitors_lead_idx').on(table.leadId)],
+)
+
+/** Page views less than 30 minutes apart. `leadId` is null until the visitor is joined to a lead. */
+export const siteVisits = pgTable(
+  'site_visits',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    visitorId: text('visitor_id').notNull(),
+    leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at').notNull(),
+    lastAt: timestamp('last_at').notNull(),
+    landingPath: text('landing_path').notNull(),
+    referrerHost: text('referrer_host'),
+    /** ADR-0018's keys, from the visit's first page. */
+    attribution: text('attribution').notNull().default('{}'),
+    pageCount: integer('page_count').notNull().default(1),
+  },
+  (table) => [
+    index('site_visits_visitor_idx').on(table.visitorId, table.lastAt),
+    index('site_visits_lead_idx').on(table.leadId, table.startedAt),
+    index('site_visits_last_idx').on(table.lastAt),
+  ],
+)
+
+export const sitePageViews = pgTable(
+  'site_page_views',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    visitId: integer('visit_id')
+      .notNull()
+      .references(() => siteVisits.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    at: timestamp('at').notNull(),
+  },
+  (table) => [index('site_page_views_visit_idx').on(table.visitId, table.at)],
+)

@@ -11,6 +11,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { actorOf, type AuthEnv } from '../auth/middleware.ts'
 import { leadSequence, stopLeadSequence } from '../sequences/service.ts'
 import { leadBookingLinks, leadBookings } from '../bookings/service.ts'
+import { leadVisits } from '../tracking/service.ts'
 import type { ConcurrencyGate } from '../auth/rate-limit.ts'
 import type { Db } from '../db/index.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
@@ -632,6 +633,14 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
   })
 
   /** The lead's meetings, newest first — ADR-0036. */
+  /** The lead's website visits, newest first — ADR-0037. */
+  routes.get('/:id/visits', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'invalid_request' }, 400)
+    if ((await findLead(deps.tenant.db, id)) === undefined) return c.json({ error: 'not_found' }, 404)
+    return c.json({ visits: await leadVisits(deps.tenant.db, id) })
+  })
+
   routes.get('/:id/bookings', async (c) => {
     const id = parseId(c.req.param('id'))
     if (id === undefined) return c.json({ error: 'invalid_request' }, 400)

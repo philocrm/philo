@@ -40,6 +40,9 @@ import {
   type StageSequence,
   type StageSequencePatch,
   type TelegramSettings,
+  type TrackingSettings,
+  type TrackingSettingsPatch,
+  type SiteVisit,
   type GatewaySettings,
   type EmailSettings,
   type EmailSettingsPatch,
@@ -97,6 +100,8 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  TrackingSettings,
+  SiteVisit,
   Booking,
   BookingLink,
   BookingType,
@@ -1296,5 +1301,30 @@ const BOOKING_ERRORS: Record<string, string> = {
 
 export function bookingErrorMessage(error: unknown): string {
   if (error instanceof ApiError && BOOKING_ERRORS[error.code] !== undefined) return BOOKING_ERRORS[error.code]!
+  return apiErrorMessage(error)
+}
+
+// Website activity — ADR-0037.
+
+export function fetchTrackingSettings(signal?: AbortSignal): Promise<TrackingSettings> {
+  return philo.trackingSettings.get(signal)
+}
+
+/** Admin only. */
+export function updateTrackingSettings(patch: TrackingSettingsPatch): Promise<TrackingSettings> {
+  return philo.trackingSettings.update(patch)
+}
+
+export function fetchLeadVisits(leadId: number, signal?: AbortSignal): Promise<SiteVisit[]> {
+  return philo.leads.visits(leadId, signal)
+}
+
+const TRACKING_ERRORS: Record<string, string> = {
+  invalid_origins: 'Each site must be a full address starting with https:// or http://, up to 20 sites.',
+  invalid_retention_days: 'Keep anonymous visits for 1 to 365 days.',
+}
+
+export function trackingErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && TRACKING_ERRORS[error.code] !== undefined) return TRACKING_ERRORS[error.code]!
   return apiErrorMessage(error)
 }

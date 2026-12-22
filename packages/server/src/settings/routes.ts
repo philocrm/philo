@@ -1,6 +1,8 @@
 import { startGateway, startTelegram, type ChannelStartOptions } from '../channels/lifecycle.ts'
 import { newGatewayKey, newGatewaySecret, readGatewaySettings, writeGatewaySettings, type GatewaySettings } from '../channels/webhook.ts'
 import { webhookUrl } from '../webhooks/service.ts'
+import { trimTrailingSlashes } from '../trim-slashes.ts'
+import { readTrackingSettings, updateTrackingSettings, type TrackingSettings } from '../tracking/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -168,6 +170,25 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (!validated.ok) return c.json({ error: validated.error }, 400)
     await writeAiSettings(deps.tenant, validated.value)
     return c.json({ settings: aiResponse(validated.value, await callsToday(deps.tenant)) })
+  })
+
+  /**
+   * Website activity — ADR-0037. `scriptTag` is what the operator pastes on
+   * their site.
+   */
+  const trackingView = (config: TrackingSettings) => ({
+    ...config,
+    scriptTag: `<script src="${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/t.js" async></script>`,
+  })
+  routes.get('/tracking', async (c) => c.json({ tracking: trackingView(await readTrackingSettings(deps.tenant.db)) }))
+  routes.patch('/tracking', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return c.json({ error: 'invalid_request' }, 400)
+    }
+    const result = await updateTrackingSettings(deps.tenant, body as Record<string, unknown>)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json({ tracking: trackingView(result.value) })
   })
 
   /**

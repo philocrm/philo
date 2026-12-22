@@ -61,6 +61,10 @@ const PUBLIC_ROUTES = new Set([
   // The gateway channel's inbound — ADR-0034: the URL key and a signature are the credential.
   'POST /api/channels/webhook/:key',
   // Booking pages — ADR-0036: public as a form page is; a cancel link's token is its credential.
+  // Website activity — ADR-0037: the script, and page views gated by the site list.
+  'GET /t.js',
+  'POST /api/t',
+  'OPTIONS /api/t',
   'GET /b/:slug',
   'POST /b/:slug',
   'GET /b/cancel/:token',

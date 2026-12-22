@@ -25,6 +25,9 @@ import type {
   NextStepSuggestion,
   LeadChannel,
   TelegramSettings,
+  TrackingSettings,
+  TrackingSettingsPatch,
+  SiteVisit,
   GatewaySettings,
   ScheduleSettings,
   EmailTemplate,
@@ -282,6 +285,12 @@ export class PhiloClient {
     bookingLinks: async (id: number, signal?: AbortSignal): Promise<BookingLink[]> => {
       const body = await this.#http.request<{ links: BookingLink[] }>('GET', `${API}/leads/${id}/booking-links`, undefined, signal)
       return body.links
+    },
+
+    /** The lead's website visits, newest first, with their pages — ADR-0037. */
+    visits: async (id: number, signal?: AbortSignal): Promise<SiteVisit[]> => {
+      const body = await this.#http.request<{ visits: SiteVisit[] }>('GET', `${API}/leads/${id}/visits`, undefined, signal)
+      return body.visits
     },
 
     /** The lead's latest follow-up sequence run, or null — ADR-0035. */
@@ -881,6 +890,19 @@ export class PhiloClient {
     update: async (botToken: string | null): Promise<TelegramSettings> => {
       const body = await this.#http.request<{ telegram: TelegramSettings }>('PATCH', `${API}/settings/telegram`, { botToken })
       return body.telegram
+    },
+  }
+
+  /** Website activity — ADR-0037. Admin only. */
+  readonly trackingSettings = {
+    get: async (signal?: AbortSignal): Promise<TrackingSettings> => {
+      const body = await this.#http.request<{ tracking: TrackingSettings }>('GET', `${API}/settings/tracking`, undefined, signal)
+      return body.tracking
+    },
+
+    update: async (patch: TrackingSettingsPatch): Promise<TrackingSettings> => {
+      const body = await this.#http.request<{ tracking: TrackingSettings }>('PATCH', `${API}/settings/tracking`, patch)
+      return body.tracking
     },
   }
 

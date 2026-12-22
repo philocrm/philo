@@ -407,6 +407,12 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   \`already_cancelled\`. A booking sets the lead's next step to the meeting
   and may move it to the type's stage. Templates may use
   \`{{booking_link.<slug>}}\`.
+- GET /leads/{id}/visits — the lead's website visits, ADR-0037: \`{ visits }\`,
+  newest first, each \`{ id, startedAt, lastAt, landingPath, referrerHost,
+  attribution, pageCount, pages: [{ path, at }] }\`. Admins configure tracking
+  at GET/PATCH /settings/tracking: \`{ enabled, origins, retentionDays }\`,
+  and the answer adds \`scriptTag\` to paste on the site. Templates may use
+  \`{{track_link "https://…"}}\` for a link that joins the visit to the lead.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
   POST /leads/{id}/sequence/stop stops it.

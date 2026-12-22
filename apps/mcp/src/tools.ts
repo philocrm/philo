@@ -1087,6 +1087,21 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     ({ leadId }) => call(null, async () => ({ bookings: await philo.leads.bookings(leadId) })),
   )
 
+  // Website activity — ADR-0037.
+  server.registerTool(
+    'get_lead_visits',
+    {
+      title: 'Get a lead\'s website visits',
+      description:
+        'The lead\'s visits to the business\'s website, newest first: when, how they arrived (referring site, ' +
+        'UTM tags), and the pages they viewed. Empty when site tracking is off or the visitor was never joined to ' +
+        'this lead (by a form or a tracked email link).',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ leadId }) => call(null, async () => ({ visits: await philo.leads.visits(leadId) })),
+  )
+
   server.registerTool(
     'cancel_booking',
     {

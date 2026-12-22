@@ -31,6 +31,7 @@ import { startRuleRunner } from './rules/service.ts'
 import { startDigestRunner } from './digest/service.ts'
 import { startMessageSender } from './messages/service.ts'
 import { startSequenceRunner } from './sequences/runner.ts'
+import { startVisitUpkeep } from './tracking/service.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
 
 export { loadConfig, type Config } from './config.ts'
@@ -164,6 +165,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   startMessageSender(tenancy, (tenant) => ({ tenant, createSender, channels: channelsOf(tenant) }))
   // Follow-up sequences take their due steps — ADR-0035.
   startSequenceRunner(tenancy, (tenant) => ({ tenant, channels: channelsOf(tenant) }))
+  // Anonymous website visits past their retention period — ADR-0037.
+  startVisitUpkeep(tenancy)
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

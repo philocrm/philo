@@ -25,6 +25,8 @@ export const PAGE_ATTRIBUTION_KEYS = [
   'li_fat_id',
   '_referrer',
   '_landing_page',
+  // The site visitor id — ADR-0037: joins the visitor's visits to the lead.
+  '_vid',
 ] as const
 
 /** What a file question takes, for the picker and for the server's check. */
@@ -259,6 +261,7 @@ export function embedScript(pageUrl: string): string {
   return `(()=>{const me=document.currentScript;const u=new URL(${JSON.stringify(pageUrl)});
 const q=new URLSearchParams(location.search);for(const k of ${keys}){const v=q.get(k);if(v)u.searchParams.set(k,v)}
 if(document.referrer)u.searchParams.set('_referrer',document.referrer);u.searchParams.set('_landing_page',location.pathname);u.searchParams.set('embed','1');
+try{const v=localStorage.getItem('philo_vid');if(v&&/^[A-Za-z0-9_-]{22,32}$/.test(v))u.searchParams.set('_vid',v)}catch(e){}
 const f=document.createElement('iframe');f.src=u.toString();f.title='Form';f.style.cssText='width:100%;border:0;min-height:480px';f.loading='lazy';
 window.addEventListener('message',(e)=>{if(e.source===f.contentWindow&&e.data&&e.data.philoForm&&typeof e.data.height==='number')f.style.height=Math.ceil(e.data.height)+'px'});
 me.parentNode.insertBefore(f,me.nextSibling)})()`

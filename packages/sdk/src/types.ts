@@ -1376,3 +1376,33 @@ export interface BookingLink {
   name: string
   url: string
 }
+
+/** Website activity — ADR-0037. */
+export interface TrackingSettings {
+  enabled: boolean
+  /** Site origins page views are accepted from, like `https://www.example.com`. */
+  origins: string[]
+  /** Days anonymous visits are kept. A lead's visits are kept with the lead. */
+  retentionDays: number
+  /** The tag to paste on the site. */
+  scriptTag: string
+}
+
+export interface TrackingSettingsPatch {
+  enabled?: boolean | undefined
+  origins?: string[] | undefined
+  retentionDays?: number | undefined
+}
+
+/** One visit to the site: page views less than 30 minutes apart. */
+export interface SiteVisit {
+  id: number
+  startedAt: string
+  lastAt: string
+  landingPath: string
+  referrerHost: string | null
+  attribution: Attribution
+  /** Pages viewed, including any past the 100 kept. */
+  pageCount: number
+  pages: { path: string; at: string }[]
+}

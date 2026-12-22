@@ -497,6 +497,29 @@ guard (link-local and metadata addresses refused, no redirects), a 5-second
 timeout and a 2 MB cap. Answers are kept a minute. A calendar that cannot be
 read is logged by host only and leaves bookings open rather than closing them.
 
+## Website activity
+
+ADR-0037, roadmap phase 16. `GET /t.js` (`tracking/script.ts`) is one script
+for the operator's site. It fills ADR-0018's attribution keys and the visitor
+id `_vid` into forms that post to Philo and into links to Philo's form pages,
+and, when the browser does not send Global Privacy Control or Do Not Track,
+sends a page view per page to `POST /api/t` (text/plain JSON, so
+`sendBeacon` needs no preflight). The visitor id is random and lives in the
+site's own `localStorage`; there are no cookies. `data-consent="wait"` holds
+everything until the site calls `philo('consent')`.
+
+`tracking/public.ts` accepts page views only when tracking is on and the
+`Origin` is in `tracking.origins`, drops any sent with `Sec-GPC: 1` or
+`DNT: 1`, and limits callers. `tracking/service.ts` keeps the path (no query),
+the referrer's host and the first page's UTM tags and click ids, never the IP,
+user agent or title. Page views less than 30 minutes apart share a
+`site_visits` row; at most 100 page views per visit are kept. A visitor id
+joins to a lead (`site_visitors`) when intake gets a `_vid`, or when a page
+view carries `philo_t`, the lead's reply token, which `{{track_link "url"}}`
+adds to a link in a stage email or follow-up step. Joining claims the
+visitor's anonymous visits too. An hourly job deletes anonymous visits idle
+past `tracking.retention_days` (default 30). A lead's visits go with the lead.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

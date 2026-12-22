@@ -1,4 +1,5 @@
 import { enterStageInTx } from '../sequences/runs.ts'
+import { joinVisitor, VISITOR_FIELD } from '../tracking/service.ts'
 import { phoneKey } from '../leads/phone-key.ts'
 import { asc, eq } from 'drizzle-orm'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
@@ -442,6 +443,9 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
       delete payload['_embed']
     }
     if (!isWithinDepthLimit(payload)) return c.json({ error: 'payload_too_deep' }, 400)
+    // The site visitor id the tracking script adds — ADR-0037. Machinery, like the honeypot: never in `fields`.
+    const visitorId = typeof payload[VISITOR_FIELD] === 'string' ? payload[VISITOR_FIELD] : undefined
+    delete payload[VISITOR_FIELD]
 
     const mapped = mapSubmission(payload)
     // A page post without a fresh token is quarantined, never refused — ADR-0032.
@@ -457,7 +461,10 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
     const hash = submissionHash(form.formKey, submission)
     while (filing.has(hash)) await filing.get(hash)!.catch(() => undefined)
     const seen = dedupe.leadFor(hash)
-    if (seen !== undefined && (await leadExists(deps.tenant.db, seen))) return done()
+    if (seen !== undefined && (await leadExists(deps.tenant.db, seen))) {
+      if (visitorId !== undefined && !submission.isSpam) await joinVisitor(deps.tenant, visitorId, seen)
+      return done()
+    }
 
     const pending = createLead(deps.tenant, form, submission, fieldQuestions)
     filing.set(hash, pending)
@@ -486,6 +493,7 @@ export function createIntakeRoutes(deps: IntakeDeps, tuning: IntakeTuning = {}):
     }
 
     if (!created.isSpam) {
+      if (visitorId !== undefined) await joinVisitor(deps.tenant, visitorId, created.id)
       notifyLeadCreated(deps.onLeadCreated, created)
       await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', created.id, `form:${form.formKey}`)
     }

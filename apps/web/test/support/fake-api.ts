@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type SiteVisit } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -144,6 +144,9 @@ export interface FakeApi {
   bookingTypes: BookingType[]
   leadBookings: Record<number, Booking[]>
   leadBookingLinks: Record<number, BookingLink[]>
+  /** Website activity — ADR-0037. */
+  tracking: TrackingSettings
+  leadVisits: Record<number, SiteVisit[]>
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
   aiBriefs: Record<number, LeadBrief>
@@ -2245,6 +2248,22 @@ async function handle(
     api.gateway = { connected: true, url: String(url), inboundUrl: 'https://crm.example.com/api/channels/webhook/k3y' }
     return jsonResponse(200, { gateway: api.gateway, ...(fresh ? { secret: 'shown-once-secret' } : {}) })
   }
+  if (path === '/api/v1/settings/tracking' && method === 'GET') return jsonResponse(200, { tracking: api.tracking })
+  if (path === '/api/v1/settings/tracking' && method === 'PATCH') {
+    const input = (body ?? {}) as Partial<TrackingSettings>
+    const origins = (input.origins ?? api.tracking.origins).map((origin) => {
+      try {
+        return new URL(origin).origin
+      } catch {
+        return undefined
+      }
+    })
+    if (origins.some((origin) => origin === undefined || origin === 'null')) return jsonResponse(400, { error: 'invalid_origins' })
+    api.tracking = { ...api.tracking, ...input, origins: origins as string[] }
+    return jsonResponse(200, { tracking: api.tracking })
+  }
+  const visitsPath = /^\/api\/v1\/leads\/(\d+)\/visits$/.exec(path)
+  if (visitsPath !== null && method === 'GET') return jsonResponse(200, { visits: api.leadVisits[Number(visitsPath[1])] ?? [] })
   if (path === '/api/v1/settings/telegram' && method === 'GET') return jsonResponse(200, { telegram: api.telegram })
   if (path === '/api/v1/settings/telegram' && method === 'PATCH') {
     const token = (body as { botToken?: unknown } | undefined)?.botToken
@@ -2629,6 +2648,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     bookingTypes: [],
     leadBookings: {},
     leadBookingLinks: {},
+    tracking: { enabled: false, origins: [], retentionDays: 30, scriptTag: '<script src="http://localhost:3000/t.js" async></script>' },
+    leadVisits: {},
     aiApiKey: '',
     aiBriefs: {},
     aiFieldsAnswer: { status: 200, body: { suggestions: [] } },

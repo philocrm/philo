@@ -226,6 +226,7 @@ describe('Settings', () => {
       'AI',
       'Telegram',
       'Message gateway',
+      'Website tracking',
       'Funnels',
       'People',
       'Notifications',

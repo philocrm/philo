@@ -41,6 +41,8 @@ function isServerPath(path: string): boolean {
     path.startsWith('/f/') ||
     // Booking pages — ADR-0036.
     path.startsWith('/b/') ||
+    // The website tracking script — ADR-0037.
+    path === '/t.js' ||
     path.startsWith('/.well-known/') ||
     path === '/version' ||
     path === '/llms.txt'

@@ -21,7 +21,29 @@ export interface TemplateContext {
   lead_url: string
   /** The lead's own link to each meeting type, by slug — ADR-0036. Only when a template asks. */
   booking_link?: Record<string, string> | undefined
+  /** The lead's reply token for `{{track_link}}` — ADR-0037. Only when a template asks. */
+  site_token?: string | undefined
 }
+
+/**
+ * `{{track_link "https://www.example.com/pricing"}}` — ADR-0037: the address
+ * with the lead's token as `philo_t`, so the site's tracking script can join
+ * the visit to the lead. Anything but an http(s) address comes back as it was,
+ * and so does every address when there is no lead (a preview).
+ */
+Handlebars.registerHelper('track_link', function (url: unknown, options: Handlebars.HelperOptions) {
+  if (typeof url !== 'string') return ''
+  const token = (options.data as { root?: TemplateContext } | undefined)?.root?.site_token
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return url
+  }
+  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || token === undefined) return url
+  parsed.searchParams.set('philo_t', token)
+  return parsed.toString()
+})
 
 /**
  * `{{business.name}}` falls back to the sender's display name, so the seeded

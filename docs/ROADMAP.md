@@ -385,13 +385,13 @@ Hosted: two-way Google and Microsoft calendar and mail sync, meeting links.
 Depends on phase 10. Supersedes the part of ADR-0018 that ruled out Philo's
 own tracking (decided 2026-12-21).
 
-- [ ] 16.0 New ADR: one Philo-served script that also carries the
+- [x] 16.0 New ADR (ADR-0037): one Philo-served script that also carries the
       attribution snippet and the chat widget; a first-party visitor id;
       page views per visit; joining visits to a lead on form, chat or a
       tracked email link; Global Privacy Control and Do Not Track honored; a
       consent hook; anonymous visits deleted after a set period; erasure
       removes a lead's visits
-- [ ] 16.1 Script, collection endpoint and storage
+- [x] 16.1 Script, collection endpoint and storage
 - [ ] 16.2 Visits on the lead timeline and "back on site" alerts
 - [ ] 16.3 Visit conditions in rules and sequences
 - [ ] 16.4 Multi-touch breakdowns in funnel reports

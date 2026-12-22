@@ -16,6 +16,7 @@ import {
 } from './settings.ts'
 import { stageTrigger } from './templates.ts'
 import { bookingLinkContext } from '../bookings/service.ts'
+import { siteTokenContext } from '../tracking/service.ts'
 
 /**
  * Stage emails — ADR-0019, roadmap 5.1. A funnel may keep one template per
@@ -114,6 +115,7 @@ export async function planStageEmail(
     appUrl,
   })
   context.booking_link = await bookingLinkContext(ctx, leadId, [template.subject, template.body, template.textBody ?? ''])
+  context.site_token = await siteTokenContext(ctx, leadId, [template.subject, template.body, template.textBody ?? ''])
   const subject = renderSubject(template.subject, context)
   const body = renderBody(template.body, context)
   if (subject === undefined || body === undefined) return { ok: false, reason: 'no_template' }

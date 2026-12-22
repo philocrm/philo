@@ -4,6 +4,7 @@ import { readFunnelEmailSettings } from '../funnels/service.ts'
 import { readEmailSettings, withFunnelOverrides } from '../email/settings.ts'
 import { buildContext, renderSubjectResult } from '../email/render.ts'
 import { bookingLinkContext } from '../bookings/service.ts'
+import { siteTokenContext } from '../tracking/service.ts'
 
 type ContextLead = Pick<LeadRecord, 'id' | 'name' | 'email' | 'phone' | 'source' | 'fields'>
 
@@ -30,6 +31,7 @@ export async function renderStep(
     appUrl: ctx.urls.appUrl,
   })
   context.booking_link = await bookingLinkContext(ctx, real ? lead.id : null, [step.subject, step.body])
+  context.site_token = await siteTokenContext(ctx, real ? lead.id : null, [step.subject, step.body])
   const subject = renderSubjectResult(step.subject, context)
   if (!subject.ok) return { ok: false, message: subject.message }
   const body = renderSubjectResult(step.body, context)
