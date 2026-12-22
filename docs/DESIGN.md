@@ -573,6 +573,18 @@ details come out empty. A new chat
 alerts everyone in the app and by push; a later message in an anonymous chat
 pushes to whoever claimed it.
 
+The answer policy (`chat.answer_policy`, 17.3) is `people`, `ai_draft` or
+`ai_live`. `src/chat/ai.ts` builds the prompt from the business name, the
+admin's `chat.ai_notes`, saved replies, enabled booking links and the last
+30 chat lines, and never from a lead's fields. The model answers JSON
+`{ reply, handoff }`. `ai_draft` only proposes at the desk (`POST
+/chats/{id}/suggest`). `ai_live` answers after each visitor message unless the
+chat is claimed or `web_chats.ai_paused`; it hands off (a set message, push to
+everyone, `ai_paused` on) when the visitor asks for a person, the model hands
+off or fails to say anything, or after six AI answers. A person's reply sets
+`ai_paused` too, so the AI never talks over people. Its messages carry actor
+`ai:chat`; on a chat joined to a lead they go through the lead's approval rules.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

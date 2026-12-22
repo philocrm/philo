@@ -4,6 +4,7 @@ import {
   chatReplyErrorMessage,
   claimConversation,
   closeChat,
+  fetchAiEnabled,
   fetchChat,
   fetchDesk,
   fetchSavedReplies,
@@ -12,12 +13,14 @@ import {
   replyToChat,
   sayTyping,
   streamChat,
+  suggestChatReply,
   streamDesk,
   type ChatMessage,
   type DeskItem,
   type DeskPerson,
 } from './api.ts'
 import { channelName, formatElapsed } from './format.ts'
+import { aiRequestMessage } from './LeadBrief.tsx'
 import { holdStream } from './live.ts'
 import { Link } from './router.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
@@ -262,6 +265,9 @@ function ChatPane({
   const lastTyping = useRef(0)
   const repliesLoad = useCallback((signal: AbortSignal) => fetchSavedReplies(signal), [])
   const replies = useResource(repliesLoad)
+  const aiLoad = useCallback((signal: AbortSignal) => fetchAiEnabled(signal), [])
+  const ai = useResource(aiLoad)
+  const [aiError, setAiError] = useState<unknown>(undefined)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -322,6 +328,20 @@ function ChatPane({
     }
   }
 
+  /** ADR-0038, 17.3: the AI proposes; a person reads, edits and sends. */
+  async function suggest() {
+    setBusy(true)
+    setAiError(undefined)
+    try {
+      const proposed = await suggestChatReply(chatId)
+      setText((now) => (now.trim() === '' ? proposed : `${now.trimEnd()}\n\n${proposed}`))
+    } catch (caught) {
+      setAiError(caught)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function typed(value: string) {
     setText(value)
     const now = Date.now()
@@ -356,6 +376,7 @@ function ChatPane({
           'Anonymous until they leave an email or phone number.'
         )}
         {chat.data !== undefined && (chat.data.chat.watched ? ' · On the page now' : ' · Not on the page')}
+        {chat.data?.chat.aiPaused === true && ' · AI stopped here; a person answers'}
       </p>
       {chat.error !== undefined && (
         <p className="notice notice-error" role="alert">
@@ -409,10 +430,20 @@ function ChatPane({
             {notice}
           </p>
         )}
+        {aiError !== undefined && (
+          <p className="notice notice-error" role="alert">
+            {aiRequestMessage(aiError)}
+          </p>
+        )}
         <div className="settings-actions">
           <button type="submit" disabled={busy || text.trim() === ''}>
             Send
           </button>
+          {ai.data === true && (
+            <button type="button" className="secondary" disabled={busy} onClick={() => void suggest()}>
+              Suggest a reply
+            </button>
+          )}
         </div>
       </form>
     </div>

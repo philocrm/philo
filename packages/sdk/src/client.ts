@@ -969,6 +969,12 @@ export class PhiloClient {
       await this.#http.request('POST', `${API}/chats/${id}/typing`)
     },
 
+    /** A reply the AI proposes, for a person to edit and send. Sends nothing. */
+    suggest: async (id: number): Promise<string> => {
+      const body = await this.#http.request<{ text: string }>('POST', `${API}/chats/${id}/suggest`)
+      return body.text
+    },
+
     close: async (id: number): Promise<void> => {
       await this.#http.request('POST', `${API}/chats/${id}/close`)
     },

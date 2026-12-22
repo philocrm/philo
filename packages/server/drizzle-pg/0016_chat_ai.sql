@@ -1,0 +1,1 @@
+ALTER TABLE "web_chats" ADD COLUMN "ai_paused" boolean DEFAULT false NOT NULL;

@@ -410,7 +410,7 @@ responder.
 - [x] 17.1 Web chat driver and widget
 - [x] 17.2 PWA desk: open conversations on every channel, presence, typing,
       saved replies, notes, alerts
-- [ ] 17.3 AI first responder with hand-off to a person
+- [x] 17.3 AI first responder with hand-off to a person
 
 Hosted: managed AI agent trained on the site and past chats, voice and video,
 analytics across sites, an AI voice agent that pre-screens new leads by phone.

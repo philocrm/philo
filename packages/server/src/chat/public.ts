@@ -6,6 +6,7 @@ import type { AttachmentQuota } from '../leads/attachments.ts'
 import type { LeadCreatedHook } from '../notify.ts'
 import { openKeyedEventStream, StreamSlots, type LiveTuning } from '../sse.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { answerVisitor, type ResponderDeps } from './ai.ts'
 import { chatHub } from './hub.ts'
 import { CHAT_SCRIPT } from './script.ts'
 import {
@@ -40,6 +41,8 @@ export interface ChatDeps {
   trustProxy?: boolean | undefined
   onLeadCreated?: LeadCreatedHook | undefined
   live?: LiveTuning | undefined
+  /** The AI first responder, when the app has one — ADR-0038, 17.3. */
+  responder?: ResponderDeps | undefined
   now?: () => Date
 }
 
@@ -160,6 +163,7 @@ export function createChatRoutes(deps: ChatDeps): Hono {
     if (chat === undefined) return c.json({ error: 'not_found' }, 404, cors)
     const said = await visitorSays(ctx, chat, (await body(c))?.['text'], deps.quota, now())
     if (!said.ok) return c.json({ error: said.error }, 400, cors)
+    if (deps.responder !== undefined) void answerVisitor(deps.responder, chat.id, said.value.body)
     return c.json({ message: said.value }, 201, cors)
   })
 

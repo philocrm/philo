@@ -33,7 +33,14 @@ const KEYS = {
   greeting: 'chat.greeting',
   askContact: 'chat.ask_contact',
   retentionDays: 'chat.retention_days',
+  answerPolicy: 'chat.answer_policy',
+  aiNotes: 'chat.ai_notes',
 } as const
+
+/** Who answers a website chat — ADR-0038. */
+export const ANSWER_POLICIES = ['people', 'ai_draft', 'ai_live'] as const
+export type AnswerPolicy = (typeof ANSWER_POLICIES)[number]
+export const MAX_AI_NOTES = 4_000
 
 export interface ChatSettings {
   enabled: boolean
@@ -42,6 +49,10 @@ export interface ChatSettings {
   greeting: string
   askContact: AskContact
   retentionDays: number
+  /** `people` (default), `ai_draft` (the desk suggests replies) or `ai_live` (AI answers, then hands off). */
+  answerPolicy: AnswerPolicy
+  /** What the AI may tell visitors, written by the business: hours, prices, policies. */
+  aiNotes: string
 }
 
 export type ChatSettingsError =
@@ -50,6 +61,8 @@ export type ChatSettingsError =
   | 'invalid_greeting'
   | 'invalid_ask_contact'
   | 'invalid_retention_days'
+  | 'invalid_answer_policy'
+  | 'invalid_ai_notes'
 
 export async function readChatSettings(db: Db): Promise<ChatSettings> {
   const rows = await db
@@ -72,6 +85,10 @@ export async function readChatSettings(db: Db): Promise<ChatSettings> {
     greeting: stored.get(KEYS.greeting) ?? 'Hi! How can we help?',
     askContact: (ASK_CONTACT as readonly string[]).includes(ask ?? '') ? (ask as AskContact) : 'after_first',
     retentionDays: Number.isInteger(days) && days >= 1 && days <= 90 ? days : DEFAULT_CHAT_RETENTION_DAYS,
+    answerPolicy: (ANSWER_POLICIES as readonly string[]).includes(stored.get(KEYS.answerPolicy) ?? '')
+      ? (stored.get(KEYS.answerPolicy) as AnswerPolicy)
+      : 'people',
+    aiNotes: stored.get(KEYS.aiNotes) ?? '',
   }
 }
 
@@ -111,6 +128,18 @@ export async function updateChatSettings(
       return err('invalid_retention_days')
     }
     writes.push([KEYS.retentionDays, String(days)])
+  }
+  if ('answerPolicy' in patch) {
+    const policy = patch['answerPolicy']
+    if (typeof policy !== 'string' || !(ANSWER_POLICIES as readonly string[]).includes(policy)) {
+      return err('invalid_answer_policy')
+    }
+    writes.push([KEYS.answerPolicy, policy])
+  }
+  if ('aiNotes' in patch) {
+    const notes = patch['aiNotes']
+    if (typeof notes !== 'string' || notes.trim().length > MAX_AI_NOTES) return err('invalid_ai_notes')
+    writes.push([KEYS.aiNotes, notes.replace(/\r\n?/g, '\n').trim()])
   }
   await transaction(ctx, async (tx) => {
     for (const [key, value] of writes) {

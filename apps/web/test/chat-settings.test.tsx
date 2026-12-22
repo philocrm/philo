@@ -27,6 +27,17 @@ describe('Website chat settings', () => {
     )
   })
 
+  it('sets who answers and what the AI may answer from', async () => {
+    const api = installFakeApi()
+    render(<Settings section="chat" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
+    await screen.findByText('<script src="http://localhost:3000/chat.js" async></script>')
+    expect(screen.queryByLabelText('What the AI may answer from')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Who answers'), { target: { value: 'ai_live' } })
+    fireEvent.change(screen.getByLabelText('What the AI may answer from'), { target: { value: 'Open 9 to 5.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.chat).toMatchObject({ answerPolicy: 'ai_live', aiNotes: 'Open 9 to 5.' }))
+  })
+
   it('shows a too-long greeting as a plain message', async () => {
     installFakeApi()
     render(<Settings section="chat" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)

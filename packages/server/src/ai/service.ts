@@ -12,7 +12,7 @@ import { openAiCompatible } from './client.ts'
 import { isAiReady, readAiSettings, type AiSettings } from './settings.ts'
 
 /** The features that may call a model — ADR-0033. Written to the request log. */
-export type AiFeature = 'test' | 'brief' | 'reply' | 'fields' | 'search' | 'next_step'
+export type AiFeature = 'test' | 'brief' | 'reply' | 'fields' | 'search' | 'next_step' | 'chat'
 
 export interface AiDeps {
   tenant: PhiloTenantContext

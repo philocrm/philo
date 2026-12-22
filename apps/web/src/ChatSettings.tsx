@@ -9,6 +9,12 @@ import {
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
+const ANSWER_POLICY: { value: Settings['answerPolicy']; label: string }[] = [
+  { value: 'people', label: 'People only' },
+  { value: 'ai_draft', label: 'People, with AI suggesting replies' },
+  { value: 'ai_live', label: 'AI answers first and hands off to a person' },
+]
+
 const ASK_CONTACT: { value: Settings['askContact']; label: string }[] = [
   { value: 'after_first', label: 'After their first message' },
   { value: 'before', label: 'Before they can write' },
@@ -50,6 +56,8 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
   const [greeting, setGreeting] = useState(initial.greeting)
   const [askContact, setAskContact] = useState(initial.askContact)
   const [days, setDays] = useState(String(initial.retentionDays))
+  const [policy, setPolicy] = useState(initial.answerPolicy)
+  const [notes, setNotes] = useState(initial.aiNotes)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
   const [status, setStatus] = useState<string | undefined>(undefined)
@@ -70,6 +78,8 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
         greeting,
         askContact,
         retentionDays: Number(days),
+        answerPolicy: policy,
+        aiNotes: notes,
       })
       onSaved(saved)
       setOrigins(saved.origins.join('\n'))
@@ -142,6 +152,36 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           <span className="field-label">Keep chats with people who never became leads for (days)</span>
           <input type="number" min={1} max={90} value={days} onChange={(event) => setDays(event.target.value)} />
         </label>
+        <label className="field">
+          <span className="field-label">Who answers</span>
+          <select value={policy} onChange={(event) => setPolicy(event.target.value as Settings['answerPolicy'])}>
+            {ANSWER_POLICY.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {policy !== 'people' && (
+          <>
+            <p className="muted">
+              The AI uses the model under Settings → AI. It answers only from the notes below, your saved replies and
+              booking links, never from a lead&apos;s details. In &quot;answers first&quot;, it hands the chat to a person
+              when it isn&apos;t sure, when the visitor asks for one, or after six answers, and stops once anyone
+              replies.
+            </p>
+            <label className="field">
+              <span className="field-label">What the AI may answer from</span>
+              <textarea
+                rows={5}
+                maxLength={4000}
+                value={notes}
+                placeholder="Opening hours, prices, service area, policies…"
+                onChange={(event) => setNotes(event.target.value)}
+              />
+            </label>
+          </>
+        )}
         {error !== undefined && (
           <p className="notice notice-error" role="alert">
             {chatErrorMessage(error)}

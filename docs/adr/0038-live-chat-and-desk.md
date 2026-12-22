@@ -129,7 +129,8 @@ Three of Philo's existing rules shape the answer:
 - `ai_draft` proposes a reply in the desk for a person to send.
 - `ai_live` answers in the chat by itself, only on the web chat channel,
   and only when the AI layer is configured. It answers from:
-  - the funnel's description and stages;
+  - the operator's notes for the AI (`chat.ai_notes`; funnels have no
+    description to answer from);
   - the operator's saved replies;
   - booking links (ADR-0036).
   It never sends anything outside the chat. It hands off to a person (by
@@ -137,7 +138,11 @@ Three of Philo's existing rules shape the answer:
   - the visitor asks for one;
   - it isn't sure;
   - the chat runs past a set number of turns;
-  - the visitor sends a file.
+  - the visitor sends a file (the widget takes no files yet, so this waits
+    for attachments).
+  Built in 17.3: six AI answers per chat, then a hand-off. Once a person
+  replies or the AI hands off, the AI stays out of that chat
+  (`web_chats.ai_paused`), and it never answers a claimed chat.
 - Fields marked "Not sent to AI" (ADR-0033) stay out of every prompt.
 
 ### Order of work

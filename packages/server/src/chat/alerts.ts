@@ -12,6 +12,11 @@ import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 
 const pushes = new WeakMap<PhiloTenantContext, PushDeps>()
 
+/** The push setup chat alerts use, if this business has one. */
+export function chatPushDeps(ctx: PhiloTenantContext): PushDeps | undefined {
+  return pushes.get(ctx)
+}
+
 /** Push alerts for this business's chats. Without it, chats still alert in the app. */
 export function startChatAlerts(deps: { tenant: PhiloTenantContext; push?: PushDeps | undefined }): () => void {
   if (deps.push !== undefined) pushes.set(deps.tenant, deps.push)

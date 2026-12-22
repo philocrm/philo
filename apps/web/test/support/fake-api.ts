@@ -2321,7 +2321,7 @@ async function handle(
     item.claim = { userId: api.user?.id ?? 0, name: api.user?.name ?? 'You', at: new Date().toISOString() }
     return jsonResponse(200, { claim: item.claim })
   }
-  const chatPath = /^\/api\/v1\/chats\/(\d+)(\/events|\/messages|\/typing|\/close)?$/.exec(path)
+  const chatPath = /^\/api\/v1\/chats\/(\d+)(\/events|\/messages|\/typing|\/close|\/suggest)?$/.exec(path)
   if (chatPath !== null) {
     const chatId = Number(chatPath[1])
     const held = api.chats[chatId]
@@ -2342,6 +2342,7 @@ async function handle(
       return jsonResponse(201, { message: { id: `w${api.chatReplies.length + 100}`, status: 'sent' } })
     }
     if (chatPath[2] === '/typing' && method === 'POST') return new Response(null, { status: 204 })
+    if (chatPath[2] === '/suggest' && method === 'POST') return jsonResponse(200, { text: 'Our hours are 9 to 5.' })
     if (chatPath[2] === '/close' && method === 'POST') {
       api.closedChats.push(chatId)
       api.desk.items = api.desk.items.filter((one) => one.key !== `chat:${chatId}`)
@@ -2774,6 +2775,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
       greeting: '',
       askContact: 'after_first',
       retentionDays: 7,
+      answerPolicy: 'people',
+      aiNotes: '',
       scriptTag: '<script src="http://localhost:3000/chat.js" async></script>',
     },
     desk: { items: [], people: [] },

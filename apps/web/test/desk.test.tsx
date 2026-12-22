@@ -45,6 +45,7 @@ function withConversations(api: FakeApi) {
       createdAt: '',
       lastAt: '',
       watched: true,
+      aiPaused: false,
     },
     messages: [{ id: 'w1', direction: 'in', body: 'Do you ship to Canada?', at: '' }],
   }
@@ -94,6 +95,21 @@ describe('The desk', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close chat' }))
     await waitFor(() => expect(api.closedChats).toEqual([3]))
+  })
+
+  it('puts an AI suggestion in the reply box when AI is on, and says when the AI stopped', async () => {
+    const api = installFakeApi()
+    withConversations(api)
+    api.aiSettings.enabled = true
+    api.chats[3]!.chat.aiPaused = true
+    render(<Desk currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Website visitor/ }))
+    expect(await screen.findByText('AI stopped here', { exact: false })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest a reply' }))
+    await waitFor(() =>
+      expect((screen.getByLabelText('Reply') as HTMLTextAreaElement).value).toBe('Our hours are 9 to 5.'),
+    )
+    expect(api.chatReplies).toEqual([])
   })
 
   it('sends a lead conversation to the lead page', async () => {

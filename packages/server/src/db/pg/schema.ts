@@ -1193,6 +1193,8 @@ export const webChats = pgTable(
     visitorId: text('visitor_id'),
     leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
     status: text('status', { enum: ['open', 'closed'] }).notNull().default('open'),
+    /** The AI handed this chat to a person, or a person answered: the AI stays out — ADR-0038. */
+    aiPaused: boolean('ai_paused').notNull().default(false),
     origin: text('origin').notNull(),
     createdAt: createdAt(),
     lastAt: timestamp('last_at').notNull(),

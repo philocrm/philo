@@ -1377,6 +1377,11 @@ export function sayTyping(id: number): void {
   void philo.desk.typing('chat', id).catch(() => {})
 }
 
+/** A reply the AI proposes for this chat — ADR-0038, 17.3. Sends nothing. */
+export function suggestChatReply(id: number): Promise<string> {
+  return philo.chats.suggest(id)
+}
+
 export function closeChat(id: number): Promise<void> {
   return philo.chats.close(id)
 }
@@ -1430,6 +1435,8 @@ const CHAT_ERRORS: Record<string, string> = {
   invalid_origins: 'Each site must be a full address starting with https:// or http://, up to 20 sites.',
   invalid_greeting: 'Keep the greeting to 300 characters.',
   invalid_retention_days: 'Keep anonymous chats for 1 to 90 days.',
+  invalid_answer_policy: 'Pick who answers chats.',
+  invalid_ai_notes: 'Keep the AI notes to 4,000 characters.',
 }
 
 export function chatErrorMessage(error: unknown): string {

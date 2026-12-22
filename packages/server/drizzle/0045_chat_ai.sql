@@ -1,0 +1,1 @@
+ALTER TABLE `web_chats` ADD `ai_paused` integer DEFAULT false NOT NULL;

@@ -10,6 +10,7 @@ const BRIEF_MESSAGES: Record<string, string> = {
   limit_reached: "Today's AI limit is reached. It resets at midnight.",
   model_failed: 'The model did not answer.',
   no_email: 'This lead has no email address to write to.',
+  no_suggestion: 'The AI could not answer that from your notes. Write this one yourself.',
   not_configured: 'Email is not set up yet. An admin can set it up under Settings → Email.',
 }
 

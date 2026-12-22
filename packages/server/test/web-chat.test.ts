@@ -86,6 +86,8 @@ describe('chat settings', () => {
       greeting: 'Hi! How can we help?',
       askContact: 'before',
       retentionDays: 7,
+      answerPolicy: 'people',
+      aiNotes: '',
       scriptTag: '<script src="http://localhost:3000/chat.js" async></script>',
     })
     for (const patch of [

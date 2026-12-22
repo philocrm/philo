@@ -5,6 +5,8 @@ import { readJsonBody } from '../json-body.ts'
 import { composeMessage, sendMessage, type MessageDeps } from '../messages/service.ts'
 import { openEventStream, type LiveTuning, type StreamSlots } from '../sse.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import type { AiDeps } from '../ai/service.ts'
+import { pauseAi, suggestChatReply } from './ai.ts'
 import { chatHub } from './hub.ts'
 import { CHANNEL, chatById, chatMessages, closeChat, listChats, staffSays } from './service.ts'
 
@@ -15,6 +17,7 @@ export interface ChatRouteDeps {
   messages: MessageDeps
   streams: StreamSlots
   liveTuning?: LiveTuning | undefined
+  ai: AiDeps
 }
 
 function parseId(raw: string | undefined): number | undefined {
@@ -45,6 +48,7 @@ export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {
         createdAt: chat.createdAt.toISOString(),
         lastAt: chat.lastAt.toISOString(),
         watched: chatHub(ctx).watched(chat.publicId),
+        aiPaused: chat.aiPaused,
       },
       messages: await chatMessages(ctx.db, chat),
     })
@@ -85,12 +89,27 @@ export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {
         )
       if (result.value.status === 'queued') await sendMessage(deps.messages, result.value.id)
       await touchClaim(ctx.db, { kind: 'chat', id: chat.id }, currentUser(c).id)
+      // A person answered: the AI stays out of this chat from now on.
+      await pauseAi(ctx, chat.id)
       return c.json({ message: { id: `m${result.value.id}`, status: result.value.status } }, 201)
     }
     const said = await staffSays(ctx, chat, body['text'], actorOf(c), new Date())
     if (!said.ok) return c.json({ error: said.error }, 400)
     await touchClaim(ctx.db, { kind: 'chat', id: chat.id }, currentUser(c).id)
+    await pauseAi(ctx, chat.id)
     return c.json({ message: { ...said.value, status: 'sent' } }, 201)
+  })
+
+  /** A reply the AI proposes for a person to read, edit and send — ADR-0038, 17.3. */
+  routes.post('/:id/suggest', async (c) => {
+    const id = parseId(c.req.param('id'))
+    if (id === undefined) return c.json({ error: 'not_found' }, 404)
+    const suggested = await suggestChatReply(deps.ai, id, currentUser(c).id)
+    if (!suggested.ok) {
+      const status = suggested.error === 'not_found' ? 404 : suggested.error === 'ai_off' ? 409 : suggested.error === 'busy' || suggested.error === 'limit_reached' ? 429 : suggested.error === 'no_suggestion' ? 422 : 502
+      return c.json({ error: suggested.error }, status)
+    }
+    return c.json({ text: suggested.value })
   })
 
   routes.post('/:id/typing', async (c) => {

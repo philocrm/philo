@@ -137,6 +137,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['POST', `${API_PREFIX}/chats/:id/messages`],
   ['POST', `${API_PREFIX}/chats/:id/typing`],
   ['POST', `${API_PREFIX}/chats/:id/close`],
+  ['POST', `${API_PREFIX}/chats/:id/suggest`],
   ['GET', `${API_PREFIX}/desk`],
   ['GET', `${API_PREFIX}/desk/events`],
   ['POST', `${API_PREFIX}/desk/:kind/:id/claim`],
@@ -435,6 +436,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       streams,
       liveTuning: options.liveTuning,
       messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
+      ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
     }),
   )
   app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
@@ -533,6 +535,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       onLeadCreated: options.onLeadCreated,
       quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
       live: options.liveTuning,
+      responder: {
+        ai: { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch },
+        messages: {
+          tenant: options.tenant,
+          createSender: options.createEmailSender,
+          retry: options.emailRetry,
+          channels: options.channels ?? channelsOf(options.tenant),
+        },
+      },
     }),
   )
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.

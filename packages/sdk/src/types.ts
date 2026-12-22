@@ -1419,6 +1419,9 @@ export interface TrackingSettingsPatch {
 /** The web chat widget — ADR-0038. */
 export type ChatAskContact = 'before' | 'after_first' | 'never'
 
+/** Who answers website chats — ADR-0038, 17.3. */
+export type ChatAnswerPolicy = 'people' | 'ai_draft' | 'ai_live'
+
 export interface ChatSettings {
   enabled: boolean
   /** Sites the widget may run on. Empty: the website tracking sites. */
@@ -1429,6 +1432,10 @@ export interface ChatSettings {
   askContact: ChatAskContact
   /** Days a chat with no lead is kept after its last message. */
   retentionDays: number
+  /** People only, AI drafts for people, or AI answers live and hands off. */
+  answerPolicy: ChatAnswerPolicy
+  /** What the AI may answer from: hours, prices, policies. Never sent anywhere else. */
+  aiNotes: string
   /** The tag to paste on the site. */
   scriptTag: string
 }
@@ -1439,6 +1446,8 @@ export interface ChatSettingsPatch {
   greeting?: string | undefined
   askContact?: ChatAskContact | undefined
   retentionDays?: number | undefined
+  answerPolicy?: ChatAnswerPolicy | undefined
+  aiNotes?: string | undefined
 }
 
 /** A web chat, newest activity first in lists. */
@@ -1462,6 +1471,8 @@ export interface Chat {
   lastAt: string
   /** Whether the visitor has the chat open right now. */
   watched: boolean
+  /** The AI stopped answering here: it handed off, or a person answered. */
+  aiPaused: boolean
 }
 
 /** What was said in a chat, as the visitor sees it (no drafts). */

@@ -427,12 +427,17 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   each \`{ id, status, leadId, leadName, origin, createdAt, lastAt }\`; a
   null \`leadId\` is an anonymous visitor. GET /chats/{id} — \`{ chat,
   messages }\` as the visitor sees them, \`chat.watched\` true while the
-  visitor has it open. POST /chats/{id}/messages \`{ text }\` answers: on a
+  visitor has it open, \`chat.aiPaused\` true once the AI stopped answering it.
+  POST /chats/{id}/suggest answers \`{ text }\`, a reply the AI proposes (sends
+  nothing). POST /chats/{id}/messages \`{ text }\` answers: on a
   chat joined to a lead it is the lead's message on channel \`webchat\`
   (approval rules apply), else it goes straight to the visitor. POST
   /chats/{id}/typing and /chats/{id}/close. Admins configure the widget at
   GET/PATCH /settings/chat: \`{ enabled, origins, greeting, askContact:
-  before|after_first|never, retentionDays }\`, plus \`scriptTag\`.
+  before|after_first|never, retentionDays, answerPolicy:
+  people|ai_draft|ai_live, aiNotes }\`, plus \`scriptTag\`. With \`ai_live\` the AI
+  answers visitors from \`aiNotes\`, saved replies and booking links, and
+  hands the chat to a person when unsure, asked, or after six answers.
 - GET /desk — open conversations, ADR-0038: \`{ items, people }\`. Each
   item \`{ key, kind: lead|chat, leadId, chatId, name, channel, lastAt,
   waiting, preview, claim }\`: leads whose last message came in unanswered,
