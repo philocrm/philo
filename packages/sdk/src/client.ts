@@ -1460,7 +1460,6 @@ export class PhiloClient {
     },
   }
 
-  /** Outbound change notifications — ADR-0010. `funnelId` null or left out: every funnel. */
   /**
    * The opt-out list for ad-platform conversions — ADR-0023. Anyone signed in
    * can add; listing and removing need an admin. Hashes only.
@@ -1536,6 +1535,7 @@ export class PhiloClient {
     },
   }
 
+  /** Outbound change notifications — ADR-0010. `funnelId` null or left out: every funnel. */
   readonly webhooks = {
     list: async (signal?: AbortSignal): Promise<WebhookRecord[]> => {
       const body = await this.#http.request<{ webhooks: WebhookRecord[] }>('GET', `${API}/webhooks`, undefined, signal)

@@ -7,7 +7,7 @@ import { describeBlobStore, openConfiguredBlobStore } from './blobs/open.ts'
 import { startAiLogUpkeep } from './ai/service.ts'
 import { startBlobUpkeep } from './blobs/upkeep.ts'
 import { SingleTenantProvider, type PhiloTenantContext } from './tenancy/single-tenant.ts'
-import { forEachTenant, onlyTenant } from './tenancy/jobs.ts'
+import { forEachTenant } from './tenancy/jobs.ts'
 import { createExternalIdp } from './auth/external-idp.ts'
 import { configWarnings, tenantUrlsOf, type Config } from './config.ts'
 import { describeDatabase, openConfiguredDatabase, type Db } from './db/index.ts'
@@ -71,11 +71,6 @@ export interface BootedServer {
   onListening(): void
 }
 
-/**
- * Everything the headless server needs before it can answer a request — the
- * data dir, the database, the generated secrets, the notification hooks — in
- * one place, so its own entrypoint and apps/standalone boot it identically.
- */
 /** What a hosting module's provider is built from — ADR-0030. */
 export interface TenancyBackends {
   config: Config
@@ -139,9 +134,10 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   const startTenant = (tenant: PhiloTenantContext): void => {
     if (started.has(tenant.tenantId)) return
     started.add(tenant.tenantId)
-    void forEachTenant(onlyTenant(tenant), 'push: could not drop subscriptions for the old VAPID keys', (ctx) =>
-      resetSubscriptionsForNewKeys(ctx, ctx.keys.vapid),
-    )
+    // Not a job of its own: `forEachTenant` would list it on the server status page.
+    resetSubscriptionsForNewKeys(tenant, tenant.keys.vapid).catch((error: unknown) => {
+      console.error(`push: could not drop subscriptions for the old VAPID keys, tenant ${tenant.tenantId}`, error)
+    })
     startWebhookDelivery(tenant)
     // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
     startConversionDelivery(tenant)

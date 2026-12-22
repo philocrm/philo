@@ -205,10 +205,8 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
   routes.get('/tracking', async (c) => c.json({ tracking: trackingView(await readTrackingSettings(deps.tenant.db)) }))
   routes.patch('/tracking', async (c) => {
     const body = await readJsonBody(c)
-    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return c.json({ error: 'invalid_request' }, 400)
-    }
-    const result = await updateTrackingSettings(deps.tenant, body as Record<string, unknown>)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await updateTrackingSettings(deps.tenant, body)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json({ tracking: trackingView(result.value) })
   })
@@ -238,10 +236,8 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
   routes.get('/backups', async (c) => c.json({ backups: await backupsView() }))
   routes.patch('/backups', async (c) => {
     const body = await readJsonBody(c)
-    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return c.json({ error: 'invalid_request' }, 400)
-    }
-    const result = await updateBackupSchedule(deps.tenant, body as Record<string, unknown>)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await updateBackupSchedule(deps.tenant, body)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json({ backups: await backupsView() })
   })
@@ -294,30 +290,26 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     })
   })
 
+  /** The lead portal — ADR-0041. */
+  routes.get('/portal', async (c) => c.json({ portal: await readPortalSettings(deps.tenant.db) }))
+  routes.patch('/portal', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await updatePortalSettings(deps.tenant.db, body)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json({ portal: result.value })
+  })
+
   /** The web chat widget — ADR-0038. `scriptTag` is what to paste on the site. */
   const chatView = (config: ChatSettings) => ({
     ...config,
     scriptTag: `<script src="${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/chat.js" async></script>`,
   })
-  /** The lead portal — ADR-0041. */
-  routes.get('/portal', async (c) => c.json({ portal: await readPortalSettings(deps.tenant.db) }))
-  routes.patch('/portal', async (c) => {
-    const body = await readJsonBody(c)
-    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return c.json({ error: 'invalid_request' }, 400)
-    }
-    const result = await updatePortalSettings(deps.tenant.db, body as Record<string, unknown>)
-    if (!result.ok) return c.json({ error: result.error }, 400)
-    return c.json({ portal: result.value })
-  })
-
   routes.get('/chat', async (c) => c.json({ chat: chatView(await readChatSettings(deps.tenant.db)) }))
   routes.patch('/chat', async (c) => {
     const body = await readJsonBody(c)
-    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return c.json({ error: 'invalid_request' }, 400)
-    }
-    const result = await updateChatSettings(deps.tenant, body as Record<string, unknown>)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await updateChatSettings(deps.tenant, body)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json({ chat: chatView(result.value) })
   })
@@ -357,7 +349,7 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
   const gatewayView = (config: GatewaySettings) => ({
     connected: config.url !== '',
     url: config.url === '' ? null : config.url,
-    inboundUrl: config.key === '' ? null : `${deps.tenant.urls.publicBaseUrl.replace(/\/$/, '')}/api/channels/webhook/${config.key}`,
+    inboundUrl: config.key === '' ? null : `${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/api/channels/webhook/${config.key}`,
   })
 
   routes.get('/gateway', async (c) => c.json({ gateway: gatewayView(await readGatewaySettings(deps.tenant.db)) }))

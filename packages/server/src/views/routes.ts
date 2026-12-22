@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { AuthEnv } from '../auth/middleware.ts'
+import { currentPrincipal, type AuthEnv } from '../auth/middleware.ts'
 import { parseId } from '../path-id.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import { readJsonBody } from '../json-body.ts'
@@ -18,8 +18,7 @@ const VIEW_STATUS: Record<ViewError, ContentfulStatusCode> = {
 
 /** The caller's user, and whether the credential may act as an admin — ADR-0012. */
 function viewerOf(c: Context<AuthEnv>): Viewer {
-  const principal = c.get('principal')
-  if (principal === undefined) throw new Error('viewerOf() requires requireAuth() on the route')
+  const principal = currentPrincipal(c)
   return { userId: principal.user.id, isAdmin: principal.role === 'admin' }
 }
 

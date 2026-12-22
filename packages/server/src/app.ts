@@ -541,8 +541,6 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     app.route('/.well-known', createWellKnownRoutes({ tenant: options.tenant }))
   }
 
-  // Deliberately unauthenticated, cross-origin, and form-encoding-friendly: the
-  // caller is a visitor's browser on the business's own website.
   // The pages Philo serves for forms — ADR-0032. Public, like intake.
   app.route('/f', createFormPageRoutes({ tenant: options.tenant }))
   // Booking pages — ADR-0036. Public, like a form page.
@@ -587,6 +585,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     '/api/channels',
     createChannelInboundRoutes({ tenant: options.tenant, quota: attachmentQuota }),
   )
+  // Deliberately unauthenticated, cross-origin, and form-encoding-friendly: the
+  // caller is a visitor's browser on the business's own website.
   app.route(
     INTAKE_PREFIX,
     createIntakeRoutes(

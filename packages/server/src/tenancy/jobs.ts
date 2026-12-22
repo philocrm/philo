@@ -13,11 +13,6 @@ export function onlyTenant(ctx: PhiloTenantContext): Tenants {
   return { tenants: () => [ctx] }
 }
 
-/**
- * Runs `pass` for each tenant in turn, one at a time. A tenant's failure is
- * logged under `label` and the rest still run, so one broken tenant cannot
- * starve the others.
- */
 /** When each recurring job last finished a pass, and how its last pass went — ADR-0039. */
 export interface JobHeartbeat {
   label: string
@@ -33,6 +28,11 @@ export function jobHeartbeats(): JobHeartbeat[] {
   return [...heartbeats.values()].toSorted((a, b) => a.label.localeCompare(b.label))
 }
 
+/**
+ * Runs `pass` for each tenant in turn, one at a time. A tenant's failure is
+ * logged under `label` and the rest still run, so one broken tenant cannot
+ * starve the others.
+ */
 export async function forEachTenant(
   tenants: Tenants,
   label: string,

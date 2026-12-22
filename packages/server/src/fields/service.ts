@@ -403,6 +403,13 @@ function isBlank(raw: unknown): boolean {
   return false
 }
 
+/** At most `max` UTF-16 units, never ending on half of a surrogate pair. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
 /**
  * An intake answer coerced to the field's type, as ADR-0014 lists: a decimal
  * string for a number, the usual yes/no words for a boolean, an ISO date (what
@@ -411,13 +418,6 @@ function isBlank(raw: unknown): boolean {
  * of whose parts must match. Text is taken as sent, capped at the limit.
  * Undefined when it does not fit.
  */
-/** At most `max` UTF-16 units, never ending on half of a surrogate pair. */
-function clip(text: string, max: number): string {
-  if (text.length <= max) return text
-  const cut = text.slice(0, max)
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
-}
-
 export function coerceIntakeValue(field: FieldDefinition, raw: unknown): FieldValue | undefined {
   // A JSON body's number is already one; String() would write a large one as 1e+21.
   if (field.type === 'number' && typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined

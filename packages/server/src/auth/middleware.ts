@@ -250,14 +250,10 @@ export function currentPrincipal(c: Context<AuthEnv>): Principal {
  * person afterwards.
  */
 export function actorOf(c: Context<AuthEnv>): Principal['actor'] {
-  const principal = c.get('principal')
-  if (principal === undefined) throw new Error('actorOf() requires requireAuth() on the route')
-  return principal.actor
+  return currentPrincipal(c).actor
 }
 
 /** What the credential may do — the principal's role, which an external token's scopes may cap below its user's. */
 export function principalRole(c: Context<AuthEnv>): Role {
-  const principal = c.get('principal')
-  if (principal === undefined) throw new Error('principalRole() requires requireAuth() on the route')
-  return principal.role
+  return currentPrincipal(c).role
 }
