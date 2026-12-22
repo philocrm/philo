@@ -1416,6 +1416,62 @@ export interface TrackingSettingsPatch {
   retentionDays?: number | undefined
 }
 
+/** The web chat widget — ADR-0038. */
+export type ChatAskContact = 'before' | 'after_first' | 'never'
+
+export interface ChatSettings {
+  enabled: boolean
+  /** Sites the widget may run on. Empty: the website tracking sites. */
+  origins: string[]
+  /** Shown at the top of every chat. */
+  greeting: string
+  /** When the widget asks the visitor for a name and an email or phone. */
+  askContact: ChatAskContact
+  /** Days a chat with no lead is kept after its last message. */
+  retentionDays: number
+  /** The tag to paste on the site. */
+  scriptTag: string
+}
+
+export interface ChatSettingsPatch {
+  enabled?: boolean | undefined
+  origins?: string[] | undefined
+  greeting?: string | undefined
+  askContact?: ChatAskContact | undefined
+  retentionDays?: number | undefined
+}
+
+/** A web chat, newest activity first in lists. */
+export interface ChatSummary {
+  id: number
+  status: 'open' | 'closed'
+  /** Null while the visitor is anonymous. */
+  leadId: number | null
+  leadName: string | null
+  origin: string
+  createdAt: string
+  lastAt: string
+}
+
+export interface Chat {
+  id: number
+  status: 'open' | 'closed'
+  leadId: number | null
+  origin: string
+  createdAt: string
+  lastAt: string
+  /** Whether the visitor has the chat open right now. */
+  watched: boolean
+}
+
+/** What was said in a chat, as the visitor sees it (no drafts). */
+export interface ChatMessage {
+  id: string
+  direction: 'in' | 'out'
+  body: string
+  at: string
+}
+
 /** One visit to the site: page views less than 30 minutes apart. */
 export interface SiteVisit {
   id: number

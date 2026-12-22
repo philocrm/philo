@@ -302,6 +302,13 @@
       "when": 1797902138262,
       "tag": "0042_visit_conditions",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797903024751,
+      "tag": "0043_web_chat",
+      "breakpoints": true
     }
   ]
 }

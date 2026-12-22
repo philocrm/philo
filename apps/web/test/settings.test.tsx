@@ -227,6 +227,7 @@ describe('Settings', () => {
       'Telegram',
       'Message gateway',
       'Website tracking',
+      'Website chat',
       'Funnels',
       'People',
       'Notifications',

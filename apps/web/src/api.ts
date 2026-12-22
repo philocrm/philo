@@ -42,6 +42,8 @@ import {
   type TelegramSettings,
   type TrackingSettings,
   type TrackingSettingsPatch,
+  type ChatSettings,
+  type ChatSettingsPatch,
   type SiteVisit,
   type GatewaySettings,
   type EmailSettings,
@@ -101,6 +103,7 @@ import { philo } from './client.ts'
 export type {
   Account,
   TrackingSettings,
+  ChatSettings,
   SiteVisit,
   Booking,
   BookingLink,
@@ -1313,6 +1316,27 @@ export function fetchTrackingSettings(signal?: AbortSignal): Promise<TrackingSet
 /** Admin only. */
 export function updateTrackingSettings(patch: TrackingSettingsPatch): Promise<TrackingSettings> {
   return philo.trackingSettings.update(patch)
+}
+
+/** Admin only — ADR-0038. */
+export function fetchChatSettings(signal?: AbortSignal): Promise<ChatSettings> {
+  return philo.chatSettings.get(signal)
+}
+
+/** Admin only. */
+export function updateChatSettings(patch: ChatSettingsPatch): Promise<ChatSettings> {
+  return philo.chatSettings.update(patch)
+}
+
+const CHAT_ERRORS: Record<string, string> = {
+  invalid_origins: 'Each site must be a full address starting with https:// or http://, up to 20 sites.',
+  invalid_greeting: 'Keep the greeting to 300 characters.',
+  invalid_retention_days: 'Keep anonymous chats for 1 to 90 days.',
+}
+
+export function chatErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && CHAT_ERRORS[error.code] !== undefined) return CHAT_ERRORS[error.code]!
+  return apiErrorMessage(error)
 }
 
 export function fetchLeadVisits(leadId: number, signal?: AbortSignal): Promise<SiteVisit[]> {

@@ -1,4 +1,4 @@
-import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type SiteVisit } from '@philo/sdk'
+import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type ChatSettings, type SiteVisit } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
   HeldAttachment,
@@ -146,6 +146,7 @@ export interface FakeApi {
   leadBookingLinks: Record<number, BookingLink[]>
   /** Website activity — ADR-0037. */
   tracking: TrackingSettings
+  chat: ChatSettings
   leadVisits: Record<number, SiteVisit[]>
   aiApiKey: string
   /** Stored briefs by lead id, and what the next `POST .../brief` writes. */
@@ -2265,6 +2266,13 @@ async function handle(
     api.tracking = { ...api.tracking, ...input, origins: origins as string[] }
     return jsonResponse(200, { tracking: api.tracking })
   }
+  if (path === '/api/v1/settings/chat' && method === 'GET') return jsonResponse(200, { chat: api.chat })
+  if (path === '/api/v1/settings/chat' && method === 'PATCH') {
+    const input = (body ?? {}) as Partial<ChatSettings>
+    if (typeof input.greeting === 'string' && input.greeting.length > 300) return jsonResponse(400, { error: 'invalid_greeting' })
+    api.chat = { ...api.chat, ...input }
+    return jsonResponse(200, { chat: api.chat })
+  }
   const visitsPath = /^\/api\/v1\/leads\/(\d+)\/visits$/.exec(path)
   if (visitsPath !== null && method === 'GET') return jsonResponse(200, { visits: api.leadVisits[Number(visitsPath[1])] ?? [] })
   if (path === '/api/v1/settings/telegram' && method === 'GET') return jsonResponse(200, { telegram: api.telegram })
@@ -2652,6 +2660,14 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     leadBookings: {},
     leadBookingLinks: {},
     tracking: { enabled: false, origins: [], retentionDays: 30, scriptTag: '<script src="http://localhost:3000/t.js" async></script>' },
+    chat: {
+      enabled: false,
+      origins: [],
+      greeting: '',
+      askContact: 'after_first',
+      retentionDays: 7,
+      scriptTag: '<script src="http://localhost:3000/chat.js" async></script>',
+    },
     leadVisits: {},
     aiApiKey: '',
     aiBriefs: {},

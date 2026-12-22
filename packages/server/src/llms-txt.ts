@@ -423,6 +423,16 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   at GET/PATCH /settings/tracking: \`{ enabled, origins, retentionDays }\`,
   and the answer adds \`scriptTag\` to paste on the site. Templates may use
   \`{{track_link "https://…"}}\` for a link that joins the visit to the lead.
+- GET /chats?status=open|closed|all — website chats, ADR-0038: \`{ chats }\`,
+  each \`{ id, status, leadId, leadName, origin, createdAt, lastAt }\`; a
+  null \`leadId\` is an anonymous visitor. GET /chats/{id} — \`{ chat,
+  messages }\` as the visitor sees them, \`chat.watched\` true while the
+  visitor has it open. POST /chats/{id}/messages \`{ text }\` answers: on a
+  chat joined to a lead it is the lead's message on channel \`webchat\`
+  (approval rules apply), else it goes straight to the visitor. POST
+  /chats/{id}/typing and /chats/{id}/close. Admins configure the widget at
+  GET/PATCH /settings/chat: \`{ enabled, origins, greeting, askContact:
+  before|after_first|never, retentionDays }\`, plus \`scriptTag\`.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
   POST /leads/{id}/sequence/stop stops it.

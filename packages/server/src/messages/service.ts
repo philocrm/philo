@@ -425,7 +425,7 @@ function cleanContent(
 export async function composeMessage(
   ctx: PhiloTenantContext,
   leadId: number,
-  input: { subject?: unknown; body?: unknown; draft?: unknown; channel?: unknown },
+  input: { subject?: unknown; body?: unknown; draft?: unknown; channel?: unknown; to?: unknown },
   actor: string,
   channels?: ReadonlyMap<string, ChannelDriver>,
 ): Promise<Result<MessageRecord, MessageError>> {
@@ -462,7 +462,7 @@ export async function composeMessage(
 async function composeOnChannel(
   ctx: PhiloTenantContext,
   lead: { id: number; funnelId: number; isSpam: boolean },
-  input: { body?: unknown; draft?: unknown; channel?: unknown },
+  input: { body?: unknown; draft?: unknown; channel?: unknown; to?: unknown },
   actor: string,
   channels: ReadonlyMap<string, ChannelDriver> | undefined,
 ): Promise<Result<MessageRecord, MessageError>> {
@@ -473,7 +473,10 @@ async function composeOnChannel(
   if (lead.isSpam) return err('spam')
   const driver = (channels ?? channelsOf(ctx)).get(channel)
   if (driver === undefined) return err('not_configured')
-  const identity = await identityOfLead(ctx.db, lead.id, channel)
+  // `to` picks one of the lead's addresses on the channel (a web chat names its own); default the newest.
+  if (input.to !== undefined && typeof input.to !== 'string') return err('invalid_request')
+  const named = typeof input.to === 'string' ? await identityByAddress(ctx.db, channel, input.to) : undefined
+  const identity = typeof input.to === 'string' ? (named?.leadId === lead.id ? named : undefined) : await identityOfLead(ctx.db, lead.id, channel)
   if (identity === undefined) return err('not_on_channel')
   if (identity.optedOut) return err('opted_out')
   const approval = (await readFunnelEmailSettings(ctx.db, lead.funnelId))?.approval ?? 'off'

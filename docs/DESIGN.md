@@ -541,6 +541,24 @@ Funnel reports read visits as touches. A UTM or platform breakdown takes a
 before it was created. `linear` splits each lead evenly across them, so its
 counts are fractions. A lead with no visits counts as it arrived.
 
+## Website chat
+
+ADR-0038. `/chat.js` puts a chat button on the business's site; it talks to
+the public `/api/chat` routes from the sites an admin lists (or the tracking
+sites), with a per-chat token kept in the visitor's browser and stored hashed
+(`web_chats.token_hash`). While the visitor is anonymous the chat lives in
+`web_chats` and `web_chat_messages`, and anonymous chats are deleted after
+`chat.retention_days` of quiet. When the visitor leaves a name and an email
+or phone, a new lead is created in the default funnel (never matched to an
+existing one by email, so nobody can join someone else's lead), the chat's
+public id becomes the lead's `webchat` channel identity, and its messages
+move into `lead_messages`. A visitor already joined to a lead by website
+tracking is attached at once. From then on the chat is one more channel:
+inbound goes through the channel inbound path, and replies are queued
+messages with the funnel's approval rules. Live updates are server-sent
+events out and POSTs in, through an in-memory hub per business; presence and
+typing are never stored.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

@@ -43,6 +43,7 @@ function isServerPath(path: string): boolean {
     path.startsWith('/b/') ||
     // The website tracking script — ADR-0037.
     path === '/t.js' ||
+    path === '/chat.js' ||
     path.startsWith('/.well-known/') ||
     path === '/version' ||
     path === '/llms.txt'

@@ -131,7 +131,29 @@ export function openEventStream(
 }
 
 /** `onClose` runs once, whichever way the stream ends. */
-function eventStream(subscribe: Subscribe, tuning: LiveTuning, onClose: () => void): Response {
+/**
+ * A stream for a public caller — the chat widget, ADR-0038 — charged to `key`
+ * in `slots` instead of a user. Undefined past a ceiling. `headers` adds the
+ * CORS answer.
+ */
+export function openKeyedEventStream(
+  slots: StreamSlots,
+  key: number,
+  subscribe: Subscribe,
+  tuning: LiveTuning = {},
+  headers: Record<string, string> = {},
+): Response | undefined {
+  const release = slots.acquire(key)
+  if (release === undefined) return undefined
+  return eventStream(subscribe, tuning, release, headers)
+}
+
+function eventStream(
+  subscribe: Subscribe,
+  tuning: LiveTuning,
+  onClose: () => void,
+  headers: Record<string, string> = {},
+): Response {
   const encoder = new TextEncoder()
   let cleanup: () => void = onClose
 
@@ -178,5 +200,5 @@ function eventStream(subscribe: Subscribe, tuning: LiveTuning, onClose: () => vo
     throw error
   }
 
-  return new Response(body, { headers: HEADERS })
+  return new Response(body, { headers: { ...HEADERS, ...headers } })
 }

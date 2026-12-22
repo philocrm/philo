@@ -247,6 +247,14 @@ export function describeEvent(event: LeadEventRecord): EventSummary {
     const detail = [name, when].filter((part) => part !== undefined).join(', ') || undefined
     return { label: event.type === 'booking_created' ? 'Meeting booked' : 'Meeting cancelled', detail, body: undefined }
   }
+  if (event.type === 'chat_started') {
+    const count = typeof payload['messages'] === 'number' ? payload['messages'] : 0
+    return {
+      label: 'Started a chat on your website',
+      detail: count > 0 ? `${count} ${count === 1 ? 'message' : 'messages'} so far` : undefined,
+      body: undefined,
+    }
+  }
   if (event.type === 'site_visited') {
     const path = text(payload['landingPath'])
     const from = text(payload['referrerHost'])

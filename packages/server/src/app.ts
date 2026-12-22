@@ -23,6 +23,9 @@ import { createFormPageRoutes } from './forms/public.ts'
 import { createBookingPageRoutes } from './bookings/public.ts'
 import { calendarBusy, type CalendarTuning } from './bookings/caldav.ts'
 import { createTrackingRoutes, createTrackingScriptRoutes } from './tracking/public.ts'
+import { createChatRoutes, createChatScriptRoutes } from './chat/public.ts'
+import { createChatStaffRoutes } from './chat/routes.ts'
+import { webChatDriver } from './chat/driver.ts'
 import { createBookingRoutes, createBookingTypeRoutes } from './bookings/routes.ts'
 import { createEmailPreviewFrameRoutes, EMAIL_PREVIEW_FRAME_PATH } from './email/preview-frame.ts'
 import { createGoogleCallbackRoutes, createSuppressionRoutes } from './conversions/routes.ts'
@@ -127,6 +130,12 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/leads/:id/sequence`],
   ['GET', `${API_PREFIX}/leads/:id/bookings`],
   ['GET', `${API_PREFIX}/leads/:id/visits`],
+  ['GET', `${API_PREFIX}/chats`],
+  ['GET', `${API_PREFIX}/chats/:id`],
+  ['GET', `${API_PREFIX}/chats/:id/events`],
+  ['POST', `${API_PREFIX}/chats/:id/messages`],
+  ['POST', `${API_PREFIX}/chats/:id/typing`],
+  ['POST', `${API_PREFIX}/chats/:id/close`],
   ['GET', `${API_PREFIX}/leads/:id/booking-links`],
   ['POST', `${API_PREFIX}/bookings/:id/cancel`],
   ['GET', `${API_PREFIX}/booking-types`],
@@ -304,6 +313,9 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   const requireAdmin = createRequireAdmin(options.externalIdp)
   const app = new Hono<AuthEnv>()
   const streams = new StreamSlots(undefined, undefined, options.streamCeiling)
+  // The web chat channel is always there — ADR-0038.
+  const registry = channelsOf(options.tenant)
+  if (!registry.has('webchat')) registry.set('webchat', webChatDriver(options.tenant))
 
   app.get('/version', (c) => c.json({ name: 'philo', version: VERSION }))
 
@@ -406,6 +418,15 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     `${API_PREFIX}/bookings`,
     createBookingRoutes({ tenant: options.tenant, createSender: options.createEmailSender }),
   )
+  app.route(
+    `${API_PREFIX}/chats`,
+    createChatStaffRoutes({
+      tenant: options.tenant,
+      streams,
+      liveTuning: options.liveTuning,
+      messages: { tenant: options.tenant, createSender: options.createEmailSender, retry: options.emailRetry, channels: options.channels ?? channelsOf(options.tenant) },
+    }),
+  )
   app.route(`${API_PREFIX}/events`, createEventRoutes({ tenant: options.tenant, streams, liveTuning: options.liveTuning }))
   app.route(
     `${API_PREFIX}/webhooks`,
@@ -493,6 +514,17 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   // Website activity — ADR-0037. The script is public; page views only from listed sites.
   app.route('/t.js', createTrackingScriptRoutes())
   app.route('/api/t', createTrackingRoutes({ tenant: options.tenant, trustProxy: options.trustProxy }))
+  app.route('/chat.js', createChatScriptRoutes())
+  app.route(
+    '/api/chat',
+    createChatRoutes({
+      tenant: options.tenant,
+      trustProxy: options.trustProxy,
+      onLeadCreated: options.onLeadCreated,
+      quota: options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA,
+      live: options.liveTuning,
+    }),
+  )
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
   app.route(
     '/api/channels',

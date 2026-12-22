@@ -3,6 +3,7 @@ import { newGatewayKey, newGatewaySecret, readGatewaySettings, writeGatewaySetti
 import { webhookUrl } from '../webhooks/service.ts'
 import { trimTrailingSlashes } from '../trim-slashes.ts'
 import { readTrackingSettings, updateTrackingSettings, type TrackingSettings } from '../tracking/service.ts'
+import { readChatSettings, updateChatSettings, type ChatSettings } from '../chat/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -189,6 +190,22 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     const result = await updateTrackingSettings(deps.tenant, body as Record<string, unknown>)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json({ tracking: trackingView(result.value) })
+  })
+
+  /** The web chat widget — ADR-0038. `scriptTag` is what to paste on the site. */
+  const chatView = (config: ChatSettings) => ({
+    ...config,
+    scriptTag: `<script src="${trimTrailingSlashes(deps.tenant.urls.publicBaseUrl)}/chat.js" async></script>`,
+  })
+  routes.get('/chat', async (c) => c.json({ chat: chatView(await readChatSettings(deps.tenant.db)) }))
+  routes.patch('/chat', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined || typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return c.json({ error: 'invalid_request' }, 400)
+    }
+    const result = await updateChatSettings(deps.tenant, body as Record<string, unknown>)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json({ chat: chatView(result.value) })
   })
 
   /**

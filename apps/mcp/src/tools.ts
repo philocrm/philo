@@ -1108,6 +1108,32 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
     ({ leadId }) => call(null, async () => ({ visits: await philo.leads.visits(leadId) })),
   )
 
+  // Web chat — ADR-0038. Read-only here: answering a visitor live is for people (and 17.3's AI policy).
+  server.registerTool(
+    'list_chats',
+    {
+      title: 'List website chats',
+      description:
+        'Chats from the chat widget on the business\'s website, newest activity first. A chat with a leadId is ' +
+        'joined to that lead (its messages are also in the lead\'s messages); one without is an anonymous visitor.',
+      inputSchema: z.object({ status: z.enum(['open', 'closed', 'all']).optional().describe('Default open.') }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ status }) => call('chats', () => philo.chats.list(status)),
+  )
+
+  server.registerTool(
+    'get_chat',
+    {
+      title: 'Read a website chat',
+      description:
+        'One chat and what was said in it, as the visitor sees it, with whether the visitor has it open right now.',
+      inputSchema: z.object({ chatId: z.number().int().positive() }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    ({ chatId }) => call(null, () => philo.chats.get(chatId)),
+  )
+
   server.registerTool(
     'cancel_booking',
     {

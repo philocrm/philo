@@ -50,3 +50,5 @@ export const bookings = tables.bookings
 export const siteVisitors = tables.siteVisitors
 export const siteVisits = tables.siteVisits
 export const sitePageViews = tables.sitePageViews
+export const webChats = tables.webChats
+export const webChatMessages = tables.webChatMessages

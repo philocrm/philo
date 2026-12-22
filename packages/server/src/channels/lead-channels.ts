@@ -26,6 +26,8 @@ export async function leadChannels(
   const out: LeadChannel[] = []
   for (const [channel, driver] of [...channels].toSorted(([a], [b]) => a.localeCompare(b))) {
     const identity = await identityOfLead(db, leadId, channel)
+    // The website chat is the visitor's to open: it shows only once the lead chatted — ADR-0038.
+    if (channel === 'webchat' && identity === undefined) continue
     out.push({
       channel,
       capabilities: driver.capabilities,

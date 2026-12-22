@@ -329,6 +329,7 @@ export const leadEvents = sqliteTable(
         'booking_created',
         'booking_cancelled',
         'site_visited',
+        'chat_started',
       ],
     }).notNull(),
     payload: text('payload').notNull().default('{}'),
@@ -1057,4 +1058,50 @@ export const sitePageViews = sqliteTable(
     at: timestamp('at').notNull(),
   },
   (table) => [index('site_page_views_visit_idx').on(table.visitId, table.at)],
+)
+
+// Live chat — ADR-0038.
+
+/**
+ * A chat from the website widget. `publicId` is its address on the `webchat`
+ * channel; the widget holds a secret token, stored here only as a hash.
+ * `leadId` is null while the chat is anonymous; an anonymous chat idle past
+ * `chat.retention_days` is deleted with its messages.
+ */
+export const webChats = sqliteTable(
+  'web_chats',
+  {
+    id: id(),
+    publicId: text('public_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    visitorId: text('visitor_id'),
+    leadId: integer('lead_id').references(() => leads.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['open', 'closed'] }).notNull().default('open'),
+    origin: text('origin').notNull(),
+    createdAt: createdAt(),
+    lastAt: timestamp('last_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('web_chats_public_idx').on(table.publicId),
+    uniqueIndex('web_chats_token_idx').on(table.tokenHash),
+    index('web_chats_lead_idx').on(table.leadId),
+    index('web_chats_last_idx').on(table.status, table.lastAt),
+  ],
+)
+
+/** What was said in a chat while it was anonymous. Moved into `lead_messages` when it attaches to a lead. */
+export const webChatMessages = sqliteTable(
+  'web_chat_messages',
+  {
+    id: id(),
+    chatId: integer('chat_id')
+      .notNull()
+      .references(() => webChats.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['in', 'out'] }).notNull(),
+    body: text('body').notNull(),
+    /** `visitor`, or who answered: `user:<id>`. */
+    actor: text('actor').notNull(),
+    at: timestamp('at').notNull(),
+  },
+  (table) => [index('web_chat_messages_chat_idx').on(table.chatId, table.at)],
 )

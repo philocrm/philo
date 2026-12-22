@@ -26,6 +26,11 @@ import type {
   LeadChannel,
   TelegramSettings,
   TrackingSettings,
+  ChatSettings,
+  ChatSettingsPatch,
+  ChatSummary,
+  Chat,
+  ChatMessage,
   TrackingSettingsPatch,
   SiteVisit,
   GatewaySettings,
@@ -904,6 +909,56 @@ export class PhiloClient {
     update: async (patch: TrackingSettingsPatch): Promise<TrackingSettings> => {
       const body = await this.#http.request<{ tracking: TrackingSettings }>('PATCH', `${API}/settings/tracking`, patch)
       return body.tracking
+    },
+  }
+
+  /** The web chat widget — ADR-0038. Admin only. */
+  readonly chatSettings = {
+    get: async (signal?: AbortSignal): Promise<ChatSettings> => {
+      const body = await this.#http.request<{ chat: ChatSettings }>('GET', `${API}/settings/chat`, undefined, signal)
+      return body.chat
+    },
+
+    update: async (patch: ChatSettingsPatch): Promise<ChatSettings> => {
+      const body = await this.#http.request<{ chat: ChatSettings }>('PATCH', `${API}/settings/chat`, patch)
+      return body.chat
+    },
+  }
+
+  /** Web chats — ADR-0038. Any user. */
+  readonly chats = {
+    list: async (status: 'open' | 'closed' | 'all' = 'open', signal?: AbortSignal): Promise<ChatSummary[]> => {
+      const body = await this.#http.request<{ chats: ChatSummary[] }>(
+        'GET',
+        `${API}/chats?status=${encodeURIComponent(status)}`,
+        undefined,
+        signal,
+      )
+      return body.chats
+    },
+
+    get: async (id: number, signal?: AbortSignal): Promise<{ chat: Chat; messages: ChatMessage[] }> =>
+      this.#http.request<{ chat: Chat; messages: ChatMessage[] }>('GET', `${API}/chats/${id}`, undefined, signal),
+
+    /**
+     * Answers the visitor. On a chat joined to a lead this is the lead's message,
+     * held for approval when the funnel asks for it.
+     */
+    reply: async (id: number, text: string): Promise<{ id: string; status: string }> => {
+      const body = await this.#http.request<{ message: { id: string; status: string } }>(
+        'POST',
+        `${API}/chats/${id}/messages`,
+        { text },
+      )
+      return body.message
+    },
+
+    typing: async (id: number): Promise<void> => {
+      await this.#http.request('POST', `${API}/chats/${id}/typing`)
+    },
+
+    close: async (id: number): Promise<void> => {
+      await this.#http.request('POST', `${API}/chats/${id}/close`)
     },
   }
 

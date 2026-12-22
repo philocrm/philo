@@ -403,11 +403,11 @@ Hosted: company identification from IP, enrichment, tracking across domains.
 Depends on phases 13 and 16. Phase 12 is optional: it adds the AI first
 responder.
 
-- [ ] 17.0 New ADR: web chat as a channel driver; anonymous conversations
+- [x] 17.0 New ADR (ADR-0038): web chat as a channel driver; anonymous conversations
       that expire until a visitor gives contact details; the desk; a claim on
       a conversation, not an owner on the lead (ADR-0012 stands); a
       per-channel answer policy: AI live, AI draft, or people only
-- [ ] 17.1 Web chat driver and widget
+- [x] 17.1 Web chat driver and widget
 - [ ] 17.2 PWA desk: open conversations on every channel, presence, typing,
       saved replies, notes, alerts
 - [ ] 17.3 AI first responder with hand-off to a person
