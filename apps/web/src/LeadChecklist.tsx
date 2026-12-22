@@ -91,7 +91,7 @@ export function LeadChecklistPanel({ items, checklist, status, busy, currentUser
   return (
     <div className="panel">
       <h2>
-        Screening checklist{' '}
+        {translate('checklist', 'title')}{' '}
         {items.length > 0 && <span className={`tag checklist-${status}`}>{statusLabel(status)}</span>}
       </h2>
       {items.length > 0 && (

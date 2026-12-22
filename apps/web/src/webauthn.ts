@@ -1,3 +1,5 @@
+import { ShownError } from './http.ts'
+import { translate } from './i18n/index.ts'
 import type { PasskeyCreationOptions, PasskeyRegistration } from '@philo/sdk'
 
 /*
@@ -39,7 +41,7 @@ export async function createPasskey(options: PasskeyCreationOptions): Promise<Pa
   if (credential === null) return undefined
   const response = credential.response as AuthenticatorAttestationResponse
   const publicKey = response.getPublicKey()
-  if (publicKey === null) throw new Error('This device made a key Philo cannot use.')
+  if (publicKey === null) throw new ShownError(translate('failures', 'badPasskey'))
   return {
     id: credential.id,
     response: {

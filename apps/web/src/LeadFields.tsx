@@ -136,7 +136,7 @@ export function LeadFieldsPanel({ fields, values, issues, busy, onSave, suggest 
     event.preventDefault()
     if (busy) return
     if (unsendable !== undefined) {
-      setInvalid(`${unsendable.label} needs a number.`)
+      setInvalid(translate('common', 'needsNumber', { label: unsendable.label }))
       return
     }
     if (!changed) return

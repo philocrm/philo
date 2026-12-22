@@ -111,7 +111,7 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
         <p className="muted" aria-live="polite">
           {others.length === 0
             ? translate('desk', 'onlyYou')
-            : `Also here: ${others.map((person) => person.name).join(', ')}`}
+            : translate('desk', 'alsoHere', { names: others.map((person) => person.name).join(', ') })}
         </p>
       </div>
       {desk.error !== undefined && desk.data === undefined ? (
@@ -142,7 +142,7 @@ export function Desk({ currentUserId, onSessionExpired }: { currentUserId: numbe
                     {item.waiting && <span className="tag tag-accent">{translate('desk', 'waiting')}</span>}
                     {item.claim !== null && (
                       <span className="tag">
-                        {item.claim.userId === currentUserId ? translate('desk', 'yours') : `${item.claim.name} has it`}
+                        {item.claim.userId === currentUserId ? translate('desk', 'yours') : translate('desk', 'hasIt', { name: item.claim.name })}
                       </span>
                     )}
                     {typing[item.key] !== undefined && (

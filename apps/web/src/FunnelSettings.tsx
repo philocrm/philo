@@ -75,7 +75,7 @@ export function FunnelSettings({ section = 'general', onSessionExpired }: Funnel
 
   return (
     <SettingsLayout
-      title={funnel === undefined ? translate('funnelSettings', 'title') : `${funnel.name} funnel`}
+      title={funnel === undefined ? translate('funnelSettings', 'title') : translate('funnelSettings', 'titleOf', { name: funnel.name })}
       description={translate('funnelSettings', 'intro')}
       nav={funnelNav()}
       current={funnelPath(section)}
@@ -175,7 +175,7 @@ export function FunnelList({ onSessionExpired }: { onSessionExpired: () => void 
     try {
       const created = await createFunnel(name)
       setNewName('')
-      setStatus(`${created.name} added.`)
+      setStatus(translate('common', 'namedAdded', { name: created.name }))
       funnels.reload()
       funnelsChanged()
     } catch (caught) {

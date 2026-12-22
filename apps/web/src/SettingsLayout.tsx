@@ -1,3 +1,4 @@
+import { translate } from './i18n/index.ts'
 import type { ReactNode } from 'react'
 import { Link } from './router.tsx'
 
@@ -27,7 +28,7 @@ export function SettingsLayout({ title, description, nav, current, children }: S
         <h1>{title}</h1>
         <p className="muted">{description}</p>
       </header>
-      <nav className="settings-nav" aria-label={`${title} sections`}>
+      <nav className="settings-nav" aria-label={translate('common', 'sectionsOf', { title })}>
         {nav.map((item) => (
           <Link key={item.to} to={item.to} aria-current={item.to === current ? 'page' : undefined}>
             {item.label}

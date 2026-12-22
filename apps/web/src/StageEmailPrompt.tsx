@@ -4,7 +4,6 @@ import {
   fetchStageEmail,
   moveLeadAndEmail,
   moveLeadStage,
-  STAGE_EMAIL_SKIPPED,
   type LeadDetail,
   type StageEmailPreview,
 } from './api.ts'
@@ -74,7 +73,7 @@ export function useStageEmailMover(): StageEmailMover {
         ? { text: translate('stagePrompt', 'sending', { stage: stageName, to: outcome.to }), ok: true }
         : outcome.status === 'draft'
           ? { text: translate('stagePrompt', 'waiting', { stage: stageName, to: outcome.to }), ok: true }
-          : { text: STAGE_EMAIL_SKIPPED[outcome.reason], ok: false },
+          : { text: translate('stageEmailSkipped', outcome.reason), ok: false },
     )
     return moved.lead
   }

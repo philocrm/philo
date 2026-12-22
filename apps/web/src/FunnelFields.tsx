@@ -130,7 +130,7 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
                   onSave={async (patch) => {
                     const saved = await run(async () => {
                       await updateField(funnelId, field.id, patch)
-                      return `${patch.label ?? field.label} saved.`
+                      return translate('common', 'namedSaved', { name: patch.label ?? field.label })
                     })
                     if (saved) setEditing(undefined)
                   }}
@@ -208,7 +208,7 @@ export function FunnelFields({ funnelId, onSessionExpired }: { funnelId: number;
         onCreate={(field) =>
           run(async () => {
             await createField(funnelId, field)
-            return `${field.label} added.`
+            return translate('common', 'namedAdded', { name: field.label })
           })
         }
       />

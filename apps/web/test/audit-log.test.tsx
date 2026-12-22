@@ -12,7 +12,7 @@ describe('Audit log', () => {
     render(<Settings section="audit" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
     expect(await screen.findByText('Changed settings › backups')).toBeTruthy()
     expect(screen.getByText(/hour, keep/)).toBeTruthy()
-    expect(screen.getByText(/via api key/)).toBeTruthy()
+    expect(screen.getByText(/via an API key/)).toBeTruthy()
     expect(screen.getByText('Removed stages')).toBeTruthy()
     expect(screen.getByText(/stages 4/)).toBeTruthy()
   })

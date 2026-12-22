@@ -114,14 +114,14 @@ export function EmailTemplates({ funnelId, onSessionExpired }: EmailTemplatesPro
       ) : (
         <>
           <p className="hint templates-help">
-            Handlebars, rendered per lead. Available variables:{' '}
+            {translate('templates', 'variables')}{' '}
             {VARIABLES.map((variable, index) => (
               <span key={variable}>
                 {index === 0 ? '' : ', '}
                 <code>{variable}</code>
               </span>
             ))}
-            . A variable that does not exist renders as nothing.
+            . {translate('templates', 'variablesAfter')}
           </p>
           {/* Keyed by funnel too: each editor reads its template once, at mount. */}
           {shown.map((template) => (
@@ -453,7 +453,7 @@ function Preview({ preview, title }: { preview: EmailTemplatePreview; title: str
       <p className="field-label">{translate('templates', 'subject')}</p>
       <p className="preview-subject">{preview.subject}</p>
       <p className="field-label">{translate('templates', 'body')}</p>
-      <PreviewFrame html={preview.body} title={`${title} preview`} />
+      <PreviewFrame html={preview.body} title={translate('templates', 'previewTitle', { title })} />
       <p className="field-label">{preview.textGenerated ? translate('templates', 'plainMade') : translate('templates', 'plain')}</p>
       <pre className="template-text" aria-label={translate('templates', 'plainTitle', { title })}>
         {preview.text}

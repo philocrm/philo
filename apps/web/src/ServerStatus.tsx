@@ -1,4 +1,4 @@
-import { translate } from './i18n/index.ts'
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback } from 'react'
 import { apiErrorMessage, fetchServerStatus, type ServerStatus as Status } from './api.ts'
 import { formatDateTime } from './format.ts'
@@ -7,22 +7,24 @@ import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
 /** Job names as people say them. */
-const JOB_NAMES: Record<string, string> = {
-  backups: translate('status', 'backups'),
-  'blob store: move out of the database': translate('status', 'moveFiles'),
-  'blob store: orphan sweep': translate('status', 'fileCleanup'),
-  'chats: prune': translate('status', 'oldChats'),
-  'email: unsent sweep': translate('status', 'unsent'),
-  'follow-up digest: sweep': translate('status', 'digest'),
-  'message sweep': translate('status', 'queued'),
-  'sequences: sweep': translate('status', 'sequences'),
-  'smtp receiver: queue purge': translate('status', 'unmatched'),
-  'stage rules: sweep': translate('status', 'stageRules'),
-  'tracking: prune visits': translate('status', 'oldVisits'),
+const JOB_NAMES: Record<string, TranslationKey<'status'>> = {
+  backups: 'backups',
+  'blob store: move out of the database': 'moveFiles',
+  'blob store: orphan sweep': 'fileCleanup',
+  'chats: prune': 'oldChats',
+  'email: unsent sweep': 'unsent',
+  'follow-up digest: sweep': 'digest',
+  'message sweep': 'queued',
+  'sequences: sweep': 'sequences',
+  'smtp receiver: queue purge': 'unmatched',
+  'stage rules: sweep': 'stageRules',
+  'tracking: prune visits': 'oldVisits',
 }
 
 function jobName(label: string): string {
-  return JOB_NAMES[label] ?? label.replaceAll('-', ' ').replace(/^./, (first) => first.toUpperCase())
+  const key = JOB_NAMES[label]
+  if (key !== undefined) return translate('status', key)
+  return label.replaceAll('-', ' ').replace(/^./, (first) => first.toUpperCase())
 }
 
 /**
@@ -58,8 +60,8 @@ function StatusCards({ status }: { status: Status }) {
       <SettingsCard title={translate('status', 'version')}>
         <p>
           Philo {status.version}
-          {update.available && update.latest !== null && <> · Version {update.latest} is out.</>}
-          {update.checked && !update.available && <> · Up to date.</>}
+          {update.available && update.latest !== null && <> · {translate('status', 'isOut', { version: update.latest })}</>}
+          {update.checked && !update.available && <> · {translate('status', 'upToDate')}</>}
         </p>
         {update.available && (
           <p className="notice" role="status">
@@ -105,7 +107,7 @@ function StatusCards({ status }: { status: Status }) {
             {status.jobs.map((job) => (
               <li key={job.label}>
                 {jobName(job.label)} · {formatDateTime(job.at)}
-                {job.failed > 0 && <span className="notice-error"> · failed last time</span>}
+                {job.failed > 0 && <span className="notice-error"> · {translate('status', 'failedLast')}</span>}
               </li>
             ))}
           </ul>

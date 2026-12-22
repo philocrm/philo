@@ -1,3 +1,5 @@
+import { wordsFor } from './errors.ts'
+import { translate } from './i18n/index.ts'
 import {
   createAuthorizationRequest,
   discover,
@@ -226,17 +228,8 @@ export async function fetchCurrentUser(auth: Auth): Promise<User | undefined> {
 export function accessRefusedMessage(error: unknown): string | undefined {
   if (!isAccessDenied(error)) return undefined
   return (error as ApiError).code === 'account_disabled'
-    ? 'This account has been deactivated. Ask an admin to reactivate it.'
-    : 'You signed in, but have not been given access to Philo. Ask whoever manages your sign-in to grant it.'
-}
-
-const SIGN_IN_MESSAGES: Record<string, string> = {
-  access_denied: 'Sign-in was cancelled.',
-  state_mismatch: 'That sign-in response does not match the one this browser started.',
-  nonce_mismatch: 'That sign-in response does not match the one this browser started.',
-  issuer_mismatch: 'That sign-in response came from a different identity provider than the one this browser asked.',
-  no_pending_authorization: 'That sign-in was started in another tab or has already been finished.',
-  invalid_grant: 'That sign-in has expired or was already used.',
+    ? translate('failures', 'deactivated')
+    : translate('failures', 'noAccess')
 }
 
 /**
@@ -245,6 +238,6 @@ const SIGN_IN_MESSAGES: Record<string, string> = {
  * and must not read as a refusal.
  */
 export function signInErrorMessage(error: unknown): string {
-  if (!(error instanceof OidcError)) return 'Could not reach the server. Check your connection and try again.'
-  return SIGN_IN_MESSAGES[error.code] ?? `Sign-in failed (${error.code}).`
+  if (!(error instanceof OidcError)) return translate('failures', 'unreachable')
+  return wordsFor('signInErrors', error.code) ?? translate('failures', 'signIn', { code: error.code })
 }

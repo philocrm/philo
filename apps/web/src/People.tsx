@@ -1,4 +1,4 @@
-import { translate } from './i18n/index.ts'
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   fetchPeople,
@@ -24,13 +24,13 @@ export interface PeopleProps {
   onSessionExpired: () => void
 }
 
-const ROLE_LABELS: Record<Role, string> = { user: translate('people', 'user'), admin: translate('people', 'admin') }
+const ROLE_LABELS: Record<Role, TranslationKey<'people'>> = { user: 'user', admin: 'admin' }
 
-const STATUS_LABELS: Record<PersonStatus, string> = {
-  active: translate('people', 'active'),
-  invited: translate('people', 'invited'),
-  disabled: translate('people', 'deactivated'),
-  no_access: translate('people', 'noAccess'),
+const STATUS_LABELS: Record<PersonStatus, TranslationKey<'people'>> = {
+  active: 'active',
+  invited: 'invited',
+  disabled: 'deactivated',
+  no_access: 'noAccess',
 }
 
 /** A link from the one response that carries it — never refetched, gone once dismissed. */
@@ -189,8 +189,8 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
             <label className="field">
               <span className="field-label">{translate('people', 'role')}</span>
               <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                <option value="user">{ROLE_LABELS.user}</option>
-                <option value="admin">{ROLE_LABELS.admin}</option>
+                <option value="user">{translate('people', ROLE_LABELS.user)}</option>
+                <option value="admin">{translate('people', ROLE_LABELS.admin)}</option>
               </select>
             </label>
             <button type="submit" disabled={busy || email.trim() === ''}>
@@ -239,7 +239,7 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                         person.role === null ? (
                           <span className="muted">—</span>
                         ) : (
-                          ROLE_LABELS[person.role]
+                          translate('people', ROLE_LABELS[person.role])
                         )
                       ) : (
                         <select
@@ -249,14 +249,14 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                           onChange={(event) => handleRole(person, event.target.value as Role)}
                         >
                           {person.role === null && <option value="">—</option>}
-                          <option value="user">{ROLE_LABELS.user}</option>
-                          <option value="admin">{ROLE_LABELS.admin}</option>
+                          <option value="user">{translate('people', ROLE_LABELS.user)}</option>
+                          <option value="admin">{translate('people', ROLE_LABELS.admin)}</option>
                         </select>
                       )}
                     </td>
                     <td>
                       <span className={person.status === 'active' ? 'tag' : 'tag tag-muted'}>
-                        {STATUS_LABELS[person.status]}
+                        {translate('people', STATUS_LABELS[person.status])}
                       </span>
                     </td>
                     <td>
@@ -348,7 +348,6 @@ function IdpNote({ list }: { list: PeopleList }) {
  */
 function OneTimeLink({ link, onDismiss }: { link: ShownLink; onDismiss: () => void }) {
   const [copied, setCopied] = useState(false)
-  const what = link.purpose === 'invite' ? translate('people', 'inviteLink') : translate('people', 'resetLink')
 
   function copy() {
     // Absent on plain-http origins other than localhost; the box always works.
@@ -366,7 +365,9 @@ function OneTimeLink({ link, onDismiss }: { link: ShownLink; onDismiss: () => vo
           : translate('people', 'sendReset', { email: link.email })}
       </p>
       <label className="field">
-        <span className="field-label">{`${what} for ${link.email}`}</span>
+        <span className="field-label">
+          {translate('people', link.purpose === 'invite' ? 'inviteLinkFor' : 'resetLinkFor', { email: link.email })}
+        </span>
         <input className="new-key-secret" readOnly value={link.url} onFocus={(event) => event.target.select()} />
       </label>
       <p className="hint">{translate('people', 'worksOnce', { date: formatDateTime(link.expiresAt) })}</p>

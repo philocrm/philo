@@ -63,7 +63,7 @@ function StageFieldDialog({ pending }: { pending: Pending }) {
     if (busy) return
     const next = fromDraft(field, draft)
     if (next === undefined) {
-      setProblem(`${field.label} needs a number.`)
+      setProblem(translate('common', 'needsNumber', { label: field.label }))
       return
     }
     // Nothing changed, or left empty with nothing stored: there is nothing to save.

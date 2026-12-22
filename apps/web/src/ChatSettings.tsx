@@ -1,4 +1,4 @@
-import { translate } from './i18n/index.ts'
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import {
   apiErrorMessage,
@@ -10,16 +10,16 @@ import {
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
-const ANSWER_POLICY: { value: Settings['answerPolicy']; label: string }[] = [
-  { value: 'people', label: translate('chatSettings', 'people') },
-  { value: 'ai_draft', label: translate('chatSettings', 'aiDraft') },
-  { value: 'ai_live', label: translate('chatSettings', 'aiLive') },
+const ANSWER_POLICY: { value: Settings['answerPolicy']; label: TranslationKey<'chatSettings'> }[] = [
+  { value: 'people', label: 'people' },
+  { value: 'ai_draft', label: 'aiDraft' },
+  { value: 'ai_live', label: 'aiLive' },
 ]
 
-const ASK_CONTACT: { value: Settings['askContact']; label: string }[] = [
-  { value: 'after_first', label: translate('chatSettings', 'askAfter') },
-  { value: 'before', label: translate('chatSettings', 'askBefore') },
-  { value: 'never', label: translate('chatSettings', 'askNever') },
+const ASK_CONTACT: { value: Settings['askContact']; label: TranslationKey<'chatSettings'> }[] = [
+  { value: 'after_first', label: 'askAfter' },
+  { value: 'before', label: 'askBefore' },
+  { value: 'never', label: 'askNever' },
 ]
 
 /**
@@ -144,7 +144,7 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           <select value={askContact} onChange={(event) => setAskContact(event.target.value as Settings['askContact'])}>
             {ASK_CONTACT.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {translate('chatSettings', option.label)}
               </option>
             ))}
           </select>
@@ -158,7 +158,7 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           <select value={policy} onChange={(event) => setPolicy(event.target.value as Settings['answerPolicy'])}>
             {ANSWER_POLICY.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {translate('chatSettings', option.label)}
               </option>
             ))}
           </select>

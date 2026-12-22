@@ -341,7 +341,7 @@ export function StageColumn({
               </button>
               {canEditStage && (
                 <Menu
-                  ariaLabel={`${stage.name} options`}
+                  ariaLabel={translate('common', 'optionsFor', { name: stage.name })}
                   triggerClassName="icon-button"
                   label={<MoreIcon />}
                   disabled={busy}

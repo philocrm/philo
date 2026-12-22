@@ -1,3 +1,4 @@
+import { errorsEs } from './errors.es.ts'
 import type { PartialCatalog } from './index.ts'
 
 /*
@@ -6,6 +7,7 @@ import type { PartialCatalog } from './index.ts'
  */
 
 export const es: PartialCatalog = {
+  ...errorsEs,
   common: {
     loading: 'Cargando…',
     save: 'Guardar',
@@ -19,6 +21,12 @@ export const es: PartialCatalog = {
     yourPassword: 'Tu contraseña',
     yes: 'Sí',
     no: 'No',
+    optionsFor: 'Opciones de {name}',
+    needsNumber: '{label} necesita un número.',
+    namedAdded: '{name}: añadido.',
+    namedSaved: '{name}: guardado.',
+    sectionsOf: 'Secciones de {title}',
+    off: '(desactivado)',
   },
   shell: {
     sections: 'Secciones',
@@ -406,6 +414,7 @@ export const es: PartialCatalog = {
     toNote:
       ', desde el remitente del embudo. Las respuestas van a su dirección de respuesta. Una vez enviado no se puede deshacer.',
     gaveUp: 'Se abandonó tras {count} intentos: {error}',
+    previewTitle: 'Correo: {subject}',
   },
   nextStep: {
     suggestedBy: 'Sugerido por la IA.',
@@ -553,7 +562,7 @@ export const es: PartialCatalog = {
     afterChip: 'Recibido el {value} o después',
     beforeChip: 'Recibido el {value} o antes',
     spanForm: '{op}: admite un intervalo como 48h, 2d o 1w, hasta un año.',
-    newerChip: 'Recibido en las últimas {span}',
+    newerChip: 'Recibido hace menos de {span}',
     olderChip: 'Recibido hace más de {span}',
     inStageChip: 'En la etapa más de {span}',
     noContactChip: 'Sin contacto durante {span}',
@@ -599,6 +608,9 @@ export const es: PartialCatalog = {
     opField: 'Un campo: f.clave:valor, a,b, >=, <=',
     opHas: 'has:f.clave, no:f.clave, has:issues',
     helpExample: 'stage:"Entrevista telefónica"',
+    hours: { one: '{count} hora', other: '{count} horas' },
+    days: { one: '{count} día', other: '{count} días' },
+    weeks: { one: '{count} semana', other: '{count} semanas' },
   },
   newLead: {
     title: 'Nuevo prospecto',
@@ -614,6 +626,8 @@ export const es: PartialCatalog = {
     adding: 'Añadiendo…',
   },
   bookings: {
+    cancelledTag: '(cancelada)',
+    pastTag: '(pasada)',
     cancelConfirm: '¿Cancelar {type} el {when}? El prospecto recibe un correo que lo quita de su calendario.',
     copyLink: 'Copiar enlace de {name}',
     title: 'Reuniones',
@@ -734,6 +748,8 @@ export const es: PartialCatalog = {
     onPage: 'En la página ahora',
     notOnPage: 'No está en la página',
     aiStopped: 'La IA se detuvo aquí; responde una persona',
+    alsoHere: 'También aquí: {names}',
+    hasIt: 'Lo lleva {name}',
   },
   chatSettings: {
     people: 'Solo personas',
@@ -793,6 +809,7 @@ export const es: PartialCatalog = {
     callsADay: 'Llamadas al día para todo el equipo. Hoy se han usado {used}.',
     apiKeyStored: 'Clave de API (guardada; escribe para reemplazarla)',
     apiKeyOptional: 'Clave de API (opcional)',
+    limitReached: 'Se alcanzó el límite de IA de hoy.',
   },
   savedReplies: {
     title: 'Respuestas guardadas',
@@ -943,6 +960,8 @@ export const es: PartialCatalog = {
     sendReset:
       'Envía este enlace a {email}. Al usarlo elige una contraseña nueva y se cierra su sesión en todas partes.',
     worksOnce: 'Funciona una vez y caduca el {date}. No se vuelve a mostrar.',
+    inviteLinkFor: 'Enlace de invitación para {email}',
+    resetLinkFor: 'Enlace de restablecimiento para {email}',
   },
   reports: {
     last30: 'Últimos 30 días',
@@ -999,6 +1018,12 @@ export const es: PartialCatalog = {
     linearNote: 'El mérito compartido reparte cada prospecto a partes iguales entre sus visitas.',
     fieldIn: '{field} en {stage}',
     noneIn: 'Aún no hay prospectos en {stage}.',
+    title: 'Informes',
+    titleOf: 'Informes: {funnel}',
+    between: 'Del {from} al {to} ({zone})',
+    part: '(parcial)',
+    within90: '90 % en',
+    waitingFor: '{count} desde hace {span}',
   },
   status: {
     backups: 'Copias de seguridad',
@@ -1034,6 +1059,9 @@ export const es: PartialCatalog = {
     lastBackup: 'Última copia de seguridad: {when}.',
     lastFailed: 'La última copia de seguridad, {when}, falló: {error}',
     unknownError: 'error desconocido',
+    isOut: 'Ya está disponible la versión {version}.',
+    upToDate: 'Al día.',
+    failedLast: 'falló la última vez',
   },
   backups: {
     title: 'Copias de seguridad',
@@ -1101,6 +1129,8 @@ export const es: PartialCatalog = {
       'Cambios en la configuración del servidor, claves de API y exportaciones de prospectos, de más reciente a más antiguo. Se conservan un año. Los cambios en prospectos están en el historial de cada uno.',
     none: 'Aún no ha cambiado nada.',
     older: 'Mostrar anteriores',
+    viaKey: 'con una clave de API',
+    viaApp: 'con una aplicación conectada',
   },
   unfiled: {
     email: 'Correo',
@@ -1121,6 +1151,8 @@ export const es: PartialCatalog = {
     leadN: 'prospecto n.º {id}',
     fromWhen: 'De {from} · {when}',
     automatic: 'automático',
+    noSubject: '(sin asunto)',
+    suggested: 'Prospectos con la dirección de este remitente:',
   },
   install: {
     title: 'Instalar Philo',
@@ -1329,6 +1361,9 @@ export const es: PartialCatalog = {
     leadN: 'prospecto n.º {id}',
     plainMade: 'Texto plano (generado desde el HTML)',
     plainTitle: '{title} en texto plano',
+    variables: 'Handlebars, generado para cada prospecto. Variables disponibles:',
+    variablesAfter: 'Una variable que no existe se queda en blanco.',
+    previewTitle: 'Vista previa: {title}',
   },
   intake: {
     intakeUrl: 'URL de entrada',
@@ -1419,6 +1454,7 @@ export const es: PartialCatalog = {
     ariaFunnel: 'Embudo {name}',
     leadCount: { one: '{count} prospecto', other: '{count} prospectos' },
     spamShort: ', {count} en spam',
+    titleOf: 'Embudo {name}',
   },
   fieldsSettings: {
     tText: 'Texto',

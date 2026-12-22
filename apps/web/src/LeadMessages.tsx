@@ -300,7 +300,7 @@ export function LeadMessagesPanel({ leadId, email, version, currentUserId, peopl
                 (message.bodyHtml === null ? (
                   <p className="message-body">{message.bodyText}</p>
                 ) : (
-                  <PreviewFrame html={message.bodyHtml} title={`${message.subject} email`} />
+                  <PreviewFrame html={message.bodyHtml} title={translate('messages', 'previewTitle', { subject: message.subject })} />
                 ))}
             </li>
           ))}
@@ -362,7 +362,7 @@ export function DraftControls({ message, onChanged }: DraftControlsProps) {
         <input value={subject} maxLength={MAX_MESSAGE_SUBJECT_LENGTH} onChange={(event) => setSubject(event.target.value)} />
       </label>
       {message.bodyHtml !== null && body === message.bodyText ? (
-        <PreviewFrame html={message.bodyHtml} title={`${message.subject} email`} />
+        <PreviewFrame html={message.bodyHtml} title={translate('messages', 'previewTitle', { subject: message.subject })} />
       ) : null}
       <label className="field">
         <span className="field-label">{translate('messages', 'message')}</span>

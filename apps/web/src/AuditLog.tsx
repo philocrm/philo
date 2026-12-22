@@ -73,7 +73,9 @@ export function AuditLog({ onSessionExpired }: { onSessionExpired: () => void })
                 {entry.fields.length > 0 && <span className="hint"> · {entry.fields.join(', ')}</span>}
                 <div className="hint">
                   {entry.userName} · {formatDateTime(entry.at)}
-                  {entry.actor.startsWith('user:') ? '' : ` · via ${entry.actor.split(':')[0]?.replace('_', ' ')}`}
+                  {entry.actor.startsWith('user:')
+                    ? ''
+                    : ` · ${translate('audit', entry.actor.startsWith('api_key:') ? 'viaKey' : 'viaApp')}`}
                 </div>
               </li>
             ))}

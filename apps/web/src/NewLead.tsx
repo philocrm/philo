@@ -77,7 +77,7 @@ export function NewLead({ onSessionExpired }: NewLeadProps) {
   return (
     <section className="screen screen-narrow">
       <p className="breadcrumb">
-        <Link to="/">← Leads</Link>
+        <Link to="/">← {translate('shell', 'leads')}</Link>
       </p>
       <header className="screen-head">
         <h1>{translate('newLead', 'title')}</h1>

@@ -207,9 +207,8 @@ function parseSpan(value: string): number | undefined {
 
 function spanWords(value: string): string {
   const match = SPAN.exec(value)!
-  const count = Number(match[1])
-  const unit = { h: 'hour', d: 'day', w: 'week' }[match[2]!.toLowerCase() as 'h' | 'd' | 'w']
-  return `${count} ${unit}${count === 1 ? '' : 's'}`
+  const unit = ({ h: 'hours', d: 'days', w: 'weeks' } as const)[match[2]!.toLowerCase() as 'h' | 'd' | 'w']
+  return translate('search', unit, { count: Number(match[1]) })
 }
 
 /**
@@ -409,7 +408,7 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
         const cmp = token.cmp === ':' ? (value.slice(0, 2) as '>=' | '<=') : token.cmp!
         const bound = token.cmp === ':' ? value.slice(2).trim() : value
         if (bound === '') {
-          chip(token, display, `${display} needs a value.`)
+          chip(token, display, translate('search', 'needsValue', { display }))
           continue
         }
         const wrong = boundMistake(definition, label, bound)
@@ -443,7 +442,7 @@ export function resolveSearch(text: string, context: SearchContext): ResolvedSea
           continue
         }
         if (definition !== null && (definition.type === 'select' || definition.type === 'multi_select') && !offersChoice(definition, value)) {
-          chip(token, display, `${label} has no choice named ${value}.`)
+          chip(token, display, translate('search', 'noChoice', { label, value }))
           continue
         }
         filter = { key, equals: typed }

@@ -66,7 +66,7 @@ export function LeadBookingsPanel({ leadId, version }: LeadBookingsPanelProps) {
               <li key={booking.id}>
                 <span>
                   {booking.typeName}, {formatDateTime(booking.startsAt)}
-                  {booking.status === 'cancelled' ? ' (cancelled)' : upcoming ? '' : ' (past)'}
+                  {booking.status === 'cancelled' ? ` ${translate('bookings', 'cancelledTag')}` : upcoming ? '' : ` ${translate('bookings', 'pastTag')}`}
                 </span>
                 {upcoming && (
                   <button type="button" disabled={busy !== undefined} onClick={() => void handleCancel(booking)}>

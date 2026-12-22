@@ -11,6 +11,9 @@ export function firstFailure(...errors: unknown[]): unknown {
   return errors.find(isUnauthorized) ?? errors.find((error) => error !== undefined)
 }
 
+/** A problem found here, in words already meant for the person: shown as written, not taken for a lost connection. */
+export class ShownError extends Error {}
+
 /**
  * The browser, not the server, refused to subscribe — no push service, a
  * profile that blocks it, a key it would not take. `name` and `message` are the

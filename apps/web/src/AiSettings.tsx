@@ -1,4 +1,4 @@
-import { translate } from './i18n/index.ts'
+import { translate, type TranslationKey } from './i18n/index.ts'
 import { useCallback, useState, type FormEvent } from 'react'
 import { ApiError } from '@philo/sdk'
 import {
@@ -11,20 +11,21 @@ import {
 import { SettingsCard, SettingsSection } from './SettingsLayout.tsx'
 import { useResource, useSessionGuard } from './useResource.ts'
 
-const AI_MESSAGES: Record<string, string> = {
-  invalid_base_url: translate('ai', 'badEndpoint'),
-  invalid_model: translate('ai', 'modelLong'),
-  invalid_api_key: translate('ai', 'keyBad'),
-  invalid_daily_limit: translate('ai', 'limitBad'),
-  not_configured: translate('ai', 'fillFirst'),
-  model_failed: translate('ai', 'noAnswer'),
-  limit_reached: "Today's AI limit is reached.",
-  busy: translate('ai', 'testRunning'),
+const AI_MESSAGES: Record<string, TranslationKey<'ai'>> = {
+  invalid_base_url: 'badEndpoint',
+  invalid_model: 'modelLong',
+  invalid_api_key: 'keyBad',
+  invalid_daily_limit: 'limitBad',
+  not_configured: 'fillFirst',
+  model_failed: 'noAnswer',
+  limit_reached: 'limitReached',
+  busy: 'testRunning',
 }
 
 export function aiErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const message = AI_MESSAGES[error.code]
+    const key = AI_MESSAGES[error.code]
+    const message = key === undefined ? undefined : translate('ai', key)
     if (message !== undefined) return error.detail === undefined ? message : `${message} ${error.detail}`
   }
   return apiErrorMessage(error)

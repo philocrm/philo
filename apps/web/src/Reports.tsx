@@ -12,27 +12,27 @@ import { useResource, useSessionGuard } from './useResource.ts'
 export const REPORTS_PATH = '/reports'
 
 const RANGES = [
-  { days: 30, label: translate('reports', 'last30') },
-  { days: 90, label: translate('reports', 'last90') },
-  { days: 365, label: translate('reports', 'last12m') },
+  { days: 30, label: 'last30' },
+  { days: 90, label: 'last90' },
+  { days: 365, label: 'last12m' },
 ] as const
 type RangeDays = (typeof RANGES)[number]['days']
 
 const BREAKDOWNS = [
-  { by: 'form', label: translate('reports', 'intakeForm') },
-  { by: 'utm_source', label: translate('reports', 'utmSource') },
-  { by: 'utm_medium', label: translate('reports', 'utmMedium') },
-  { by: 'utm_campaign', label: translate('reports', 'utmCampaign') },
-  { by: 'platform', label: translate('reports', 'adPlatform') },
+  { by: 'form', label: 'intakeForm' },
+  { by: 'utm_source', label: 'utmSource' },
+  { by: 'utm_medium', label: 'utmMedium' },
+  { by: 'utm_campaign', label: 'utmCampaign' },
+  { by: 'platform', label: 'adPlatform' },
 ] as const
 type Breakdown = (typeof BREAKDOWNS)[number]['by']
 
 /** Credit models across a lead's website visits — ADR-0037. */
 const MODELS = [
-  { model: 'lead', label: translate('reports', 'asArrived') },
-  { model: 'first_touch', label: translate('reports', 'firstVisit') },
-  { model: 'last_touch', label: translate('reports', 'lastVisit') },
-  { model: 'linear', label: translate('reports', 'shared') },
+  { model: 'lead', label: 'asArrived' },
+  { model: 'first_touch', label: 'firstVisit' },
+  { model: 'last_touch', label: 'lastVisit' },
+  { model: 'linear', label: 'shared' },
 ] as const
 type Model = (typeof MODELS)[number]['model']
 
@@ -126,7 +126,11 @@ export function Reports({ onSessionExpired }: ReportsProps) {
   return (
     <section className="screen reports">
       <div className="screen-head">
-        <h1>Reports{funnel !== undefined && (funnels.data?.length ?? 0) > 1 ? `: ${funnel.name}` : ''}</h1>
+        <h1>
+          {funnel !== undefined && (funnels.data?.length ?? 0) > 1
+            ? translate('reports', 'titleOf', { funnel: funnel.name })
+            : translate('reports', 'title')}
+        </h1>
       </div>
 
       <div className="toolbar">
@@ -135,7 +139,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
           <select value={String(days)} onChange={(event) => setDays(Number(event.target.value) as RangeDays)}>
             {RANGES.map((range) => (
               <option key={range.days} value={String(range.days)}>
-                {range.label}
+                {translate('reports', range.label)}
               </option>
             ))}
           </select>
@@ -145,7 +149,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
           <select value={by} onChange={(event) => setBy(event.target.value as Breakdown)}>
             {BREAKDOWNS.map((breakdown) => (
               <option key={breakdown.by} value={breakdown.by}>
-                {breakdown.label}
+                {translate('reports', breakdown.label)}
               </option>
             ))}
           </select>
@@ -156,7 +160,7 @@ export function Reports({ onSessionExpired }: ReportsProps) {
             <select value={model} onChange={(event) => setModel(event.target.value as Model)}>
               {MODELS.map((option) => (
                 <option key={option.model} value={option.model}>
-                  {option.label}
+                  {translate('reports', option.label)}
                 </option>
               ))}
             </select>
@@ -212,7 +216,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
           <strong>{report.leads}</strong> {translate('reports', 'newLeads', { count: report.leads })}
         </p>
         <p className="hint">
-          {dayLabel(report.from, year)} to {dayLabel(report.to, year)} ({report.timezone})
+          {translate('reports', 'between', { from: dayLabel(report.from, year), to: dayLabel(report.to, year), zone: report.timezone })}
           {previous !== undefined && <> · {changeText(report.leads, previous.leads, days)}</>}
         </p>
       </div>
@@ -224,7 +228,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
             <li key={week.start}>
               <span className="report-bar-label">
                 {dayLabel(week.start, year)}
-                {week.partial && <span className="hint"> (part)</span>}
+                {week.partial && <span className="hint"> {translate('reports', 'part')}</span>}
               </span>
               <span className="report-bar-track" aria-hidden="true">
                 <span className="report-bar" style={{ width: `${(week.leads / busiestWeek) * 100}%` }} />
@@ -245,7 +249,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
                 <th scope="col">{translate('reports', 'reached')}</th>
                 <th scope="col">{translate('reports', 'inNow')}</th>
                 <th scope="col">{translate('reports', 'median')}</th>
-                <th scope="col">90% within</th>
+                <th scope="col">{translate('reports', 'within90')}</th>
                 <th scope="col">{translate('reports', 'stillWaiting')}</th>
               </tr>
             </thead>
@@ -270,7 +274,10 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
                   <td className="numeric">
                     {stage.isTerminal || stage.timeInStage.open === 0
                       ? '—'
-                      : `${stage.timeInStage.open} for ${formatDuration(stage.timeInStage.openMedianSeconds ?? 0)}`}
+                      : translate('reports', 'waitingFor', {
+                          count: stage.timeInStage.open,
+                          span: formatDuration(stage.timeInStage.openMedianSeconds ?? 0),
+                        })}
                   </td>
                 </tr>
               ))}
@@ -310,7 +317,7 @@ function ReportBody({ report, previous, days, stale }: ReportBodyProps) {
 
       <section className="report-section" aria-labelledby="report-breakdown">
         <h2 id="report-breakdown">
-          {BREAKDOWNS.find((breakdown) => breakdown.by === report.breakdown.by)?.label ?? translate('reports', 'breakdown')}
+          {translate('reports', BREAKDOWNS.find((breakdown) => breakdown.by === report.breakdown.by)?.label ?? 'breakdown')}
         </h2>
         {report.breakdown.groups.length === 0 ? (
           <p className="empty">{translate('reports', 'noLeads')}</p>

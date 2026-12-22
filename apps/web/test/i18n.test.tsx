@@ -1,8 +1,14 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { parseSync } from 'vite'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, MAX_STAGE_NAME_LENGTH } from '@philo/sdk'
 import { Account } from '../src/Account.tsx'
+import { apiErrorMessage, stageErrorMessage } from '../src/errors.ts'
+import { ShownError } from '../src/http.ts'
 import { en, type Message } from '../src/i18n/en.ts'
+import { errorsEn } from '../src/i18n/errors.en.ts'
+import { errorsEs } from '../src/i18n/errors.es.ts'
 import { es } from '../src/i18n/es.ts'
 import { format, setLanguage, translate } from '../src/i18n/index.ts'
 import { installFakeApi } from './support/fake-api.ts'
@@ -10,77 +16,66 @@ import { installFakeApi } from './support/fake-api.ts'
 // Translations — ADR-0040.
 
 /** Screens already moved to catalogs; a word typed straight into one fails here. */
-const TRANSLATED_SCREENS = [
-  'AppShell.tsx',
-  'AccountMenu.tsx',
-  'Account.tsx',
-  'TwoStepSignIn.tsx',
-  'LeadList.tsx',
-  'LeadDetail.tsx',
-  'LeadMessages.tsx',
-  'LeadNextStep.tsx',
-  'LeadFields.tsx',
-  'LeadChecklist.tsx',
-  'LeadBrief.tsx',
-  'LeadViews.tsx',
-  'LeadSearchBox.tsx',
-  'NewLead.tsx',
-  'LeadBookings.tsx',
-  'LeadChats.tsx',
-  'LeadSequence.tsx',
-  'LeadVisits.tsx',
-  'StageColumn.tsx',
-  'PortalRequestsEditor.tsx',
-  'FunnelBoard.tsx',
-  'Desk.tsx',
-  'ChatSettings.tsx',
-  'AiSettings.tsx',
-  'SavedReplies.tsx',
-  'AiSearch.tsx',
-  'App.tsx',
-  'FunnelSwitcher.tsx',
-  'FunnelPicker.tsx',
-  'StageEmailPrompt.tsx',
-  'StageFieldPrompt.tsx',
-  'Settings.tsx',
-  'People.tsx',
-  'Reports.tsx',
-  'ServerStatus.tsx',
-  'BackupSettings.tsx',
-  'ApiKeys.tsx',
-  'AuditLog.tsx',
-  'UnfiledEmail.tsx',
-  'InstallHelper.tsx',
-  'AdOptOuts.tsx',
-  'TrackingSettings.tsx',
-  'PortalSettings.tsx',
-  'LeadPortal.tsx',
-  'GatewaySettings.tsx',
-  'ScheduleSettings.tsx',
-  'TelegramSettings.tsx',
-  'Webhooks.tsx',
-  'EmailTemplates.tsx',
-  'IntakeDetails.tsx',
-  'FunnelSettings.tsx',
-  'FunnelFields.tsx',
-  'FunnelChecklist.tsx',
-  'FunnelRules.tsx',
-  'FunnelBookings.tsx',
-  'FunnelSequences.tsx',
-  'FunnelImport.tsx',
-  'FormBuilder.tsx',
-  'FunnelConversions.tsx',
-]
-/** Words that are the same in every language. */
-const ALLOWED = new Set(['Philo', 'start_date', 'Authorization', 'Bearer …'])
-/** Text between a `>` and the next `<`, after any leading punctuation. Code samples are left as written. */
-const MARKUP_TEXT = /(?<![=-])(?<!<code)>\s*[,.;:!?]*\s*([A-Za-z][^<>{}]*?)\s*</g
-/** A `{…}` with no markup inside: a value dropped into the sentence around it. */
-const EXPRESSION = /\{[^{}<>]*\}/g
-/** Comments, which hold prose that is never shown. */
-const COMMENT = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm
-/** Code, and example addresses and keys, which read the same in every language. */
-const TYPE_CODE = /:\s*(?:boolean|string|number|\(|[A-Z]\w*$)|&&|=>|\breturn\b|^https?:\/\/|^\S*[@:…]\S*$|^\S+\.\S+$|^[a-z]+(_[a-z]+)+$/
+/** Every screen: words in one belong in the catalogs. */
+const SCREENS = readdirSync(`${import.meta.dirname}/../src`).filter((file) => file.endsWith('.tsx'))
+/** Words that are the same in every language, and example values. */
+const ALLOWED = new Set(['Philo', 'start_date', 'Authorization', 'Bearer …', '+15550100', 'Postgres', 'SQLite'])
+/** Attributes whose text a person reads or hears. */
+const READ_ALOUD = /^(?:title|description|aria-label|ariaLabel|placeholder|label|alt)$/
+const HAS_WORDS = /[A-Za-z]{2,}/
+/** Example addresses and keys, which read the same in every language. */
+const EXAMPLE = /^https?:\/\/|^\S*[@:…]\S*$|^\S+\.\S+$|^[a-z]+(_[a-z]+)+$/
+
+type Node = { type: string; [key: string]: unknown }
+
+function isNode(value: unknown): value is Node {
+  return typeof value === 'object' && value !== null && typeof (value as Node).type === 'string'
+}
+
+/** What a screen's source says to a person without going through a catalog. */
+function hardCodedWords(source: string, file: string): string[] {
+  const found: string[] = []
+  const say = (words: string) => {
+    const text = words.trim().replaceAll(/\s+/g, ' ')
+    if (HAS_WORDS.test(text) && !ALLOWED.has(text) && !EXAMPLE.test(text)) found.push(text)
+  }
+  /** `shown`: inside markup or a read-aloud attribute. `later`: inside a function, so run after the language is known. */
+  const visit = (node: Node, shown: boolean, later: boolean) => {
+    let inside = shown
+    if (node.type === 'JSXElement') {
+      // Code samples are left as written.
+      const name = ((node['openingElement'] as Node)['name'] as Node)['name']
+      if (name === 'code' || name === 'pre') return
+      inside = true
+    } else if (node.type === 'JSXAttribute') {
+      inside = READ_ALOUD.test(String((node['name'] as Node)['name']))
+    } else if (node.type === 'JSXText') {
+      say(String(node['value']))
+    } else if (node.type === 'Literal' && inside && typeof node['value'] === 'string') {
+      // A value handed to a function or compared with is code; one that stands alone is shown.
+      say(node['value'])
+    } else if (node.type === 'TemplateLiteral' && inside) {
+      say((node['quasis'] as { value: { cooked: string } }[]).map((part) => part.value.cooked).join(' '))
+    } else if (node.type === 'CallExpression') {
+      const callee = node['callee'] as Node
+      if (callee.type === 'Identifier' && callee['name'] === 'translate' && !later) {
+        found.push(`translate() before the language is known: ${source.slice(node['start'] as number, node['end'] as number)}`)
+      }
+      inside = false
+    } else if (/^(?:BinaryExpression|MemberExpression|JSXSpreadAttribute)$/.test(node.type)) {
+      inside = false
+    } else if (/Function/.test(node.type)) {
+      later = true
+    }
+    for (const [key, value] of Object.entries(node)) {
+      // `a ? 'x' : 'y'`: only what comes out of it is shown.
+      const kept = inside && !(node.type === 'ConditionalExpression' && key === 'test')
+      for (const child of Array.isArray(value) ? value : [value]) if (isNode(child)) visit(child, kept, later)
+    }
+  }
+  visit(parseSync(file, source).program as unknown as Node, false, false)
+  return found
+}
 
 const slots = (message: Message) =>
   (typeof message === 'string' ? [message] : Object.values(message))
@@ -120,22 +115,44 @@ describe('catalogs', () => {
   })
 })
 
-describe('translated screens', () => {
-  it('have no words typed straight into their markup', () => {
-    for (const file of TRANSLATED_SCREENS) {
-      const source = readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8')
-        .replaceAll(COMMENT, '')
-        // Inner values first, so a sentence with a value in it reads as one piece of text.
-        .replaceAll(EXPRESSION, ' ')
-        .replaceAll(EXPRESSION, ' ')
-        .replaceAll(EXPRESSION, ' ')
-      const text = [...source.matchAll(MARKUP_TEXT)].map((match) => match[1]!)
-      const attributes = [
-        ...source.matchAll(/\b(?:title|description|aria-label|ariaLabel|placeholder|label)="([^"]*[A-Za-z][^"]*)"/g),
-      ].map((match) => match[1]!)
-      const found = [...text, ...attributes].filter((words) => !ALLOWED.has(words.trim()) && !TYPE_CODE.test(words))
-      expect(found, file).toEqual([])
+describe('errors', () => {
+  it('are said in the reader’s language, with their limits', async () => {
+    await setLanguage('es')
+    expect(apiErrorMessage(new ApiError(404, 'not_found'))).toBe('Ese prospecto ya no existe.')
+    expect(stageErrorMessage(new ApiError(422, 'invalid_name'))).toContain(`${MAX_STAGE_NAME_LENGTH} caracteres`)
+    expect(apiErrorMessage(new ApiError(418, 'toString'))).toBe('Algo salió mal (HTTP 418).')
+    expect(apiErrorMessage(new TypeError('Failed to fetch'))).toContain('No se pudo conectar')
+  })
+
+  it('have a Spanish message for every code', () => {
+    for (const [area, messages] of Object.entries(errorsEn)) {
+      expect(Object.keys(errorsEs[area as keyof typeof errorsEs]).toSorted(), area).toEqual(Object.keys(messages).toSorted())
     }
+  })
+
+  it('found on the page say what they found, not that the server is unreachable', () => {
+    expect(apiErrorMessage(new ShownError('That file is too large.'))).toBe('That file is too large.')
+  })
+})
+
+describe('translated screens', () => {
+  it('have no words of their own, only the catalogs’', () => {
+    const found = SCREENS.map((file) => [
+      file,
+      hardCodedWords(readFileSync(`${import.meta.dirname}/../src/${file}`, 'utf8'), file),
+    ]).filter(([, words]) => words!.length > 0)
+    expect(Object.fromEntries(found)).toEqual({})
+  })
+
+  it('are caught when they do', () => {
+    expect(hardCodedWords('const A = () => <p title={`${name} options`}>Also here: {who}</p>', 'a.tsx')).toEqual([
+      'options',
+      'Also here:',
+    ])
+    expect(hardCodedWords("const LABELS = { a: translate('shell', 'leads') }", 'a.tsx')).toHaveLength(1)
+    expect(hardCodedWords("const a = () => <p>{ok ? translate('shell', 'leads') : 'None yet'}</p>", 'a.tsx')).toEqual([
+      'None yet',
+    ])
   })
 
   it('switches the account page to Spanish and saves the choice', async () => {

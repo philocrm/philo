@@ -190,7 +190,7 @@ export function FunnelBookings({ funnelId, onSessionExpired }: FunnelBookingsPro
                 <li key={type.id} className="booking-type">
                   <div>
                     <strong>{type.name}</strong>
-                    {!type.enabled && <span className="hint"> (off)</span>}
+                    {!type.enabled && <span className="hint"> {translate('common', 'off')}</span>}
                     <div className="hint">
                       {translate('bookingSettings', 'minutesShort', { count: type.durationMinutes })} <a href={type.url}>{type.url}</a>
                     </div>

@@ -117,7 +117,7 @@ function UnfiledItem({ message, onDone, onError }: UnfiledItemProps) {
   return (
     <li className="message message-unmatched">
       <div className="message-head">
-        <span className="message-subject">{message.subject === '' ? '(no subject)' : message.subject}</span>
+        <span className="message-subject">{message.subject === '' ? translate('unfiled', 'noSubject') : message.subject}</span>
         <span className="muted">
           {translate('unfiled', 'fromWhen', { from: message.from, when: formatDateTime(message.sentAt ?? message.createdAt) })}
           {message.auto ? ` · ${translate('unfiled', 'automatic')}` : ''}
@@ -158,7 +158,7 @@ function UnfiledItem({ message, onDone, onError }: UnfiledItemProps) {
       )}
       {message.suggestedLeadIds.length > 0 && (
         <p className="muted">
-          Leads with this sender's address:{' '}
+          {translate('unfiled', 'suggested')}{' '}
           {message.suggestedLeadIds.map((id, index) => (
             <span key={id}>
               {index > 0 && ', '}

@@ -34,7 +34,7 @@ import {
   type LeadDetail as LeadDetailRecord,
   type RelatedLead,
 } from './api.ts'
-import { ApiError, firstFailure } from './http.ts'
+import { ApiError, firstFailure, ShownError } from './http.ts'
 import {
   actorLabel,
   describeEvent,
@@ -437,7 +437,7 @@ export function LeadDetail({ leadId, currentUserId, onSessionExpired }: LeadDeta
             }
           }}
           onRemove={(attachment) => run(() => removeAttachment(leadId, attachment.id))}
-          onRejected={(message) => setActionError(new Error(message))}
+          onRejected={(message) => setActionError(new ShownError(message))}
         />
       </div>
 

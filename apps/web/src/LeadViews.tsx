@@ -120,7 +120,7 @@ export function LeadViews({ views, current, openedId, savable, onOpen, onChanged
                 )}
               </button>
               {isSelected && view.canEdit && (
-                <Menu label="⋯" ariaLabel={`${view.name} options`} triggerClassName="view-tab-menu" align="start">
+                <Menu label="⋯" ariaLabel={translate('common', 'optionsFor', { name: view.name })} triggerClassName="view-tab-menu" align="start">
                   {(close) => (
                     <>
                       <button

@@ -4,9 +4,12 @@
  * `{name}` is a slot; an object is a plural, picked by `count`.
  */
 
+import { errorsEn } from './errors.en.ts'
+
 export type Message = string | ({ other: string } & Partial<Record<Intl.LDMLPluralRule, string>>)
 
 export const en = {
+  ...errorsEn,
   common: {
     loading: 'Loading…',
     save: 'Save',
@@ -20,6 +23,12 @@ export const en = {
     yourPassword: 'Your password',
     yes: 'Yes',
     no: 'No',
+    optionsFor: '{name} options',
+    needsNumber: '{label} needs a number.',
+    namedAdded: '{name} added.',
+    namedSaved: '{name} saved.',
+    sectionsOf: '{title} sections',
+    off: '(off)',
   },
   shell: {
     sections: 'Sections',
@@ -398,6 +407,7 @@ export const en = {
     discard: 'Discard draft',
     toNote: ", from the funnel's sender. Replies go to its reply-to address. Once sent it cannot be taken back.",
     gaveUp: 'Gave up after {count} attempts: {error}',
+    previewTitle: '{subject} email',
   },
   nextStep: {
     suggestedBy: 'Suggested by AI.',
@@ -591,6 +601,9 @@ export const en = {
     opField: 'A field: f.key:value, a,b, >=, <=',
     opHas: 'has:f.key, no:f.key, has:issues',
     helpExample: 'stage:"Phone screen"',
+    hours: { one: '{count} hour', other: '{count} hours' },
+    days: { one: '{count} day', other: '{count} days' },
+    weeks: { one: '{count} week', other: '{count} weeks' },
   },
   newLead: {
     title: 'New lead',
@@ -606,6 +619,8 @@ export const en = {
     adding: 'Adding…',
   },
   bookings: {
+    cancelledTag: '(cancelled)',
+    pastTag: '(past)',
     cancelConfirm: 'Cancel the {type} on {when}? The lead gets an email that removes it from their calendar.',
     copyLink: 'Copy {name} link',
     title: 'Meetings',
@@ -725,6 +740,8 @@ export const en = {
     onPage: 'On the page now',
     notOnPage: 'Not on the page',
     aiStopped: 'AI stopped here; a person answers',
+    alsoHere: 'Also here: {names}',
+    hasIt: '{name} has it',
   },
   chatSettings: {
     people: 'People only',
@@ -784,6 +801,7 @@ export const en = {
     callsADay: 'Calls a day for the whole team. {used} used so far today.',
     apiKeyStored: 'API key (stored; type to replace)',
     apiKeyOptional: 'API key (optional)',
+    limitReached: 'Today’s AI limit is reached.',
   },
   savedReplies: {
     title: 'Saved replies',
@@ -930,6 +948,8 @@ export const en = {
     sendInvite: 'Send this link to {email} by whatever channel you like. They set their own name and password with it.',
     sendReset: 'Send this link to {email}. Using it sets a new password and signs them out everywhere.',
     worksOnce: 'It works once, and expires {date}. It is not shown again.',
+    inviteLinkFor: 'Invite link for {email}',
+    resetLinkFor: 'Reset link for {email}',
   },
   reports: {
     last30: 'Last 30 days',
@@ -986,6 +1006,12 @@ export const en = {
     linearNote: 'Shared credit splits each lead evenly across its visits.',
     fieldIn: '{field} in {stage}',
     noneIn: 'No leads in {stage} yet.',
+    title: 'Reports',
+    titleOf: 'Reports: {funnel}',
+    between: '{from} to {to} ({zone})',
+    part: '(part)',
+    within90: '90% within',
+    waitingFor: '{count} for {span}',
   },
   status: {
     backups: 'Backups',
@@ -1020,6 +1046,9 @@ export const en = {
     lastBackup: 'Last backup {when}.',
     lastFailed: 'The last backup, {when}, failed: {error}',
     unknownError: 'unknown error',
+    isOut: 'Version {version} is out.',
+    upToDate: 'Up to date.',
+    failedLast: 'failed last time',
   },
   backups: {
     title: 'Backups',
@@ -1086,6 +1115,8 @@ export const en = {
       "Changes to this server's setup, API keys and lead exports, newest first. Kept for a year. Lead edits are on each lead's timeline.",
     none: 'Nothing has changed yet.',
     older: 'Show older',
+    viaKey: 'via an API key',
+    viaApp: 'via a connected app',
   },
   unfiled: {
     email: 'Email',
@@ -1106,6 +1137,8 @@ export const en = {
     leadN: 'lead #{id}',
     fromWhen: 'From {from} · {when}',
     automatic: 'automatic',
+    noSubject: '(no subject)',
+    suggested: 'Leads with this sender’s address:',
   },
   install: {
     title: 'Install Philo',
@@ -1314,6 +1347,9 @@ export const en = {
     leadN: 'lead #{id}',
     plainMade: 'Plain text (made from the HTML)',
     plainTitle: '{title} plain text',
+    variables: 'Handlebars, rendered per lead. Available variables:',
+    variablesAfter: 'A variable that does not exist renders as nothing.',
+    previewTitle: '{title} preview',
   },
   intake: {
     intakeUrl: 'Intake URL',
@@ -1403,6 +1439,7 @@ export const en = {
     ariaFunnel: '{name} funnel',
     leadCount: { one: '{count} lead', other: '{count} leads' },
     spamShort: ', {count} in spam',
+    titleOf: '{name} funnel',
   },
   fieldsSettings: {
     tText: 'Text',
