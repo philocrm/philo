@@ -70,6 +70,8 @@ import {
   type GrantSubject,
   type IssuedTokens,
 } from './tokens.ts'
+import { translator, type TranslationKey } from '../i18n/catalog.ts'
+import { pickLanguage } from '../i18n/languages.ts'
 
 /**
  * Ceiling on an OAuth request body. A registration document is the largest
@@ -131,7 +133,7 @@ function redirectWithError(
 }
 
 type AuthorizeCheck =
-  | { kind: 'refuse'; message: string }
+  | { kind: 'refuse'; message: TranslationKey<'signIn'> }
   | { kind: 'redirect'; redirectUri: string; state: string | undefined; error: string; description: string }
   | { kind: 'ok'; client: RegisteredClient; request: ConsentRequest }
 
@@ -145,11 +147,11 @@ type AuthorizeCheck =
  */
 async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unknown>): Promise<AuthorizeCheck> {
   const clientId = field(params, 'client_id')
-  if (clientId === undefined) return { kind: 'refuse', message: 'The request did not name a client.' }
+  if (clientId === undefined) return { kind: 'refuse', message: 'noClient' }
 
   const client = await getClient(deps.tenant, clientId)
   if (client === undefined) {
-    return { kind: 'refuse', message: 'This application is not registered with Philo.' }
+    return { kind: 'refuse', message: 'notRegistered' }
   }
 
   const requested = field(params, 'redirect_uri')
@@ -158,7 +160,7 @@ async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unk
     // Permitted only when there is no ambiguity about what it would have been.
     const [only] = client.redirectUris
     if (only === undefined || client.redirectUris.length !== 1) {
-      return { kind: 'refuse', message: 'The request did not say where to send the response.' }
+      return { kind: 'refuse', message: 'noRedirect' }
     }
     redirectUri = only
   } else {
@@ -170,7 +172,7 @@ async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unk
       canonical === undefined ||
       !client.redirectUris.some((registered) => redirectUriMatches(canonical, registered))
     ) {
-      return { kind: 'refuse', message: 'This application asked to be sent somewhere it did not register.' }
+      return { kind: 'refuse', message: 'badRedirect' }
     }
     redirectUri = canonical
   }
@@ -191,7 +193,7 @@ async function checkAuthorizeRequest(deps: OAuthDeps, params: Record<string, unk
     (scope !== undefined && scope.length > MAX_SCOPE_LENGTH) ||
     (nonce !== undefined && nonce.length > MAX_NONCE_LENGTH)
   ) {
-    return { kind: 'refuse', message: 'The request was too large to process.' }
+    return { kind: 'refuse', message: 'tooLarge' }
   }
   if (field(params, 'response_type') !== 'code') {
     return fail('unsupported_response_type', 'Only the authorization code flow is supported.')
@@ -353,8 +355,9 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
   })
 
   routes.get('/authorize', async (c) => {
+    const language = pickLanguage(c.req.header('accept-language'))
     const check = await checkAuthorizeRequest(deps, c.req.query())
-    if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message), 400)
+    if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message, language), 400)
     if (check.kind === 'redirect') {
       return redirectWithError(c, check.redirectUri, check.state, check.error, check.description)
     }
@@ -365,14 +368,16 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
         clientName: check.client.clientName,
         clientUri: check.client.clientUri,
         passkeys: await hasPasskeys(deps.tenant.db),
+        language,
       }),
     )
   })
 
   routes.post('/authorize', async (c) => {
+    const language = pickLanguage(c.req.header('accept-language'))
     const body = await c.req.parseBody()
     const check = await checkAuthorizeRequest(deps, body)
-    if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message), 400)
+    if (check.kind === 'refuse') return c.html(renderAuthorizeError(check.message, language), 400)
     if (check.kind === 'redirect') {
       return redirectWithError(c, check.redirectUri, check.state, check.error, check.description)
     }
@@ -393,15 +398,16 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     const password = validatePassword(field(body, 'password'))
     const { throttle, hashGate } = deps.guards
 
-    const refuse = async (message: string, status: 400 | 401 | 409 | 429) =>
+    const refuse = async (message: TranslationKey<'signIn'>, status: 400 | 401 | 409 | 429) =>
       c.html(
         renderConsentPage({
           ...request,
           mode: await dialogMode(deps.tenant.db, request.clientId),
           clientName: check.client.clientName,
           clientUri: check.client.clientUri,
-          error: message,
+          error: translator(language)('signIn', message),
           email: email ?? undefined,
+          language,
           passkeys: await hasPasskeys(deps.tenant.db),
         }),
         status,
@@ -423,14 +429,15 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     }
 
     const issuer = deps.tenant.urls.publicBaseUrl
-    const page = (second: SecondStepPage, error?: string) =>
+    const page = (second: SecondStepPage, error?: TranslationKey<'signIn'>) =>
       renderConsentPage({
         ...request,
         mode,
         clientName: check.client.clientName,
         clientUri: check.client.clientUri,
         second,
-        error,
+        error: error === undefined ? undefined : translator(language)('signIn', error),
+        language,
       })
     const ticketFor = (userId: number, step: SecondStep) =>
       issueTicket(deps.signingKey, issuer, { userId, step, clientId: request.clientId })
@@ -455,7 +462,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       const account =
         ticket === undefined ? undefined : await userWithAccess(deps.tenant.db, ticket.userId, ROLES_ON_ACCOUNTS)
       if (ticket === undefined || account === undefined) {
-        return refuse('That sign-in took too long. Sign in again.', 401)
+        return refuse('tookTooLong', 401)
       }
       if (ticket.step === 'codes') return approve(account)
       const passkeyAnswer = passkeyResponse(body)
@@ -464,7 +471,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
         if ((await verifyPasskey(deps.tenant, challengeId, response, account.id)) === undefined) {
           const retry = page(
             { step: 'code', ticket: ticketToken, passkey: true },
-            'That passkey didn’t work. Try again.',
+            'passkeyRetry',
           )
           return c.html(retry, 401)
         }
@@ -474,13 +481,13 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       // Six digits are guessable without a limit: the same buckets as passwords, per account.
       const codeKey = `second:${account.id}`
       if (!(await waitOut(throttle.recordAttempt(codeKey), c.req.raw.signal))) {
-        return refuse('The request was cancelled. Try again.', 400)
+        return refuse('cancelled', 400)
       }
       const code = field(body, 'code') ?? ''
       if (ticket.step === 'code') {
         if ((await verifySecondFactor(deps.tenant.db, account.id, code)) === undefined) {
           const passkey = await hasPasskeys(deps.tenant.db, account.id)
-          return c.html(page({ step: 'code', ticket: ticketToken, passkey }, 'That code is not right.'), 401)
+          return c.html(page({ step: 'code', ticket: ticketToken, passkey }, 'wrongCode'), 401)
         }
         throttle.reset(codeKey)
         return approve(account)
@@ -488,8 +495,8 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       const confirmed = await confirmTotp(deps.tenant, account.id, code)
       if (!confirmed.ok) {
         const pending = await pendingTotp(deps.tenant.db, account, 'Philo')
-        if (pending === undefined) return refuse('That sign-in took too long. Sign in again.', 401)
-        return c.html(page({ step: 'enroll', ticket: ticketToken, ...pending }, 'That code is not right.'), 401)
+        if (pending === undefined) return refuse('tookTooLong', 401)
+        return c.html(page({ step: 'enroll', ticket: ticketToken, ...pending }, 'wrongCode'), 401)
       }
       throttle.reset(codeKey)
       return c.html(page({ step: 'codes', ticket: await ticketFor(account.id, 'codes'), codes: confirmed.value }))
@@ -500,12 +507,12 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     if (passkeyOnly !== undefined) {
       const ipKey = `ip:${clientKey(c, deps.trustProxy)}`
       if (!(await waitOut(throttle.recordAttempt(ipKey), c.req.raw.signal))) {
-        return refuse('The request was cancelled. Try again.', 400)
+        return refuse('cancelled', 400)
       }
       const userId = await verifyPasskey(deps.tenant, passkeyOnly.challengeId, passkeyOnly.response, null)
       const account =
         userId === undefined ? undefined : await userWithAccess(deps.tenant.db, userId, ROLES_ON_ACCOUNTS)
-      if (account === undefined) return refuse('That passkey didn’t work here. Sign in with your password.', 401)
+      if (account === undefined) return refuse('passkeyRefused', 401)
       throttle.reset(ipKey)
       return approve(account)
     }
@@ -513,21 +520,21 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     if (field(body, 'setup') !== undefined) {
       // Decided by the server's state, not the form: a setup POST to an
       // instance that has an account is refused, whatever the page said.
-      if (mode !== 'setup') return refuse('This instance already has an account. Sign in instead.', 409)
+      if (mode !== 'setup') return refuse('alreadySetUp', 409)
 
       // Every attempt counts while the window is open, not only failures —
       // there is no account to lock anyone out of, and the first success
       // closes the window for good.
       const setupKey = `setup:${clientKey(c, deps.trustProxy)}`
       if (!(await waitOut(throttle.recordAttempt(setupKey), c.req.raw.signal))) {
-        return refuse('The request was cancelled. Try again.', 400)
+        return refuse('cancelled', 400)
       }
 
-      if (email === undefined) return refuse('Enter a valid email address.', 400)
-      if (password === undefined) return refuse('Choose a longer password.', 400)
+      if (email === undefined) return refuse('badEmail', 400)
+      if (password === undefined) return refuse('longerPassword', 400)
       if (!hashGate.tryAcquire()) {
         c.header('Retry-After', '1')
-        return refuse('Philo is busy. Try again.', 429)
+        return refuse('busy', 429)
       }
       let passwordHash: string
       try {
@@ -538,7 +545,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       const rawName = field(body, 'name')?.trim()
       const name = rawName === undefined || rawName === '' ? null : rawName.slice(0, MAX_NAME_LENGTH)
       const created = await createFirstUser(deps.tenant, { email, passwordHash, name })
-      if (created === undefined) return refuse('This instance already has an account. Sign in instead.', 409)
+      if (created === undefined) return refuse('alreadySetUp', 409)
       return approve(created)
     }
 
@@ -552,11 +559,11 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     const stillThere = await waitOut(Math.max(ipWait, emailWait), c.req.raw.signal)
 
     if (!stillThere || email === undefined || password === undefined) {
-      return refuse('That email or password is not right.', 401)
+      return refuse('wrongPassword', 401)
     }
     if (!hashGate.tryAcquire()) {
       c.header('Retry-After', '1')
-      return refuse('Philo is busy checking other sign-ins. Try again.', 429)
+      return refuse('busyChecking', 429)
     }
 
     let account: SessionUser | undefined
@@ -565,7 +572,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
     } finally {
       hashGate.release()
     }
-    if (account === undefined) return refuse('That email or password is not right.', 401)
+    if (account === undefined) return refuse('wrongPassword', 401)
 
     throttle.reset(ipKey)
     if (emailKey !== undefined) throttle.reset(emailKey)

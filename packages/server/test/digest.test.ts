@@ -111,6 +111,25 @@ describe('the email', () => {
     expect(html).toContain('overdue')
   })
 
+  it('speaks the recipient’s own language — ADR-0040', () => {
+    const { subject, html } = renderDigestEmail(
+      {
+        items: [
+          { id: 4, name: null, email: null, phone: null, funnelName: 'Drivers', stageName: 'New', at: '2026-12-08', note: null, overdue: true },
+        ],
+        total: 1,
+        overdue: 1,
+      },
+      'https://philo.example.com/',
+      '',
+      'es',
+    )
+    expect(subject).toBe('1 seguimiento pendiente (1 atrasado)')
+    expect(html).toContain('Contacto 4')
+    expect(html).toContain('Abrir la lista de seguimientos')
+    expect(formatNextStepAt('2026-12-08', 'es')).toBe('mar, 8 dic')
+  })
+
   it('formats the stored wall-clock value as written', () => {
     expect(formatNextStepAt('2026-12-08')).toBe('Tue, Dec 8')
     expect(formatNextStepAt('2026-12-08T14:05')).toBe('Tue, Dec 8, 2:05 PM')

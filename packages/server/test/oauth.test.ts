@@ -355,6 +355,26 @@ describe('oauth authorize', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store')
   })
 
+  it('speaks the browser’s language before anyone is signed in — ADR-0040', async () => {
+    const testApp = await createTestApp()
+    await setupAdmin(testApp)
+    const client = await register(testApp)
+    const { challenge } = pkce()
+
+    const res = await testApp.app.request(`/oauth/authorize?${authorizeQuery(client, challenge)}`, {
+      headers: { 'accept-language': 'es-MX,es;q=0.9,en;q=0.5' },
+    })
+    const body = await res.text()
+    expect(body).toContain('<html lang="es">')
+    expect(body).toContain('Contraseña')
+    expect(body).toContain('Example Connector')
+
+    const refused = await testApp.app.request('/oauth/authorize?response_type=code', {
+      headers: { 'accept-language': 'es' },
+    })
+    expect(await refused.text()).toContain('La solicitud no indicó ninguna aplicación.')
+  })
+
   it('caps the name and URI a client registered for itself', async () => {
     const testApp = await createTestApp()
     await setupAdmin(testApp)

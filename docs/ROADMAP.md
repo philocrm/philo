@@ -422,7 +422,7 @@ analytics across sites, an AI voice agent that pre-screens new leads by phone.
 - [x] 18.2 Upgrade check that runs migrations safely, and a health page
 - [x] 18.3 Passkeys and TOTP
 - [x] 18.4 Audit log of admin and settings changes
-- [ ] 18.5 Translations (ADR-0040; 18.5a helper, languages and settings screens, 18.5b leads screens, 18.5c settings, desk, reports and funnel settings screens, 18.5d pages leads see (form, booking page and emails, chat widget) done)
+- [x] 18.5 Translations (ADR-0040): PWA screens, pages leads see, sign-in pages and the daily digest, in English and Spanish
 
 Hosted: SSO and SCIM, point-in-time restore, custom domains.
 

@@ -1,6 +1,8 @@
 import { html, raw } from 'hono/html'
 import type { HtmlEscapedString } from 'hono/utils/html'
 import { MIN_PASSWORD_LENGTH } from '../auth/password.ts'
+import { translator, type Translate, type TranslationKey } from '../i18n/catalog.ts'
+import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 
 /** What `html` yields — synchronous unless an interpolated value is a promise. */
 type Html = HtmlEscapedString | Promise<HtmlEscapedString>
@@ -41,6 +43,8 @@ export interface ConsentPage extends ConsentRequest {
   second?: SecondStepPage | undefined
   /** Whether anyone here has a passkey, so the sign-in page offers one. */
   passkeys?: boolean | undefined
+  /** From the browser's Accept-Language: nobody is signed in yet — ADR-0040. */
+  language?: Language | undefined
 }
 
 export type SecondStepPage =
@@ -202,9 +206,9 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
     '<path d="M4 10 H96 L58 54 V92 L42 84 V54 Z" transform="translate(22 21.44) scale(0.56)" fill="#fff"/></svg>',
 )}`
 
-export function layout(title: Html | string, body: Html): Html {
+export function layout(title: Html | string, body: Html, language: Language = DEFAULT_LANGUAGE): Html {
   return html`<!doctype html>
-<html lang="en">
+<html lang="${language}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -229,9 +233,9 @@ export function layout(title: Html | string, body: Html): Html {
 }
 
 /** Filled in by the passkey script before it submits. */
-function passkeyFields(): Html {
+function passkeyFields(t: Translate): Html {
   return html`<input type="hidden" name="passkey" value="" /><input type="hidden" name="challenge_id" value="" />
-    <p class="notice" id="passkey-note" hidden>That passkey didn't work here. Try again, or use another way.</p>`
+    <p class="notice" id="passkey-note" hidden>${t('signIn', 'passkeyFailed')}</p>`
 }
 
 function hidden(name: string, value: string | undefined): Html | string {
@@ -273,37 +277,37 @@ function autofocus(page: ConsentPage, field: 'name' | 'email' | 'password'): Htm
  */
 export function renderConsentPage(page: ConsentPage): Html {
   if (page.second !== undefined) return renderSecondStep(page, page.second)
-  const name = page.clientName ?? 'An application'
+  const t = translator(page.language)
+  const name = page.clientName ?? t('signIn', 'anApplication')
   const heading =
     page.mode === 'setup'
-      ? 'Set up Philo'
+      ? t('signIn', 'setUpPhilo')
       : page.mode === 'signin'
-        ? 'Sign in to Philo'
-        : html`Connect ${name} to Philo`
+        ? t('signIn', 'signInToPhilo')
+        : t('signIn', 'connectApp', { name })
   const lede =
     page.mode === 'setup'
-      ? 'Create the account that runs this instance. You will use it to sign in from now on.'
+      ? t('signIn', 'setupLede')
       : page.mode === 'signin'
         ? ''
-        : 'Sign in to approve this connection.'
+        : t('signIn', 'consentLede')
   const setup = page.mode === 'setup'
   return layout(
-    page.mode === 'consent' ? 'Connect to Philo' : heading,
+    page.mode === 'consent' ? t('signIn', 'connectTitle') : heading,
     html`<div class="head">
         <h1>${heading}</h1>
         ${lede === '' ? '' : html`<p class="muted">${lede}</p>`}
       </div>
       ${page.mode === 'consent'
         ? html`<div class="grant">
-            <p><strong>${name}</strong> is asking for access to this Philo instance.</p>
+            <p><strong>${name}</strong> ${t('signIn', 'askingAccess')}</p>
             ${page.clientUri === null ? '' : html`<p class="muted"><code>${page.clientUri}</code></p>`}
             <ul>
-              <li>Read and write every lead, note, and stage</li>
-              <li>Everything else your account may do in Philo</li>
+              <li>${t('signIn', 'grantLeads')}</li>
+              <li>${t('signIn', 'grantRest')}</li>
             </ul>
             <p class="hint">
-              Approving sends it back to <code>${page.redirectUri}</code>. If you did not start this, close
-              this page.
+              ${t('signIn', 'sendsBackTo')} <code>${page.redirectUri}</code>. ${t('signIn', 'notYou')}
             </p>
           </div>`
         : ''}
@@ -316,12 +320,12 @@ export function renderConsentPage(page: ConsentPage): Html {
         ${setup
           ? html`${hidden('setup', '1')}
               <div class="field">
-                <label for="name">Your name (optional)</label>
+                <label for="name">${t('signIn', 'yourName')}</label>
                 <input id="name" name="name" type="text" autocomplete="name" ${autofocus(page, 'name')} />
               </div>`
           : ''}
         <div class="field">
-          <label for="email">Email</label>
+          <label for="email">${t('signIn', 'email')}</label>
           <input
             id="email"
             name="email"
@@ -333,7 +337,7 @@ export function renderConsentPage(page: ConsentPage): Html {
           />
         </div>
         <div class="field">
-          <label for="password">Password</label>
+          <label for="password">${t('signIn', 'password')}</label>
           <input
             id="password"
             name="password"
@@ -343,25 +347,30 @@ export function renderConsentPage(page: ConsentPage): Html {
             required
             ${autofocus(page, 'password')}
           />
-          ${setup ? html`<p class="hint" id="password-hint">At least ${MIN_PASSWORD_LENGTH} characters.</p>` : ''}
+          ${setup ? html`<p class="hint" id="password-hint">${t('signIn', 'minLength', { count: MIN_PASSWORD_LENGTH })}</p>` : ''}
         </div>
         <div class="actions">
           <button type="submit" class="primary" name="approve" value="1">
-            ${setup ? 'Create account' : page.mode === 'signin' ? 'Sign in' : 'Approve'}
+            ${setup
+              ? t('signIn', 'createAccount')
+              : page.mode === 'signin'
+                ? t('signIn', 'signIn')
+                : t('signIn', 'approve')}
           </button>
           ${page.mode === 'consent'
-            ? html`<button type="submit" name="deny" value="1" formnovalidate>Cancel</button>`
+            ? html`<button type="submit" name="deny" value="1" formnovalidate>${t('signIn', 'cancel')}</button>`
             : ''}
         </div>
       </form>
       ${!setup && page.passkeys === true
         ? html`<form method="post" action="/oauth/authorize" class="passkey-form">
-            ${requestFields(page)} ${passkeyFields()}
+            ${requestFields(page)} ${passkeyFields(t)}
             <div class="actions">
-              <button type="submit" data-passkey>Sign in with a passkey</button>
+              <button type="submit" data-passkey>${t('signIn', 'withPasskey')}</button>
             </div>
           </form>`
         : ''}`,
+    page.language,
   )
 }
 
@@ -386,6 +395,7 @@ function codeField(label: string, hint: string): Html {
  * password, so nothing typed so far is sent again.
  */
 function renderSecondStep(page: ConsentPage, second: SecondStepPage): Html {
+  const t = translator(page.language)
   const error = page.error === undefined ? '' : html`<p class="notice" role="alert">${page.error}</p>`
   const form = (fields: Html, button: string) => html`<form method="post" action="/oauth/authorize">
     ${requestFields(page)} ${hidden('ticket', second.ticket)} ${fields}
@@ -395,50 +405,50 @@ function renderSecondStep(page: ConsentPage, second: SecondStepPage): Html {
   </form>`
   if (second.step === 'code') {
     return layout(
-      'Two-step sign-in',
-      html`<div class="head"><h1>Two-step sign-in</h1></div>
+      t('signIn', 'twoStep'),
+      html`<div class="head"><h1>${t('signIn', 'twoStep')}</h1></div>
         ${error}
         ${second.passkey
           ? html`<form method="post" action="/oauth/authorize">
-              ${requestFields(page)} ${hidden('ticket', second.ticket)} ${passkeyFields()}
+              ${requestFields(page)} ${hidden('ticket', second.ticket)} ${passkeyFields(t)}
               <div class="actions">
-                <button type="submit" class="primary" data-passkey>Use a passkey</button>
+                <button type="submit" class="primary" data-passkey>${t('signIn', 'usePasskey')}</button>
               </div>
             </form>`
           : ''}
         ${form(
-          codeField(
-            'Code from your authenticator app',
-            'Lost your phone? Enter one of your recovery codes instead.',
-          ),
-          'Continue',
+          codeField(t('signIn', 'codeFromAuthenticator'), t('signIn', 'lostPhone')),
+          t('signIn', 'continue'),
         )}`,
+      page.language,
     )
   }
   if (second.step === 'enroll') {
     return layout(
-      'Set up two-step sign-in',
+      t('signIn', 'setUpTwoStep'),
       html`<div class="head">
-          <h1>Set up two-step sign-in</h1>
-          <p class="muted">This Philo needs a code from an authenticator app at each sign-in.</p>
+          <h1>${t('signIn', 'setUpTwoStep')}</h1>
+          <p class="muted">${t('signIn', 'needsCode')}</p>
         </div>
         ${error}
-        <p>Scan this with your authenticator app, or enter the key by hand.</p>
+        <p>${t('signIn', 'scan')}</p>
         <div class="qr">${raw(second.qrSvg)}</div>
         <p><code>${second.secret}</code></p>
-        ${form(codeField('Code from the app', 'Enter the 6-digit code the app shows now.'), 'Turn on')}`,
+        ${form(codeField(t('signIn', 'codeFromApp'), t('signIn', 'enterCode')), t('signIn', 'turnOn'))}`,
+      page.language,
     )
   }
   return layout(
-    'Save your recovery codes',
+    t('signIn', 'saveCodes'),
     html`<div class="head">
-        <h1>Save your recovery codes</h1>
-        <p class="muted">Each works once, if you lose your phone. They won't be shown again.</p>
+        <h1>${t('signIn', 'saveCodes')}</h1>
+        <p class="muted">${t('signIn', 'codesOnce')}</p>
       </div>
       <ul class="codes">
         ${second.codes.map((code) => html`<li><code>${code}</code></li>`)}
       </ul>
-      ${form(html``, 'I saved them, continue')}`,
+      ${form(html``, t('signIn', 'savedThem'))}`,
+    page.language,
   )
 }
 
@@ -448,12 +458,14 @@ function renderSecondStep(page: ConsentPage, second: SecondStepPage): Html {
  * registered. Redirecting either of those would make Philo an open redirector,
  * so the error stops here instead.
  */
-export function renderAuthorizeError(message: string): Html {
+export function renderAuthorizeError(message: TranslationKey<'signIn'>, language?: Language): Html {
+  const t = translator(language)
   return layout(
-    'Connection request refused',
-    html`<h1>Connection request refused</h1>
-      <p class="notice">${message}</p>
-      <p class="muted">Nothing was approved. You can close this page.</p>`,
+    t('signIn', 'refused'),
+    html`<h1>${t('signIn', 'refused')}</h1>
+      <p class="notice">${t('signIn', message)}</p>
+      <p class="muted">${t('signIn', 'nothingApproved')}</p>`,
+    language,
   )
 }
 
@@ -461,25 +473,30 @@ export function renderAuthorizeError(message: string): Html {
  * The page an invite or reset link opens — ADR-0012. An invite also asks for
  * a name; both set the password the person signs in with from then on.
  */
-export function renderLinkPage(page: { purpose: 'invite' | 'reset'; error?: string | undefined }): Html {
+export function renderLinkPage(page: {
+  purpose: 'invite' | 'reset'
+  error?: string | undefined
+  language?: Language | undefined
+}): Html {
+  const t = translator(page.language)
   const invite = page.purpose === 'invite'
-  const heading = invite ? 'Join Philo' : 'Choose a new password'
+  const heading = invite ? t('signIn', 'join') : t('signIn', 'newPassword')
   return layout(
     heading,
     html`<div class="head">
         <h1>${heading}</h1>
-        <p class="muted">${invite ? 'Set the name and password you will sign in with.' : 'You will sign in with it from now on.'}</p>
+        <p class="muted">${invite ? t('signIn', 'inviteLede') : t('signIn', 'resetLede')}</p>
       </div>
       ${page.error === undefined ? '' : html`<p class="notice" role="alert">${page.error}</p>`}
       <form method="post">
         ${invite
           ? html`<div class="field">
-              <label for="name">Your name (optional)</label>
+              <label for="name">${t('signIn', 'yourName')}</label>
               <input id="name" name="name" type="text" autocomplete="name" autofocus />
             </div>`
           : ''}
         <div class="field">
-          <label for="password">Password</label>
+          <label for="password">${t('signIn', 'password')}</label>
           <input
             id="password"
             name="password"
@@ -489,20 +506,23 @@ export function renderLinkPage(page: { purpose: 'invite' | 'reset'; error?: stri
             required
             ${invite ? '' : raw('autofocus')}
           />
-          <p class="hint" id="password-hint">At least ${MIN_PASSWORD_LENGTH} characters.</p>
+          <p class="hint" id="password-hint">${t('signIn', 'minLength', { count: MIN_PASSWORD_LENGTH })}</p>
         </div>
         <div class="actions">
-          <button type="submit">${invite ? 'Create account' : 'Set password'}</button>
+          <button type="submit">${invite ? t('signIn', 'createAccount') : t('signIn', 'setPassword')}</button>
         </div>
       </form>`,
+    page.language,
   )
 }
 
 /** A link that is unknown, used, expired or voided: one answer for all, so it says nothing about which. */
-export function renderLinkGone(): Html {
+export function renderLinkGone(language?: Language): Html {
+  const t = translator(language)
   return layout(
-    'Link no longer works',
-    html`<h1>This link no longer works</h1>
-      <p class="notice">It has expired or was already used. Ask an admin for a new one.</p>`,
+    t('signIn', 'linkGoneTitle'),
+    html`<h1>${t('signIn', 'linkGone')}</h1>
+      <p class="notice">${t('signIn', 'linkGoneBody')}</p>`,
+    language,
   )
 }

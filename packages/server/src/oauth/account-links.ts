@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { csrf } from 'hono/csrf'
 import { validatePassword } from '../auth/credentials.ts'
@@ -15,6 +15,8 @@ import { forgetDevices, revokeGrants } from '../users/service.ts'
 import { renderLinkGone, renderLinkPage } from './consent.ts'
 import { refuseFraming } from './framing.ts'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { translator } from '../i18n/catalog.ts'
+import { isLanguage, pickLanguage, type Language } from '../i18n/languages.ts'
 
 export interface AccountLinkDeps {
   tenant: PhiloTenantContext
@@ -27,6 +29,11 @@ export interface AccountLinkDeps {
  * of the built-in IdP. A GET only shows the form, so a mail scanner that
  * fetches the link spends nothing.
  */
+/** The person's own language if they chose one, else their browser's — ADR-0040. */
+function languageOf(c: Context, chosen?: Language): Language {
+  return chosen ?? pickLanguage(c.req.header('accept-language'))
+}
+
 export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
   const routes = new Hono()
 
@@ -39,23 +46,24 @@ export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
     c.res.headers.set('Referrer-Policy', 'no-referrer')
     c.res.headers.set('Cache-Control', 'no-store')
   })
-  routes.use('/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.html(renderLinkGone(), 400) }))
+  routes.use('/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.html(renderLinkGone(languageOf(c)), 400) }))
   routes.use('/*', csrf({ origin: new URL(deps.tenant.urls.publicBaseUrl).origin }))
 
   const usable = async (token: string) => {
     const link = await findUsableLink(deps.tenant.db, token)
     if (link === undefined) return undefined
     const [account] = await deps.tenant.db
-      .select({ disabledAt: users.disabledAt })
+      .select({ disabledAt: users.disabledAt, language: users.language })
       .from(users)
       .where(eq(users.id, link.userId))
-    return account === undefined || account.disabledAt !== null ? undefined : link
+    if (account === undefined || account.disabledAt !== null) return undefined
+    return { ...link, language: isLanguage(account.language) ? account.language : undefined }
   }
 
   routes.get('/:token', async (c) => {
     const link = await usable(c.req.param('token'))
-    if (link === undefined) return c.html(renderLinkGone(), 410)
-    return c.html(renderLinkPage({ purpose: link.purpose }))
+    if (link === undefined) return c.html(renderLinkGone(languageOf(c)), 410)
+    return c.html(renderLinkPage({ purpose: link.purpose, language: languageOf(c, link.language) }))
   })
 
   routes.post('/:token', async (c) => {
@@ -63,18 +71,22 @@ export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
     // Tokens cannot be guessed; the throttle bounds what a stranger can make
     // this server hash.
     const key = `link:${clientKey(c, deps.trustProxy)}`
-    if (!(await waitOut(deps.guards.throttle.recordAttempt(key), c.req.raw.signal))) return c.html(renderLinkGone(), 400)
+    if (!(await waitOut(deps.guards.throttle.recordAttempt(key), c.req.raw.signal))) {
+      return c.html(renderLinkGone(languageOf(c)), 400)
+    }
 
     const link = await usable(token)
-    if (link === undefined) return c.html(renderLinkGone(), 410)
+    if (link === undefined) return c.html(renderLinkGone(languageOf(c)), 410)
+    const language = languageOf(c, link.language)
+    const t = translator(language)
     const body = await c.req.parseBody()
     const password = validatePassword(body['password'])
     if (password === undefined) {
-      return c.html(renderLinkPage({ purpose: link.purpose, error: 'Choose a longer password.' }), 400)
+      return c.html(renderLinkPage({ purpose: link.purpose, error: t('signIn', 'longerPassword'), language }), 400)
     }
     if (!deps.guards.hashGate.tryAcquire()) {
       c.header('Retry-After', '1')
-      return c.html(renderLinkPage({ purpose: link.purpose, error: 'Philo is busy. Try again.' }), 429)
+      return c.html(renderLinkPage({ purpose: link.purpose, error: t('signIn', 'busy'), language }), 429)
     }
     let passwordHash: string
     try {
@@ -115,7 +127,7 @@ export function createAccountLinkRoutes(deps: AccountLinkDeps): Hono {
         return true
       }),
     )
-    if (!used) return c.html(renderLinkGone(), 410)
+    if (!used) return c.html(renderLinkGone(language), 410)
     deps.guards.throttle.reset(key)
     return c.redirect(deps.tenant.urls.appUrl, 302)
   })

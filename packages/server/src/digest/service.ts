@@ -9,6 +9,8 @@ import { isEmailConfigured, readEmailSettings } from '../email/settings.ts'
 import { smtpSender, type EmailSenderFactory } from '../email/transport.ts'
 import { isOverdue, nextStepCondition } from '../leads/next-step.ts'
 import { sendPushToUsers, type PushDeps } from '../push/service.ts'
+import { translator, type Translate } from '../i18n/catalog.ts'
+import { DEFAULT_LANGUAGE, isLanguage, type Language } from '../i18n/languages.ts'
 import {
   localClock,
   readDigestHour,
@@ -101,26 +103,30 @@ export async function digestRecipients(
   db: Executor,
   policy: AccessPolicy,
   now = new Date(),
-): Promise<{ id: number; email: string }[]> {
+): Promise<{ id: number; email: string; language: Language }[]> {
   return (await db
-    .select({ ...ACCOUNT_COLUMNS, followUpDigest: users.followUpDigest })
+    .select({ ...ACCOUNT_COLUMNS, followUpDigest: users.followUpDigest, language: users.language })
     .from(users)
     .orderBy(asc(users.id)))
     .filter((row) => row.followUpDigest && hasAccess(row, policy, now))
-    .map((row) => ({ id: row.id, email: row.email }))
+    .map((row) => ({
+      id: row.id,
+      email: row.email,
+      language: isLanguage(row.language) ? row.language : DEFAULT_LANGUAGE,
+    }))
 }
 
 /**
  * `Tue, Dec 8` or `Tue, Dec 8, 2:00 PM`: the stored wall-clock value, read
  * as written. Formatted in UTC so the server's own zone cannot shift it.
  */
-export function formatNextStepAt(at: string): string {
+export function formatNextStepAt(at: string, language: Language = DEFAULT_LANGUAGE): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(at)
   if (match === null) return at
   const [, year, month, day, hour, minute] = match
   const timed = hour !== undefined
   const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour ?? 0), Number(minute ?? 0)))
-  return date.toLocaleString('en-US', {
+  return date.toLocaleString(language === 'en' ? 'en-US' : language, {
     timeZone: 'UTC',
     weekday: 'short',
     month: 'short',
@@ -133,14 +139,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
+/** "3 follow-ups due (1 overdue)". */
+export function digestHeadline(due: DueFollowUps, t: Translate = translator()): string {
+  const head = t('digest', 'headline', { count: due.total })
+  return due.overdue === 0 ? head : `${head} ${t('digest', 'overdueCount', { count: due.overdue })}`
 }
 
-/** "3 follow-ups due (1 overdue)". */
-export function digestHeadline(due: DueFollowUps): string {
-  const head = `${plural(due.total, 'follow-up', 'follow-ups')} due`
-  return due.overdue === 0 ? head : `${head} (${due.overdue} overdue)`
+function titleOf(item: DueFollowUps['items'][number], t: Translate): string {
+  return item.name ?? item.email ?? item.phone ?? t('digest', 'lead', { id: item.id })
 }
 
 /** The app URL without trailing slashes. A loop rather than `/\/+$/`, which backtracks on a long run of slashes. */
@@ -155,12 +161,18 @@ function base(appUrl: string): string {
  * list for the people who use Philo, not a message to a lead. Everything from
  * a lead is escaped.
  */
-export function renderDigestEmail(due: DueFollowUps, appUrl: string, businessName: string): { subject: string; html: string } {
+export function renderDigestEmail(
+  due: DueFollowUps,
+  appUrl: string,
+  businessName: string,
+  language: Language = DEFAULT_LANGUAGE,
+): { subject: string; html: string } {
+  const t = translator(language)
   const root = base(appUrl)
   const rows = due.items
     .map((item) => {
-      const title = item.name ?? item.email ?? item.phone ?? `Lead ${item.id}`
-      const when = `${formatNextStepAt(item.at)}${item.overdue ? ' — overdue' : ''}`
+      const title = titleOf(item, t)
+      const when = `${formatNextStepAt(item.at, language)}${item.overdue ? ` — ${t('digest', 'overdue')}` : ''}`
       const note = item.note === null ? '' : `<br>${escapeHtml(item.note)}`
       return (
         `<li><a href="${root}/leads/${item.id}">${escapeHtml(title)}</a> · ${escapeHtml(item.funnelName)}, ` +
@@ -168,13 +180,12 @@ export function renderDigestEmail(due: DueFollowUps, appUrl: string, businessNam
       )
     })
     .join('\n')
-  const more = due.total > due.items.length ? `<p>And ${due.total - due.items.length} more.</p>` : ''
-  const subject = `${digestHeadline(due)}${businessName === '' ? '' : ` · ${businessName}`}`
+  const more = due.total > due.items.length ? `<p>${t('digest', 'more', { count: due.total - due.items.length })}</p>` : ''
+  const subject = `${digestHeadline(due, t)}${businessName === '' ? '' : ` · ${businessName}`}`
   const html =
-    `<p>${escapeHtml(digestHeadline(due))}.</p>\n<ul>\n${rows}\n</ul>\n${more}\n` +
-    `<p><a href="${root}${FOLLOW_UPS_PATH}">Open the follow-up list</a></p>\n` +
-    '<p style="color:#5b6672;font-size:12px">You get this once a day when something is due. ' +
-    'Turn it off under your account in Philo.</p>'
+    `<p>${escapeHtml(digestHeadline(due, t))}.</p>\n<ul>\n${rows}\n</ul>\n${more}\n` +
+    `<p><a href="${root}${FOLLOW_UPS_PATH}">${escapeHtml(t('digest', 'open'))}</a></p>\n` +
+    `<p style="color:#5b6672;font-size:12px">${escapeHtml(t('digest', 'footer'))}</p>`
   return { subject: escapeHtmlSubject(subject), html }
 }
 
@@ -203,12 +214,21 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
 
     const config = await readEmailSettings(db)
     if (isEmailConfigured(config)) {
-      const { subject, html } = renderDigestEmail(due, deps.tenant.urls.appUrl, config.businessName)
+      const emails = new Map<Language, { subject: string; html: string }>()
+      const emailIn = (language: Language) => {
+        let email = emails.get(language)
+        if (email === undefined) {
+          email = renderDigestEmail(due, deps.tenant.urls.appUrl, config.businessName, language)
+          emails.set(language, email)
+        }
+        return email
+      }
       const send = (deps.createSender ?? smtpSender)(config)
       // One message each: colleagues' addresses are not shared on a header,
       // and one refused address does not cost the others theirs.
       for (const recipient of recipients) {
         try {
+          const { subject, html } = emailIn(recipient.language)
           const { accepted } = await send({ to: [recipient.email], subject, html })
           if (accepted.length > 0) outcome.emailed += 1
         } catch (error: unknown) {
@@ -218,23 +238,32 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
     }
 
     if (deps.push !== undefined) {
-      const names = due.items
-        .slice(0, 3)
-        .map((item) => item.name ?? item.email ?? item.phone ?? `Lead ${item.id}`)
-        .join(', ')
-      const ids = new Set(recipients.map((recipient) => recipient.id))
-      await sendPushToUsers(
-        deps.push,
-        ids,
-        {
-          title: digestHeadline(due),
-          body: due.total > 3 ? `${names} and ${due.total - 3} more` : names,
-          navigate: `${base(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
-          tag: 'philo-follow-ups',
-        },
-        'follow-up digest',
-      )
-      outcome.pushedTo = ids.size
+      // One notification per language, each to the people who read it.
+      const byLanguage = new Map<Language, Set<number>>()
+      for (const recipient of recipients) {
+        const ids = byLanguage.get(recipient.language) ?? new Set<number>()
+        ids.add(recipient.id)
+        byLanguage.set(recipient.language, ids)
+      }
+      for (const [language, ids] of byLanguage) {
+        const t = translator(language)
+        const names = due.items
+          .slice(0, 3)
+          .map((item) => titleOf(item, t))
+          .join(', ')
+        await sendPushToUsers(
+          deps.push,
+          ids,
+          {
+            title: digestHeadline(due, t),
+            body: due.total > 3 ? t('digest', 'andMore', { names, count: due.total - 3 }) : names,
+            navigate: `${base(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
+            tag: 'philo-follow-ups',
+          },
+          'follow-up digest',
+        )
+      }
+      outcome.pushedTo = recipients.length
     }
   } catch (error: unknown) {
     console.error('follow-up digest failed', error)
