@@ -157,9 +157,10 @@ Every MVP feature shipped in `v0.1.0`: intake, leads and funnel, the PWA,
 push, email, API keys, MCP, and the OAuth server. `v0.2.0` makes the server
 headless, with `@philo/sdk` as the client the PWA and MCP use, and `v0.3.0`
 lets MCP clients create, update, reorder and delete pipeline stages. `v0.12.0`
-adds Postgres, S3 file storage and moving an install between them. Everything
-in [docs/ROADMAP.md](docs/ROADMAP.md) since then is on `main` and will ship in
-the next release. Run the latest release unless you want `main`, which `:edge`
+adds Postgres, S3 file storage and moving an install between them. `v0.13.0`
+adds everything in [docs/ROADMAP.md](docs/ROADMAP.md) since: Philo's own forms,
+follow-ups, booking links, website chat, the lead portal, reports, AI help,
+backups and Spanish. Run the latest release unless you want `main`, which `:edge`
 tracks.
 
 ## Naming

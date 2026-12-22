@@ -1,6 +1,6 @@
 {
   "name": "philo",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Self-hosted, single-tenant, agent-usable CRM",
   "license": "AGPL-3.0-only",
   "private": true,
