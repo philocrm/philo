@@ -1161,3 +1161,35 @@ export const auditEvents = sqliteTable(
   },
   (table) => [index('audit_events_created_idx').on(table.createdAt), index('audit_events_user_idx').on(table.userId)],
 )
+
+/**
+ * An authenticator app as a second factor — ADR-0039, roadmap 18.3. One per
+ * account. Unconfirmed until the person enters a code from it.
+ */
+export const totpFactors = sqliteTable('totp_factors', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** Base32, as the app reads it. Stored like the SMTP password: the database is the secret store. */
+  secret: text('secret').notNull(),
+  /** The last 30-second step a code was accepted for, so no code works twice. */
+  lastStep: integer('last_step'),
+  confirmedAt: timestamp('confirmed_at'),
+  createdAt: createdAt(),
+})
+
+/** One-time codes for when the authenticator is lost — ADR-0039. Stored hashed. */
+export const recoveryCodes = sqliteTable(
+  'recovery_codes',
+  {
+    id: id(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** sha256 of the code: random and long, so a fast hash is enough. */
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('recovery_codes_user_idx').on(table.userId)],
+)

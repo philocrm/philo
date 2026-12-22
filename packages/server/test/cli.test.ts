@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { listAudit } from '../src/audit/service.ts'
 import { runCli } from '../src/cli/main.ts'
+import { totpFactors, users } from '../src/db/schema.ts'
 import { ADMIN_EMAIL, TEST_PUBLIC_BASE_URL, cleanupTestApps, createTestApp, setupAdmin } from './support/app.ts'
 
 afterEach(async () => {
@@ -39,5 +41,20 @@ describe('philo reset-link', () => {
     expect((await run(['reset-link', 'nobody@example.com'], env)).code).toBe(1)
     expect((await run(['reset-link'], env)).code).toBe(2)
     expect((await run(['something-else', ADMIN_EMAIL], env)).code).toBe(2)
+  })
+})
+
+describe('philo reset-two-step', () => {
+  it('turns off an account’s two-step sign-in and logs it', async () => {
+    const testApp = await createTestApp()
+    await setupAdmin(testApp)
+    const [admin] = await testApp.db.select({ id: users.id }).from(users)
+    await testApp.db.insert(totpFactors).values({ userId: admin!.id, secret: 'JBSWY3DPEHPK3PXP', confirmedAt: new Date() })
+    const env = { ...testApp.env, PHILO_PUBLIC_BASE_URL: TEST_PUBLIC_BASE_URL }
+
+    expect((await run(['reset-two-step', ADMIN_EMAIL], env)).code).toBe(0)
+    expect(await testApp.db.select().from(totpFactors)).toEqual([])
+    expect((await listAudit(testApp.db)).map((entry) => entry.action)).toEqual(['philo reset-two-step'])
+    expect((await run(['reset-two-step', ADMIN_EMAIL], env)).code).toBe(1)
   })
 })

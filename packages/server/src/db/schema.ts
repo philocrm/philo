@@ -55,3 +55,5 @@ export const webChatMessages = tables.webChatMessages
 export const conversationClaims = tables.conversationClaims
 export const savedReplies = tables.savedReplies
 export const auditEvents = tables.auditEvents
+export const totpFactors = tables.totpFactors
+export const recoveryCodes = tables.recoveryCodes

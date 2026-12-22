@@ -40,6 +40,7 @@ const PG_TENANT_KEYS: Record<string, { primary?: string[]; uniques?: string[] }>
   settings: { primary: ['settings_tenant_key_pk'] },
   oauthClients: { primary: ['oauth_clients_tenant_client_pk'] },
   aiBriefs: { primary: ['ai_briefs_tenant_lead_pk'] },
+  totpFactors: { primary: ['totp_factors_tenant_user_pk'] },
   users: { uniques: ['users_tenant_email_idx', 'users_tenant_external_subject_idx'] },
 }
 

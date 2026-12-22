@@ -1272,3 +1272,35 @@ export const auditEvents = pgTable(
   },
   (table) => [index('audit_events_created_idx').on(table.createdAt), index('audit_events_user_idx').on(table.userId)],
 )
+
+/** An authenticator app as a second factor — ADR-0039; see the SQLite schema. */
+export const totpFactors = pgTable(
+  'totp_factors',
+  {
+    tenantId: tenantId(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    secret: text('secret').notNull(),
+    lastStep: integer('last_step'),
+    confirmedAt: timestamp('confirmed_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ name: 'totp_factors_tenant_user_pk', columns: [table.tenantId, table.userId] })],
+)
+
+/** One-time recovery codes — ADR-0039; see the SQLite schema. */
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [index('recovery_codes_user_idx').on(table.userId)],
+)

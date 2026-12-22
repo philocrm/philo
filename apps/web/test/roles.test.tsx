@@ -24,7 +24,11 @@ describe('a user-role session', () => {
 
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeDefined()
     const nav = screen.getByRole('navigation', { name: 'Settings sections' })
-    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Notifications', 'API keys'])
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Notifications',
+      'API keys',
+      'Two-step sign-in',
+    ])
   })
 
   it('leaves funnel configuration out of the switcher', async () => {

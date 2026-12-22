@@ -50,6 +50,7 @@ import {
 } from '../email/templates.ts'
 import type { EmailSenderFactory } from '../email/transport.ts'
 import { readJsonBody } from '../json-body.ts'
+import { hasSecondFactor, secondFactorRequired, setSecondFactorRequired } from '../auth/second-factor.ts'
 import { callModel, callsToday, type AiDeps } from '../ai/service.ts'
 import { readAiSettings, validateAiSettings, writeAiSettings, type AiSettings } from '../ai/settings.ts'
 import { isDigestHour, isTimezone, readSchedule, writeDigestHour, writeTimezone } from './zone.ts'
@@ -248,6 +249,25 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
     if (isBackupRunning(deps.tenant)) return c.json({ error: 'busy' }, 409)
     void runBackup(deps.tenant, { scheduled: false })
     return c.json({ backups: await backupsView() }, 202)
+  })
+
+  /**
+   * Whether everyone must use two-step sign-in — ADR-0039, roadmap 18.3. An
+   * admin turns it on only once their own is set up, so the switch can't lock
+   * out the person flipping it.
+   */
+  routes.get('/security', async (c) =>
+    c.json({ security: { requireSecondFactor: await secondFactorRequired(deps.tenant.db) } }),
+  )
+  routes.patch('/security', async (c) => {
+    const body = await readJsonBody(c)
+    const required = body?.['requireSecondFactor']
+    if (typeof required !== 'boolean') return c.json({ error: 'invalid_request' }, 400)
+    if (required && !(await hasSecondFactor(deps.tenant.db, currentUser(c).id))) {
+      return c.json({ error: 'enroll_first' }, 409)
+    }
+    await setSecondFactorRequired(deps.tenant.db, required)
+    return c.json({ security: { requireSecondFactor: required } })
   })
 
   /**

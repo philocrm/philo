@@ -30,6 +30,9 @@ import type {
   BackupSettingsPatch,
   ServerStatus,
   AuditEntry,
+  SecondFactorStatus,
+  TotpEnrollment,
+  SecuritySettings,
   ChatSettings,
   ChatSettingsPatch,
   ChatSummary,
@@ -942,6 +945,25 @@ export class PhiloClient {
     },
   }
 
+  /** Whether everyone must use two-step sign-in — ADR-0039. Admins. */
+  readonly securitySettings = {
+    get: async (signal?: AbortSignal): Promise<SecuritySettings> => {
+      const body = await this.#http.request<{ security: SecuritySettings }>(
+        'GET',
+        `${API}/settings/security`,
+        undefined,
+        signal,
+      )
+      return body.security
+    },
+
+    /** Turning it on needs your own second factor first (`enroll_first`). */
+    update: async (patch: SecuritySettings): Promise<SecuritySettings> => {
+      const body = await this.#http.request<{ security: SecuritySettings }>('PATCH', `${API}/settings/security`, patch)
+      return body.security
+    },
+  }
+
   /** Scheduled backups — ADR-0039. Admins. */
   readonly backupSettings = {
     get: async (signal?: AbortSignal): Promise<BackupSettings> => {
@@ -1245,6 +1267,11 @@ export class PhiloClient {
 
     /** Built-in IdP only. Using the link sets a new password and signs the account out everywhere. */
     resetLink: (id: number): Promise<ResetLink> => this.#http.request('POST', `${API}/users/${id}/reset-link`, {}),
+
+    /** Turns off someone's two-step sign-in, when their phone and recovery codes are lost. Admins. */
+    resetSecondFactor: async (id: number): Promise<void> => {
+      await this.#http.request('DELETE', `${API}/users/${id}/second-factor`)
+    },
   }
 
   /** Your own account. */
@@ -1262,6 +1289,51 @@ export class PhiloClient {
     /** Built-in IdP only. Signs out your other sessions and voids any pending reset link. */
     changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
       await this.#http.request('POST', `${API}/account/password`, { currentPassword, newPassword })
+    },
+
+    /** Two-step sign-in — ADR-0039. Built-in IdP only. */
+    secondFactor: {
+      get: async (signal?: AbortSignal): Promise<SecondFactorStatus> => {
+        const body = await this.#http.request<{ secondFactor: SecondFactorStatus }>(
+          'GET',
+          `${API}/account/second-factor`,
+          undefined,
+          signal,
+        )
+        return body.secondFactor
+      },
+
+      /** Starts setting up an authenticator app; it counts once `confirmTotp` sees a code. */
+      startTotp: async (currentPassword: string): Promise<TotpEnrollment> => {
+        const body = await this.#http.request<{ totp: TotpEnrollment }>('POST', `${API}/account/second-factor/totp`, {
+          currentPassword,
+        })
+        return body.totp
+      },
+
+      /** Returns the recovery codes, shown this once. */
+      confirmTotp: async (code: string): Promise<string[]> => {
+        const body = await this.#http.request<{ recoveryCodes: string[] }>(
+          'POST',
+          `${API}/account/second-factor/totp/confirm`,
+          { code },
+        )
+        return body.recoveryCodes
+      },
+
+      /** New recovery codes for a code from the app; the old ones stop working. */
+      regenerateRecoveryCodes: async (code: string): Promise<string[]> => {
+        const body = await this.#http.request<{ recoveryCodes: string[] }>(
+          'POST',
+          `${API}/account/second-factor/recovery-codes`,
+          { code },
+        )
+        return body.recoveryCodes
+      },
+
+      remove: async (code: string): Promise<void> => {
+        await this.#http.request('POST', `${API}/account/second-factor/remove`, { code })
+      },
     },
   }
 

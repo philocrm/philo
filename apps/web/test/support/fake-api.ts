@@ -187,6 +187,9 @@ export interface FakeApi {
   rolesManagedByIdp: boolean
   /** The signed-in user's password, which the account routes check. */
   password: string
+  /** Two-step sign-in — ADR-0039. The fake accepts code `123456` and recovery code `aaaaa-bbbbb`. */
+  secondFactor: { totp: boolean; recoveryCodesLeft: number; required: boolean; pending: boolean }
+  secondFactorIds: number[]
   /** Every invite or reset link the fake handed out — the server keeps only their hashes. */
   links: string[]
   /** The instance's time zone — ADR-0017. */
@@ -1891,7 +1894,12 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
   const isAdmin = me.role === 'admin'
 
   if (path === '/api/v1/users' && method === 'GET') {
-    return jsonResponse(200, { users: api.people, invites: api.builtInIdp, rolesManagedByIdp: api.rolesManagedByIdp })
+    return jsonResponse(200, {
+      users: api.people,
+      invites: api.builtInIdp,
+      rolesManagedByIdp: api.rolesManagedByIdp,
+      secondFactorIds: api.secondFactorIds,
+    })
   }
   if (path.startsWith('/api/v1/users') && !isAdmin) return jsonResponse(403, { error: 'admin_required' })
   if (path === '/api/v1/users' && method === 'POST') {
@@ -1980,6 +1988,53 @@ function handlePeople(api: FakeApi, method: string, path: string, body: unknown)
     const row = api.people.find((person) => person.id === me.id)
     if (row !== undefined) Object.assign(row, { name, email: email ?? me.email })
     return jsonResponse(200, account())
+  }
+  const secondFactorMatch = /^\/api\/v1\/users\/(\d+)\/second-factor$/.exec(path)
+  if (secondFactorMatch !== null && method === 'DELETE') {
+    api.secondFactorIds = api.secondFactorIds.filter((id) => id !== Number(secondFactorMatch[1]))
+    return new Response(null, { status: 204 })
+  }
+  if (path.startsWith('/api/v1/account/second-factor') && !api.builtInIdp) {
+    return jsonResponse(409, { error: 'managed_by_idp' })
+  }
+  const factor = api.secondFactor
+  const recovery = Array.from({ length: 10 }, (_, index) => `code${index}-xxxxx`)
+  if (path === '/api/v1/account/second-factor' && method === 'GET') {
+    const { pending: _pending, ...shown } = factor
+    return jsonResponse(200, { secondFactor: shown })
+  }
+  if (path === '/api/v1/account/second-factor/totp' && method === 'POST') {
+    if (payload['currentPassword'] !== api.password) return jsonResponse(400, { error: 'wrong_password' })
+    factor.pending = true
+    return jsonResponse(201, {
+      totp: { secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Philo:you', qrSvg: '<svg aria-label="QR code"></svg>' },
+    })
+  }
+  if (path === '/api/v1/account/second-factor/totp/confirm' && method === 'POST') {
+    if (!factor.pending) return jsonResponse(409, { error: 'not_started' })
+    if (!fakeCodeOk(payload['code'])) return jsonResponse(400, { error: 'wrong_code' })
+    Object.assign(factor, { totp: true, pending: false, recoveryCodesLeft: 10 })
+    return jsonResponse(200, { recoveryCodes: recovery })
+  }
+  if (path === '/api/v1/account/second-factor/recovery-codes' && method === 'POST') {
+    if (!fakeCodeOk(payload['code'])) return jsonResponse(400, { error: 'wrong_code' })
+    factor.recoveryCodesLeft = 10
+    return jsonResponse(200, { recoveryCodes: recovery })
+  }
+  if (path === '/api/v1/account/second-factor/remove' && method === 'POST') {
+    if (factor.required) return jsonResponse(409, { error: 'required' })
+    if (!fakeCodeOk(payload['code'])) return jsonResponse(400, { error: 'wrong_code' })
+    Object.assign(factor, { totp: false, recoveryCodesLeft: 0 })
+    return new Response(null, { status: 204 })
+  }
+  if (path === '/api/v1/settings/security' && method === 'GET') {
+    return jsonResponse(200, { security: { requireSecondFactor: factor.required } })
+  }
+  if (path === '/api/v1/settings/security' && method === 'PATCH') {
+    const required = payload['requireSecondFactor'] === true
+    if (required && !factor.totp) return jsonResponse(409, { error: 'enroll_first' })
+    factor.required = required
+    return jsonResponse(200, { security: { requireSecondFactor: required } })
   }
   if (path === '/api/v1/account/password' && method === 'POST') {
     if (!api.builtInIdp) return jsonResponse(409, { error: 'managed_by_idp' })
@@ -2871,6 +2926,8 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     builtInIdp: true,
     rolesManagedByIdp: false,
     password: TEST_PASSWORD,
+    secondFactor: { totp: false, recoveryCodesLeft: 0, required: false, pending: false },
+    secondFactorIds: [],
     links: [],
     timezone: 'UTC',
     digestHour: 8,
@@ -2920,4 +2977,9 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
   })
 
   return api
+}
+
+/** The fake's authenticator code and recovery code. */
+function fakeCodeOk(code: unknown): boolean {
+  return code === '123456' || code === 'aaaaa-bbbbb'
 }

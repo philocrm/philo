@@ -14,6 +14,14 @@ import {
 import { ROLES_ON_ACCOUNTS, userWithAccess } from '../auth/access.ts'
 import { bearerToken } from '../auth/middleware.ts'
 import { hashPassword } from '../auth/password.ts'
+import {
+  confirmTotp,
+  hasSecondFactor,
+  pendingTotp,
+  secondFactorRequired,
+  startTotp,
+  verifySecondFactor,
+} from '../auth/second-factor.ts'
 import type { AuthGuards } from '../auth/routes.ts'
 import { waitOut } from '../auth/rate-limit.ts'
 import type { SessionUser } from '../auth/session.ts'
@@ -27,7 +35,14 @@ import {
   clientSecretMatches,
   type RegisteredClient,
 } from './clients.ts'
-import { renderAuthorizeError, renderConsentPage, type ConsentPage, type ConsentRequest } from './consent.ts'
+import {
+  renderAuthorizeError,
+  renderConsentPage,
+  type ConsentPage,
+  type ConsentRequest,
+  type SecondStepPage,
+} from './consent.ts'
+import { issueTicket, readTicket, type SecondStep } from './second-step.ts'
 import { FIRST_PARTY_CLIENT_ID } from './first-party.ts'
 import { refuseFraming } from './framing.ts'
 import {
@@ -387,6 +402,65 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
       return c.redirect(url.toString(), 302)
     }
 
+    const issuer = deps.tenant.urls.publicBaseUrl
+    const page = (second: SecondStepPage, error?: string) =>
+      renderConsentPage({
+        ...request,
+        mode,
+        clientName: check.client.clientName,
+        clientUri: check.client.clientUri,
+        second,
+        error,
+      })
+    const ticketFor = (userId: number, step: SecondStep) =>
+      issueTicket(deps.signingKey, issuer, { userId, step, clientId: request.clientId })
+    /** After a right password: the second factor, setting one up, or straight in — ADR-0039. */
+    const afterPassword = async (account: SessionUser) => {
+      if (await hasSecondFactor(deps.tenant.db, account.id)) {
+        return c.html(page({ step: 'code', ticket: await ticketFor(account.id, 'code') }))
+      }
+      if (await secondFactorRequired(deps.tenant.db)) {
+        const started = await startTotp(deps.tenant, account, 'Philo')
+        if (started.ok) {
+          return c.html(page({ step: 'enroll', ticket: await ticketFor(account.id, 'enroll'), ...started.value }))
+        }
+      }
+      return approve(account)
+    }
+
+    const ticketToken = field(body, 'ticket')
+    if (ticketToken !== undefined) {
+      const ticket = await readTicket(deps.signingKey, issuer, ticketToken, request.clientId)
+      const account =
+        ticket === undefined ? undefined : await userWithAccess(deps.tenant.db, ticket.userId, ROLES_ON_ACCOUNTS)
+      if (ticket === undefined || account === undefined) {
+        return refuse('That sign-in took too long. Sign in again.', 401)
+      }
+      if (ticket.step === 'codes') return approve(account)
+
+      // Six digits are guessable without a limit: the same buckets as passwords, per account.
+      const codeKey = `second:${account.id}`
+      if (!(await waitOut(throttle.recordAttempt(codeKey), c.req.raw.signal))) {
+        return refuse('The request was cancelled. Try again.', 400)
+      }
+      const code = field(body, 'code') ?? ''
+      if (ticket.step === 'code') {
+        if ((await verifySecondFactor(deps.tenant.db, account.id, code)) === undefined) {
+          return c.html(page({ step: 'code', ticket: ticketToken }, 'That code is not right.'), 401)
+        }
+        throttle.reset(codeKey)
+        return approve(account)
+      }
+      const confirmed = await confirmTotp(deps.tenant, account.id, code)
+      if (!confirmed.ok) {
+        const pending = await pendingTotp(deps.tenant.db, account, 'Philo')
+        if (pending === undefined) return refuse('That sign-in took too long. Sign in again.', 401)
+        return c.html(page({ step: 'enroll', ticket: ticketToken, ...pending }, 'That code is not right.'), 401)
+      }
+      throttle.reset(codeKey)
+      return c.html(page({ step: 'codes', ticket: await ticketFor(account.id, 'codes'), codes: confirmed.value }))
+    }
+
     if (field(body, 'setup') !== undefined) {
       // Decided by the server's state, not the form: a setup POST to an
       // instance that has an account is refused, whatever the page said.
@@ -446,7 +520,7 @@ export function createOAuthRoutes(deps: OAuthDeps): Hono {
 
     throttle.reset(ipKey)
     if (emailKey !== undefined) throttle.reset(emailKey)
-    return approve(account)
+    return afterPassword(account)
   })
 
   routes.post('/token', async (c) => {

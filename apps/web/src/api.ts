@@ -46,6 +46,9 @@ import {
   type BackupSettingsPatch,
   type ServerStatus,
   type AuditEntry,
+  type SecondFactorStatus,
+  type TotpEnrollment,
+  type SecuritySettings,
   type ChatSettings,
   type ChatSettingsPatch,
   type Chat,
@@ -117,6 +120,9 @@ export type {
   BackupSettings,
   ServerStatus,
   AuditEntry,
+  SecondFactorStatus,
+  TotpEnrollment,
+  SecuritySettings,
   ChatSettings,
   Chat,
   ChatMessage,
@@ -928,6 +934,12 @@ const PEOPLE_MESSAGES: Record<string, string> = {
   invalid_password: `A new password needs at least ${MIN_PASSWORD_LENGTH} characters.`,
   busy: 'The server is busy. Wait a moment and try again.',
   admin_required: 'Only an admin can change this.',
+  wrong_code: 'That code is not right. Use the newest code from the app, or a recovery code.',
+  already_enrolled: 'Two-step sign-in is already on.',
+  not_started: 'Start again: the setup expired.',
+  not_enrolled: 'Two-step sign-in is off.',
+  required: 'An admin requires two-step sign-in, so it stays on.',
+  enroll_first: 'Turn on two-step sign-in for yourself first, so this can’t lock you out.',
 }
 
 export function peopleErrorMessage(error: unknown): string {
@@ -966,6 +978,39 @@ export function fetchAccount(signal?: AbortSignal): Promise<Account> {
 
 export function updateAccount(patch: AccountPatch): Promise<Account> {
   return philo.account.update(patch)
+}
+
+/** Two-step sign-in — ADR-0039. */
+export function fetchSecondFactor(signal?: AbortSignal): Promise<SecondFactorStatus> {
+  return philo.account.secondFactor.get(signal)
+}
+
+export function startTotp(currentPassword: string): Promise<TotpEnrollment> {
+  return philo.account.secondFactor.startTotp(currentPassword)
+}
+
+export function confirmTotp(code: string): Promise<string[]> {
+  return philo.account.secondFactor.confirmTotp(code)
+}
+
+export function regenerateRecoveryCodes(code: string): Promise<string[]> {
+  return philo.account.secondFactor.regenerateRecoveryCodes(code)
+}
+
+export function removeSecondFactor(code: string): Promise<void> {
+  return philo.account.secondFactor.remove(code)
+}
+
+export function fetchSecuritySettings(signal?: AbortSignal): Promise<SecuritySettings> {
+  return philo.securitySettings.get(signal)
+}
+
+export function updateSecuritySettings(patch: SecuritySettings): Promise<SecuritySettings> {
+  return philo.securitySettings.update(patch)
+}
+
+export function resetSecondFactor(id: number): Promise<void> {
+  return philo.users.resetSecondFactor(id)
 }
 
 export function changePassword(currentPassword: string, newPassword: string): Promise<void> {

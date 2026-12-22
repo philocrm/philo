@@ -5,6 +5,7 @@ import {
   issueResetLink,
   peopleErrorMessage,
   reinvitePerson,
+  resetSecondFactor,
   updatePerson,
   MAX_PERSON_NAME_LENGTH,
   type PeopleList,
@@ -135,6 +136,13 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
     void run(async () => {
       const reset = await issueResetLink(person.id)
       setLink({ purpose: 'reset', email: person.email, url: reset.resetUrl, expiresAt: reset.expiresAt })
+    })
+  }
+
+  function handleResetSecondFactor(person: Person) {
+    void run(async () => {
+      await resetSecondFactor(person.id)
+      people.refresh()
     })
   }
 
@@ -271,6 +279,16 @@ export function People({ currentUserId, onSessionExpired }: PeopleProps) {
                               onClick={() => handleReset(person)}
                             >
                               Reset link
+                            </button>
+                          )}
+                          {list.secondFactorIds.includes(person.id) && (
+                            <button
+                              type="button"
+                              aria-label={`Turn off two-step sign-in for ${label}`}
+                              disabled={busy}
+                              onClick={() => handleResetSecondFactor(person)}
+                            >
+                              Turn off two-step
                             </button>
                           )}
                           {person.status === 'disabled' ? (

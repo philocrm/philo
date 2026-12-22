@@ -676,6 +676,17 @@ docker exec philo philo reset-link you@example.com
 Outside the container, `node packages/server/dist/cli.js reset-link you@example.com`
 with the same `PHILO_DATA_DIR` and `PHILO_PUBLIC_BASE_URL` as the server.
 
+Two-step sign-in (Settings → Two-step sign-in) adds a code from an authenticator
+app after the password, with ten one-time recovery codes. An admin can require
+it for everyone once their own is on, and can turn off someone's under Settings
+→ People. The only admin, with neither phone nor recovery codes, runs:
+
+```sh
+docker exec philo philo reset-two-step you@example.com
+```
+
+and the change goes in the audit log (Settings → Audit log).
+
 There is no forms UI in the MVP, so the boot log is the only place a form key is
 shown. It is an identifier and not a credential — the form that posts to it
 lives in a visitor's browser, so it is public by construction. If one leaks to a

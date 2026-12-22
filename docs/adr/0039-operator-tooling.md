@@ -71,10 +71,28 @@ The tools self-hosted peers ship set the bar:
 
 ### 18.3 Passkeys and TOTP
 
-- WebAuthn passkeys as a second factor or a password replacement; TOTP as a
-  second factor with one-time recovery codes. Admins can require a second
-  factor for everyone. Accounts signed in through the operator's identity
-  provider are left to that provider.
+- Built in two parts: an authenticator app (TOTP) with recovery codes
+  first, then WebAuthn passkeys as a second factor or a password
+  replacement. Accounts signed in through the operator's identity provider
+  never reach Philo's dialog, so they are left to that provider.
+- TOTP is RFC 6238 with every app's defaults (SHA-1, 6 digits, 30 seconds),
+  one step of drift either way, and no code accepted twice: the last step
+  used is claimed with a conditional update. The secret is stored like the
+  SMTP password, since the database is already the secret store; ten
+  recovery codes are stored as sha256 (random and long, so a slow hash adds
+  nothing) and each works once.
+- The dialog asks for the code after a right password. What carries the
+  person between the two steps is a ticket signed with the instance's own
+  OIDC key, valid ten minutes and bound to the client being signed in to, so
+  the password is never sent twice and no session table is needed. Code
+  attempts share the password throttle, per account.
+- Turning it on needs the password, so a stolen token can't lock the owner
+  out; turning it off or making new recovery codes needs a current code.
+  An admin can turn off someone else's; `philo reset-two-step <email>` does
+  it for the only admin.
+- An admin can require it for everyone, but only once their own is on.
+  Anyone without one then sets it up inside the sign-in dialog, before
+  getting in. Changes to a person's own factor go in the audit log.
 
 ### 18.4 Audit log
 

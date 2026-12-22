@@ -17,6 +17,7 @@ import { ChatSettings } from './ChatSettings.tsx'
 import { BackupSettings } from './BackupSettings.tsx'
 import { ServerStatus } from './ServerStatus.tsx'
 import { AuditLog } from './AuditLog.tsx'
+import { TwoStepSignIn } from './TwoStepSignIn.tsx'
 import { SavedReplies } from './SavedReplies.tsx'
 import { ApiKeys } from './ApiKeys.tsx'
 import { FunnelList } from './FunnelSettings.tsx'
@@ -48,6 +49,7 @@ export const SETTINGS_SECTIONS = {
   people: 'People',
   notifications: 'Notifications',
   'api-keys': 'API keys',
+  'two-step': 'Two-step sign-in',
   webhooks: 'Webhooks',
   'ad-opt-outs': 'Ad opt-outs',
   backups: 'Backups',
@@ -58,7 +60,7 @@ export const SETTINGS_SECTIONS = {
 export type SettingsSection = keyof typeof SETTINGS_SECTIONS
 
 /** A person's own sections: everything else here configures the instance, which is an admin's — ADR-0012. */
-export const OWN_SETTINGS_SECTIONS: readonly SettingsSection[] = ['notifications', 'api-keys']
+export const OWN_SETTINGS_SECTIONS: readonly SettingsSection[] = ['notifications', 'api-keys', 'two-step']
 
 function settingsNav(isAdmin: boolean) {
   return Object.entries(SETTINGS_SECTIONS)
@@ -98,6 +100,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {allowed && showing === 'people' && <People currentUserId={currentUserId} onSessionExpired={onSessionExpired} />}
       {showing === 'notifications' && <PushNotifications onSessionExpired={onSessionExpired} />}
       {showing === 'api-keys' && <ApiKeys onSessionExpired={onSessionExpired} />}
+      {showing === 'two-step' && <TwoStepSignIn isAdmin={isAdmin} onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'webhooks' && <Webhooks onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'ad-opt-outs' && <AdOptOuts onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'backups' && <BackupSettings onSessionExpired={onSessionExpired} />}

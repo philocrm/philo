@@ -612,6 +612,15 @@ method + route pattern, the record from the path, and the body's top-level
 field names (never values). `GET /audit` reads it; a daily job prunes rows
 older than 365 days.
 
+Two-step sign-in (18.3): `src/auth/totp.ts` (RFC 6238) and
+`src/auth/second-factor.ts` (`totp_factors`, `recovery_codes`,
+`auth.require_second_factor`). After a right password the dialog
+(`oauth/routes.ts`) answers with a code step, or a set-up step when required,
+carrying a ticket from `oauth/second-step.ts`: a JWT signed with the OIDC key,
+ten minutes, bound to the client. Own factor under `/account/second-factor`;
+admins reset one with `DELETE /users/{id}/second-factor` or
+`philo reset-two-step <email>`.
+
 ## AI layer
 
 ADR-0033. Off by default. An admin points the instance at any

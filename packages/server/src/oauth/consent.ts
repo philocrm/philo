@@ -37,7 +37,14 @@ export interface ConsentPage extends ConsentRequest {
   error?: string | undefined
   /** Kept across a retry so a mistyped password does not clear the address too. */
   email?: string | undefined
+  /** After the password, the second-factor step — ADR-0039. */
+  second?: SecondStepPage | undefined
 }
+
+export type SecondStepPage =
+  | { step: 'code'; ticket: string }
+  | { step: 'enroll'; ticket: string; secret: string; qrSvg: string }
+  | { step: 'codes'; ticket: string; codes: string[] }
 
 /**
  * The PWA's palette (apps/web/src/index.css), copied rather than linked: this
@@ -107,6 +114,9 @@ const STYLES = `
                    color: var(--accent-contrast); font-weight: 550; }
   button.primary:hover { background: var(--accent); filter: brightness(1.08); }
   code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .qr { width: 12rem; background: #ffffff; padding: 0.5rem; border-radius: 6px; }
+  .qr svg { display: block; width: 100%; height: auto; }
+  ul.codes { columns: 2; padding-left: 1.2rem; }
   @media (max-width: 30rem) { main { padding: 1.25rem; } }
   /* iOS zooms the page in on any field set smaller than 16px, and leaves it zoomed. */
   @media (pointer: coarse) { input { font-size: 16px; } }
@@ -194,6 +204,7 @@ function autofocus(page: ConsentPage, field: 'name' | 'email' | 'password'): Htm
  *   unexpected request will not do.
  */
 export function renderConsentPage(page: ConsentPage): Html {
+  if (page.second !== undefined) return renderSecondStep(page, page.second)
   const name = page.clientName ?? 'An application'
   const heading =
     page.mode === 'setup'
@@ -275,6 +286,72 @@ export function renderConsentPage(page: ConsentPage): Html {
             : ''}
         </div>
       </form>`,
+  )
+}
+
+function requestFields(page: ConsentRequest): Html {
+  return html`${hidden('client_id', page.clientId)} ${hidden('redirect_uri', page.redirectUri)}
+  ${hidden('response_type', 'code')} ${hidden('code_challenge', page.codeChallenge)}
+  ${hidden('code_challenge_method', 'S256')} ${hidden('state', page.state)}
+  ${hidden('resource', page.resource)} ${hidden('scope', page.scope)} ${hidden('nonce', page.nonce)}`
+}
+
+function codeField(label: string, hint: string): Html {
+  return html`<div class="field">
+    <label for="code">${label}</label>
+    <input id="code" name="code" type="text" autocomplete="one-time-code" required autofocus />
+    <p class="hint">${hint}</p>
+  </div>`
+}
+
+/**
+ * The step after a right password, for an account with a second factor or an
+ * instance that requires one — ADR-0039. The ticket stands in for the
+ * password, so nothing typed so far is sent again.
+ */
+function renderSecondStep(page: ConsentPage, second: SecondStepPage): Html {
+  const error = page.error === undefined ? '' : html`<p class="notice" role="alert">${page.error}</p>`
+  const form = (fields: Html, button: string) => html`<form method="post" action="/oauth/authorize">
+    ${requestFields(page)} ${hidden('ticket', second.ticket)} ${fields}
+    <div class="actions">
+      <button type="submit" class="primary" name="approve" value="1">${button}</button>
+    </div>
+  </form>`
+  if (second.step === 'code') {
+    return layout(
+      'Two-step sign-in',
+      html`<div class="head"><h1>Two-step sign-in</h1></div>
+        ${error}
+        ${form(
+          codeField('Code from your authenticator app', 'Lost your phone? Enter one of your recovery codes instead.'),
+          'Continue',
+        )}`,
+    )
+  }
+  if (second.step === 'enroll') {
+    return layout(
+      'Set up two-step sign-in',
+      html`<div class="head">
+          <h1>Set up two-step sign-in</h1>
+          <p class="muted">This Philo needs a code from an authenticator app at each sign-in.</p>
+        </div>
+        ${error}
+        <p>Scan this with your authenticator app, or enter the key by hand.</p>
+        <div class="qr">${raw(second.qrSvg)}</div>
+        <p><code>${second.secret}</code></p>
+        ${form(codeField('Code from the app', 'Enter the 6-digit code the app shows now.'), 'Turn on')}`,
+    )
+  }
+  return layout(
+    'Save your recovery codes',
+    html`<div class="head">
+        <h1>Save your recovery codes</h1>
+        <p class="muted">Each works once, if you lose your phone. They won't be shown again.</p>
+      </div>
+      <ul class="codes">
+        ${second.codes.map((code) => html`<li><code>${code}</code></li>`)}
+      </ul>
+      ${form(html``, 'I saved them, continue')}`,
   )
 }
 

@@ -233,6 +233,7 @@ describe('Settings', () => {
       'People',
       'Notifications',
       'API keys',
+      'Two-step sign-in',
       'Webhooks',
       'Ad opt-outs',
       'Backups',

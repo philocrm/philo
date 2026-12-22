@@ -330,6 +330,13 @@
       "when": 1797906735161,
       "tag": "0046_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797907375077,
+      "tag": "0047_second_factor",
+      "breakpoints": true
     }
   ]
 }

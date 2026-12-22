@@ -4,6 +4,16 @@ import { normalizeEmail, validatePassword } from '../auth/credentials.ts'
 import { bearerToken, currentUser, principalRole, type AuthEnv } from '../auth/middleware.ts'
 import { hashPassword, verifyPassword } from '../auth/password.ts'
 import { waitOut } from '../auth/rate-limit.ts'
+import {
+  confirmTotp,
+  regenerateRecoveryCodes,
+  removeSecondFactor,
+  secondFactorRequired,
+  secondFactorStatus,
+  secondFactorUserIds,
+  startTotp,
+  verifySecondFactor,
+} from '../auth/second-factor.ts'
 import type { AuthGuards } from '../auth/routes.ts'
 import type { Role } from '../auth/session.ts'
 import { transaction } from '../db/transaction.ts'
@@ -76,7 +86,13 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
   const { tenant, mode } = deps
 
   routes.get('/', async (c) =>
-    c.json({ users: await listPeople(tenant, mode), invites: mode.builtIn, rolesManagedByIdp: mode.policy.rolesFromIdp }),
+    c.json({
+      users: await listPeople(tenant, mode),
+      invites: mode.builtIn,
+      rolesManagedByIdp: mode.policy.rolesFromIdp,
+      // Who has two-step sign-in on — ADR-0039 — so an admin can reset it.
+      secondFactorIds: await secondFactorUserIds(tenant.db),
+    }),
   )
 
   routes.post('/', async (c) => {
@@ -137,6 +153,13 @@ export function createUserRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     return c.json({ resetUrl: linkUrl(deps.tenant.urls.publicBaseUrl, result.value.token), expiresAt: result.value.expiresAt.toISOString() })
   })
 
+  // An admin turns a person's second factor off when their phone and codes are lost — ADR-0039.
+  routes.delete('/:id/second-factor', async (c) => {
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'not_found' }, 404)
+    if (!(await removeSecondFactor(tenant, id))) return c.json({ error: 'not_found' }, 404)
+    return c.body(null, 204)
+  })
   return routes
 }
 
@@ -252,6 +275,73 @@ export function createAccountRoutes(deps: UserRoutesDeps): Hono<AuthEnv> {
     }
     const token = bearerToken(c.req.header('authorization'))
     await changePassword(tenant, userId, passwordHash, token === undefined ? undefined : hashAccessToken(token))
+    return c.body(null, 204)
+  })
+
+  // Two-step sign-in — ADR-0039, roadmap 18.3. Only for accounts that sign in
+  // with Philo's own dialog; the operator's identity provider runs its own.
+  routes.get('/second-factor', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const userId = currentUser(c).id
+    return c.json({
+      secondFactor: { ...(await secondFactorStatus(tenant.db, userId)), required: await secondFactorRequired(tenant.db) },
+    })
+  })
+
+  // The password, because turning this on with only a stolen token would lock the owner out.
+  routes.post('/second-factor/totp', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const user = currentUser(c)
+    const matches = await currentPasswordMatches(c, deps, guards, user.id, body['currentPassword'])
+    if (matches === 'busy') return c.json({ error: 'busy' }, 429)
+    if (!matches) return c.json({ error: 'wrong_password' }, 400)
+    const started = await startTotp(tenant, user, 'Philo')
+    if (!started.ok) return c.json({ error: started.error }, 409)
+    return c.json({ totp: started.value }, 201)
+  })
+
+  routes.post('/second-factor/totp/confirm', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const body = await readJsonBody(c)
+    const code = body?.['code']
+    if (typeof code !== 'string') return c.json({ error: 'invalid_request' }, 400)
+    const userId = currentUser(c).id
+    if (!(await waitOut(guards.throttle.recordAttempt(`second:${userId}`), c.req.raw.signal))) {
+      return c.json({ error: 'wrong_code' }, 400)
+    }
+    const confirmed = await confirmTotp(tenant, userId, code)
+    if (!confirmed.ok) return c.json({ error: confirmed.error }, confirmed.error === 'wrong_code' ? 400 : 409)
+    guards.throttle.reset(`second:${userId}`)
+    return c.json({ recoveryCodes: confirmed.value })
+  })
+
+  /** A code from the app or a recovery code proves the person still holds the factor. */
+  const holdsFactor = async (c: Context<AuthEnv>, code: unknown): Promise<boolean> => {
+    if (guards === undefined || typeof code !== 'string') return false
+    const userId = currentUser(c).id
+    if (!(await waitOut(guards.throttle.recordAttempt(`second:${userId}`), c.req.raw.signal))) return false
+    const used = await verifySecondFactor(tenant.db, userId, code)
+    if (used !== undefined) guards.throttle.reset(`second:${userId}`)
+    return used !== undefined
+  }
+
+  routes.post('/second-factor/recovery-codes', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    const body = await readJsonBody(c)
+    if (!(await holdsFactor(c, body?.['code']))) return c.json({ error: 'wrong_code' }, 400)
+    const codes = await regenerateRecoveryCodes(tenant, currentUser(c).id)
+    if (!codes.ok) return c.json({ error: codes.error }, 409)
+    return c.json({ recoveryCodes: codes.value })
+  })
+
+  routes.post('/second-factor/remove', async (c) => {
+    if (guards === undefined) return c.json({ error: 'managed_by_idp' }, 409)
+    if (await secondFactorRequired(tenant.db)) return c.json({ error: 'required' }, 409)
+    const body = await readJsonBody(c)
+    if (!(await holdsFactor(c, body?.['code']))) return c.json({ error: 'wrong_code' }, 400)
+    await removeSecondFactor(tenant, currentUser(c).id)
     return c.body(null, 204)
   })
 

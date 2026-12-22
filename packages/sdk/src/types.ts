@@ -852,6 +852,8 @@ export interface PeopleList {
   invites: boolean
   /** True when an external IdP's scopes decide roles, so Philo cannot change one. */
   rolesManagedByIdp: boolean
+  /** Who has two-step sign-in on — ADR-0039. */
+  secondFactorIds: number[]
 }
 
 /** A one-time link — shown once, single-use. */
@@ -1624,4 +1626,23 @@ export interface AuditEntry {
   /** The record changed, from the path, like `stages 4`. */
   target: string | null
   fields: string[]
+}
+
+/** Your two-step sign-in — ADR-0039. */
+export interface SecondFactorStatus {
+  totp: boolean
+  recoveryCodesLeft: number
+  /** Whether an admin requires it for everyone; then it can't be turned off. */
+  required: boolean
+}
+
+/** An authenticator app being set up: scan `qrSvg` or type `secret`. */
+export interface TotpEnrollment {
+  secret: string
+  uri: string
+  qrSvg: string
+}
+
+export interface SecuritySettings {
+  requireSecondFactor: boolean
 }

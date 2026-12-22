@@ -1,6 +1,7 @@
 import { runBackupCommand, runVerify } from './backup.ts'
 import { runExport, runImport } from './transfer.ts'
 import { runResetLink } from './reset-link.ts'
+import { runResetTwoStep } from './second-factor.ts'
 
 export interface CliIo {
   out: (line: string) => void
@@ -9,6 +10,7 @@ export interface CliIo {
 
 const USAGE = [
   'usage: philo reset-link <email>',
+  '       philo reset-two-step <email>',
   '       philo export <file>',
   '       philo import <file>',
   '       philo backup',
@@ -26,6 +28,8 @@ export async function runCli(args: readonly string[], env: NodeJS.ProcessEnv, io
   switch (command) {
     case 'reset-link':
       return runResetLink(argument, env, io)
+    case 'reset-two-step':
+      return runResetTwoStep(argument, env, io)
     case 'export':
       return runExport(argument, env, io)
     case 'import':

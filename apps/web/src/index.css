@@ -2828,3 +2828,21 @@ fieldset.field > legend {
 .audit-log li:last-child {
   border-bottom: none;
 }
+
+.totp-qr {
+  width: 12rem;
+  padding: 0.5rem;
+  background: #ffffff;
+  border-radius: 6px;
+}
+
+.totp-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.recovery-codes {
+  columns: 2;
+  padding-left: 1.2rem;
+}
