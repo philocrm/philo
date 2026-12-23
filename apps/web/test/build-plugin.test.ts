@@ -58,7 +58,7 @@ function fakeSources(html: string, worker = "const CACHE = 'philo-__PHILO_BUILD_
 describe('the service-worker build plugin', () => {
   it('emits the worker at a stable URL, with no placeholder left in it', async () => {
     const emitted = await run(ONE_BUILD)
-    expect(emitted.map((file) => file.fileName)).toEqual(['sw.js'])
+    expect(emitted.map((file) => file.fileName)).toEqual(['sw.js', 'build.json'])
     expect(emitted[0]?.source).not.toContain('__PHILO_')
   })
 
@@ -114,6 +114,16 @@ describe('the real build', () => {
     expect(source).toBeDefined()
     expect(source).not.toContain('__PHILO_')
     expect(cacheNameOf(source)).toMatch(/^philo-[0-9a-f]{12}$/)
+
+    // One build, named alike in the page that runs it and the file open pages
+    // ask (src/update.ts). Apart, every page would ask for a reload forever.
+    const text = (fileName: string) => {
+      const file = result.output.find((output) => output.fileName === fileName)
+      return file?.type === 'asset' ? String(file.source) : ''
+    }
+    const { build: served } = JSON.parse(text('build.json')) as { build: string }
+    expect(`philo-${served}`).toBe(cacheNameOf(source))
+    expect(text('index.html')).toContain(`<meta name="philo-build" content="${served}">`)
 
     const built = result.output
       .filter((file) => file.fileName.startsWith('assets/'))

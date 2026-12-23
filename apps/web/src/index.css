@@ -969,16 +969,16 @@ main {
   border-color: var(--border);
 }
 
-/* ---- install helper ---------------------------------------------------- */
+/* ---- shell banners and install helper ---------------------------------- */
 
-.install-banner {
+.shell-banner {
   max-width: 72rem;
   margin: 0 auto var(--gap);
 }
 
 /* Pushes the two controls to the far end, so the sentence keeps the left edge
    the screen below it uses. */
-.install-banner span {
+.shell-banner span {
   margin-right: auto;
 }
 

@@ -9,9 +9,10 @@ export const WEB_DIST_DIR = fileURLToPath(new URL('../../web/dist', import.meta.
 
 /**
  * PWA files served unhashed from the root and read on every launch, so they
- * must revalidate: a cached service worker is a deploy that never lands.
+ * must revalidate: a cached service worker is a deploy that never lands, and a
+ * cached build.json one that open apps never hear of.
  */
-const PWA_ROOT_FILES: ReadonlySet<string> = new Set(['/sw.js', '/manifest.webmanifest'])
+const PWA_ROOT_FILES: ReadonlySet<string> = new Set(['/sw.js', '/build.json', '/manifest.webmanifest'])
 
 interface Handler {
   fetch: (request: Request, env?: unknown) => Response | Promise<Response>

@@ -42,6 +42,7 @@ function createWebDir({ withPwaFiles = true } = {}): string {
   writeFileSync(join(dir, 'host', 'chrome.js'), 'window.PhiloHost = { mount() {} }')
   if (withPwaFiles) {
     writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("push", () => {})')
+    writeFileSync(join(dir, 'build.json'), '{"build":"abc123"}')
     writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"Philo","short_name":"Philo"}')
   }
   return dir
@@ -154,7 +155,7 @@ describe('static PWA', () => {
     )
   })
 
-  it.each(['/sw.js', '/manifest.webmanifest', '/icon-512.png', '/favicon.svg'])(
+  it.each(['/sw.js', '/build.json', '/manifest.webmanifest', '/icon-512.png', '/favicon.svg'])(
     '404s %s when the build did not emit it, instead of answering with the shell',
     async (path) => {
       // HTML where a script, a manifest or an icon was asked for fails inside
@@ -206,7 +207,7 @@ describe('caching', () => {
   })
 
   // A cached service worker is a deploy that never lands.
-  it.each(['/sw.js', '/manifest.webmanifest'])('makes %s revalidate', async (path) => {
+  it.each(['/sw.js', '/build.json', '/manifest.webmanifest'])('makes %s revalidate', async (path) => {
     const res = await (await standalone()).app.request(path)
     expect(res.headers.get('cache-control')).toBe('no-cache')
   })

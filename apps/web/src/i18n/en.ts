@@ -46,6 +46,8 @@ export const en = {
     backToLeads: 'Back to leads',
     installBanner: 'Add Philo to your Home Screen to open it full screen and get notifications.',
     installHow: 'How',
+    updateReady: 'Philo has been updated. Save anything you’re writing, then reload.',
+    updateReload: 'Reload',
     account: 'Account',
     theme: 'Theme',
     themeLight: 'Light',

@@ -24,6 +24,9 @@ const PRECACHE_TOKEN = '__PHILO_PRECACHE__'
  * build's app shell, and a hash of that build to name its cache after. Nothing
  * in the worker is bundled or transpiled; it ships as written, which is the
  * point of keeping it small enough to read.
+ *
+ * The same hash goes into index.html, as the build a page was loaded from, and
+ * into /build.json, as the build being served now; src/update.ts compares them.
  */
 export interface ServiceWorkerSources {
   /** The worker text to stamp and emit. */
@@ -35,6 +38,7 @@ export interface ServiceWorkerSources {
 export function serviceWorker(
   sources: ServiceWorkerSources = { worker: SERVICE_WORKER_SOURCE, html: INDEX_HTML },
 ): Plugin {
+  let build: string | undefined
   return {
     name: 'philo:service-worker',
     apply: 'build',
@@ -63,7 +67,7 @@ export function serviceWorker(
       // does. index.html carries no hash of its own and is not in the bundle
       // yet, so its source is folded in by hand; so is the worker's, to cover
       // an edit that touches nothing else.
-      const build = createHash('sha256')
+      build = createHash('sha256')
         .update(source)
         .update(await readFile(sources.html, 'utf8'))
         .update(precache.join('\n'))
@@ -77,6 +81,15 @@ export function serviceWorker(
           .replaceAll(BUILD_TOKEN, build)
           .replaceAll(PRECACHE_TOKEN, JSON.stringify(precache)),
       })
+      this.emitFile({ type: 'asset', fileName: 'build.json', source: `${JSON.stringify({ build })}\n` })
+    },
+    transformIndexHtml: {
+      // Vite runs this as it emits index.html, after the hook above.
+      order: 'post',
+      handler() {
+        if (build === undefined) throw new Error('index.html was emitted before its build was named')
+        return [{ tag: 'meta', attrs: { name: 'philo-build', content: build }, injectTo: 'head' }]
+      },
     },
   }
 }

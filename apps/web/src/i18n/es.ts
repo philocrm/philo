@@ -44,6 +44,8 @@ export const es: PartialCatalog = {
     backToLeads: 'Volver a prospectos',
     installBanner: 'Añade Philo a tu pantalla de inicio para abrirlo a pantalla completa y recibir avisos.',
     installHow: 'Cómo',
+    updateReady: 'Philo se ha actualizado. Guarda lo que estés escribiendo y vuelve a cargar la página.',
+    updateReload: 'Volver a cargar',
     account: 'Cuenta',
     theme: 'Tema',
     themeLight: 'Claro',

@@ -809,6 +809,12 @@ Full rationale: [ADR-0010](adr/0010-change-feed-and-webhooks.md).
 - **The PWA stays current.** `GET /api/v1/events` (optional `?funnel=`) streams
   the feed as SSE, read with `fetch` like `/push/live`. The board, the lead list
   and an open lead refetch what an event touches.
+- **An open PWA learns of a new build.** The build stamps one content hash into
+  `index.html` and `/build.json`. An open page compares the two on load, every
+  five minutes and when its tab comes back, and shows a banner with a Reload
+  button when they differ. It compares the web app's build rather than
+  `/version`, so an upgrade that changed only the server asks nobody to reload.
+  It never reloads by itself: someone may be halfway through a note.
 - **Webhooks** carry the same events to a URL, scoped to one funnel or all of
   them and to chosen types. Each POST is signed — `X-Philo-Signature:
   sha256=HMAC(secret, "<timestamp>.<body>")` — with a secret shown once at

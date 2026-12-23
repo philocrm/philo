@@ -893,6 +893,13 @@ migration fails the boot rather than surfacing later as a broken write. Back up
 first (`docker exec philo philo backup`): rolling back means restoring the
 backup with the older version, because there is no down migration.
 
+Philo tabs and installed apps that were open during the upgrade keep running the
+old app. Within five minutes, or as soon as someone comes back to one, it shows
+"Philo has been updated" with a Reload button. It never reloads by itself, and
+an upgrade that didn't change the web app shows nothing. If you put a cache in
+front of Philo, let it honor `Cache-Control: no-cache` on `/build.json`, the
+file open apps check.
+
 Two guards help (ADR-0039):
 
 - **On SQLite, a copy from before the upgrade.** When a boot is about to apply
