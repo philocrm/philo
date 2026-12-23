@@ -7,6 +7,7 @@ import { findLead, type LeadRecord } from '../leads/service.ts'
 import type { LeadCreatedHook } from '../notify.ts'
 import { urlUnder } from '../trim-slashes.ts'
 import { PUSH_AGENT } from './destination.ts'
+import { holdAlertText, type AlertText, type ReadAlertText } from './details.ts'
 import { vapidSubject, type VapidKeys, type VapidKeysResult } from './keys.ts'
 import {
   deleteAllSubscriptions,
@@ -59,7 +60,7 @@ const MAX_TEXT_LENGTH = 200
  */
 const DEAD_SUBSCRIPTION_STATUSES: ReadonlySet<number> = new Set([404, 410])
 
-/** The declarative payload, exactly as it goes on the wire. */
+/** A notification in the declarative format. The app's live stream shows these words as they are. */
 export interface DeclarativeNotification {
   web_push: number
   notification: {
@@ -70,6 +71,16 @@ export interface DeclarativeNotification {
     /** Collapses a repeat for the same lead instead of stacking a second banner. */
     tag: string
   }
+}
+
+/**
+ * One alert, in the two forms it goes out in — ADR-0046. A push sends `alert`,
+ * which must name no one and quote nothing; the device that wakes fetches the
+ * words of `notification` itself.
+ */
+export interface PushAlert {
+  notification: DeclarativeNotification['notification']
+  alert: AlertText
 }
 
 /** Substituted in tests. Production gets `web-push`. */
@@ -87,6 +98,11 @@ export interface PushDeps {
 function clamp(value: string): string {
   return value.length <= MAX_TEXT_LENGTH ? value : `${value.slice(0, MAX_TEXT_LENGTH - 1)}…`
 }
+
+/** What the push itself says for each kind of lead alert — ADR-0046. Never about the lead. */
+const NEW_LEAD_ALERT: AlertText = { title: 'New lead', body: 'Open Philo to see the details.' }
+const REPLY_ALERT: AlertText = { title: 'Reply received', body: 'Open Philo to read it.' }
+const VISIT_ALERT: AlertText = { title: 'A lead is back on your site', body: 'Open Philo to see who.' }
 
 /**
  * What the banner says. The name if there is one — a lead reachable only by
@@ -256,7 +272,7 @@ export async function sendNewLeadPush(
   leadId: number,
   slots: SendSlots = sendSlots(MAX_CONCURRENT_PUSH_SENDS),
 ): Promise<void> {
-  await sendLeadPush(deps, leadId, buildLeadNotification, 'new-lead', slots)
+  await sendLeadPush(deps, leadId, buildLeadNotification, NEW_LEAD_ALERT, 'new-lead', slots)
 }
 
 /**
@@ -268,7 +284,7 @@ export async function sendReplyPush(
   leadId: number,
   slots: SendSlots = sendSlots(MAX_CONCURRENT_PUSH_SENDS),
 ): Promise<void> {
-  await sendLeadPush(deps, leadId, buildReplyNotification, 'reply', slots)
+  await sendLeadPush(deps, leadId, buildReplyNotification, REPLY_ALERT, 'reply', slots)
 }
 
 /** One notification about one lead to every deliverable device. Never throws. */
@@ -276,15 +292,20 @@ async function sendLeadPush(
   deps: PushDeps,
   leadId: number,
   build: (lead: LeadRecord, appUrl: string) => DeclarativeNotification,
+  alert: AlertText,
   what: string,
   slots: SendSlots,
 ): Promise<void> {
-  try {
+  const read = async () => {
     const lead = await findLead(deps.tenant.db, leadId)
     // Belt to the callers' braces: intake and the promotion route both withhold
     // the hook for a quarantined lead already.
-    if (lead === undefined || lead.isSpam) return
-    await deliver(deps, 'everyone', () => build(lead, deps.tenant.urls.appUrl), `lead ${leadId}`, slots)
+    return lead === undefined || lead.isSpam ? undefined : build(lead, deps.tenant.urls.appUrl).notification
+  }
+  try {
+    const notification = await read()
+    if (notification === undefined) return
+    await deliver(deps, 'everyone', { notification, alert }, read, `lead ${leadId}`, slots)
   } catch (error: unknown) {
     console.error(`lead ${leadId}: ${what} push failed`, error)
   }
@@ -299,34 +320,34 @@ async function sendLeadPush(
 export async function sendPushToUsers(
   deps: PushDeps,
   userIds: ReadonlySet<number> | 'everyone',
-  notification: DeclarativeNotification['notification'],
+  push: PushAlert,
   label: string,
 ): Promise<void> {
   try {
     if (userIds !== 'everyone' && userIds.size === 0) return
-    const clamped = { ...notification, title: clamp(notification.title), body: clamp(notification.body) }
-    await deliver(
-      deps,
-      userIds,
-      () => ({ web_push: DECLARATIVE_WEB_PUSH_VERSION, notification: clamped }),
-      label,
-      sendSlots(MAX_CONCURRENT_PUSH_SENDS),
-    )
+    const { title, body } = push.notification
+    const read = async () => ({ title: clamp(title), body: clamp(body) })
+    await deliver(deps, userIds, push, read, label, sendSlots(MAX_CONCURRENT_PUSH_SENDS))
   } catch (error: unknown) {
     console.error(`${label}: push failed`, error)
   }
 }
 
-/** One payload to each deliverable device of these accounts. A device that fails costs no other its notification. */
+/**
+ * The alert to each deliverable device of these accounts, each with its own
+ * token for the words. A device that fails costs no other its notification.
+ */
 async function deliver(
   deps: PushDeps,
   userIds: ReadonlySet<number> | 'everyone',
-  build: () => DeclarativeNotification,
+  { notification, alert }: PushAlert,
+  read: ReadAlertText,
   label: string,
   slots: SendSlots,
 ): Promise<void> {
   const { db } = deps.tenant
   const policy = deps.access ?? ROLES_ON_ACCOUNTS
+  const only = userIds === 'everyone' ? undefined : userIds
   // The send path is where a lapsed device would be reached, so it is where
   // the lapse is swept.
   await sweepLapsedSubscriptions(db, policy)
@@ -334,17 +355,33 @@ async function deliver(
     db,
     policy,
     new Date(),
-    userIds === 'everyone' ? undefined : userIds,
+    only,
   )
   if (subscriptions.length === 0) return
   const send = deps.send ?? (await buildSender(deps))
   if (send === undefined) return
-  const payload = JSON.stringify(build())
+  const plain = { title: alert.title, body: alert.body, navigate: notification.navigate, tag: notification.tag }
+  const saysAll = alert.title === notification.title && alert.body === notification.body
+  const payloadFor = ({ endpoint }: StoredSubscription): string => {
+    if (saysAll) return JSON.stringify({ web_push: DECLARATIVE_WEB_PUSH_VERSION, notification: plain })
+    // Asked again when the device calls: a password change or a lost role
+    // since then has taken the device away, and the words with it.
+    const readForDevice = async () => {
+      const devices = await deliverableSubscriptions(db, policy, new Date(), only)
+      return devices.some((one) => one.endpoint === endpoint) ? read() : undefined
+    }
+    return JSON.stringify({
+      web_push: DECLARATIVE_WEB_PUSH_VERSION,
+      // Safari runs the service worker only for a mutable push, and shows `plain` if that fails.
+      mutable: true,
+      notification: { ...plain, data: { details: holdAlertText(deps.tenant, readForDevice, TTL_SECONDS) } },
+    })
+  }
   await Promise.all(
     subscriptions.map((subscription) =>
       slots(async () => {
         try {
-          await send(subscription, payload)
+          await send(subscription, payloadFor(subscription))
         } catch (error: unknown) {
           await handleSendFailure(db, label, subscription, error)
         }
@@ -423,6 +460,7 @@ export function createVisitPusher(deps: PushDeps): (leadId: number, landingPath:
       deps,
       leadId,
       (lead, appUrl) => buildVisitNotification(lead, landingPath, appUrl),
+      VISIT_ALERT,
       'visit',
       slots,
     )

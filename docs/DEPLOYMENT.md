@@ -973,6 +973,7 @@ Philo has no opinion about it.
 | Symptom | Cause |
 |---|---|
 | Sign-in fails right after the redirect | `PHILO_PUBLIC_BASE_URL` (the issuer) or `PHILO_APP_URL` (the redirect) is not the URL the browser actually uses. The sign-in dialog refuses a redirect it was not configured for. |
+| Push alerts say only "New lead", with no name | The device could not fetch the details: it had no connection to Philo, Philo restarted since, or the PWA is hosted apart from the API (ADR-0046). |
 | The push toggle never turns on | Base URL is not `https`, or, on iOS, the site has not been added to the Home Screen. EU iOS has no PWA push at all. |
 | No email arrives, no error shown | SMTP is not configured, or a template is disabled. The boot log says which; template edits are in Funnel settings → Email templates. |
 | A legitimate submitter is rate-limited | Behind a proxy without `PHILO_TRUSTED_PROXY=true`, everyone shares one budget. |

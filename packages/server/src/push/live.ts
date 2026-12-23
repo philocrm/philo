@@ -20,7 +20,7 @@ import { buildLeadNotification, type DeclarativeNotification } from './service.t
 
 export type { LiveTuning } from '../sse.ts'
 
-/** What a stream event carries: the push payload's notification, unchanged. */
+/** What a stream event carries: the whole alert, details included, since the stream is signed in (ADR-0046). */
 export type LiveNotification = DeclarativeNotification['notification']
 
 type Listener = (notification: LiveNotification) => void

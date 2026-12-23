@@ -738,7 +738,11 @@ Full rationale: [ADR-0004](adr/0004-push-best-effort-email-guaranteed.md).
   auto-generate at first boot** into the data dir — zero operator setup.
 - **Payloads use the Declarative Web Push JSON format.** iOS 18.4+ renders
   them with no service worker (the reliable path); other browsers fall
-  through to a ~20-line service worker that parses the same JSON.
+  through to the service worker, which parses the same JSON.
+- **A push names no one** ([ADR-0046](adr/0046-push-alerts-name-no-one.md)).
+  It says what happened, plus a one-use token that the service worker trades
+  at `POST /api/push/alert` (`src/push/details.ts`) for the name and contact
+  details. Without an answer the plain alert shows.
 - iOS constraint (verified 2026-07): push works **only** for Home Screen web
   apps; iOS 26 opens any Home-Screen-added site as a web app by default; EU
   iOS has no PWA push at all (DMA) — a docs footnote for self-hosters.
@@ -763,13 +767,13 @@ Full rationale: [ADR-0004](adr/0004-push-best-effort-email-guaranteed.md).
   `EventSource` cannot send the bearer token — and shows each lead through
   the service worker. The stream is fed by the same lead-created hook as
   email and push, so it fires for exactly the same leads, and carries the
-  push payload's `notification` object unchanged. In memory (one process per
+  whole alert, details included: the stream is signed in. In memory (one process per
   instance); the server ends each stream after 15 minutes so the client
   reconnects with a current credential. A browser with a working
   subscription never opens it.
 - **Triggers: a new lead, and a reply.** A reply the mail receiver files
   onto a lead by itself, other than an auto-reply, posts "Reply from <name>"
-  through push and the in-app stream to the same users, never with the
+  through push (the name fetched, as above) and the in-app stream to the same users, never with the
   mail's subject or words (ADR-0019). No stage-transition push — the person
   moving the card is the person who'd be notified.
 - **The daily follow-up digest** ([ADR-0017](adr/0017-next-step-date.md)) is

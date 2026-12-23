@@ -1,6 +1,6 @@
 # 0004 — Notifications: best-effort declarative web push, email guaranteed
 
-- **Status:** Accepted (trigger amended by [0017](0017-next-step-date.md))
+- **Status:** Accepted (trigger amended by [0017](0017-next-step-date.md); payload amended by [0046](0046-push-alerts-name-no-one.md))
 - **Date:** 2026-07-28
 
 ## Context

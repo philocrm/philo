@@ -4,7 +4,8 @@
   [0020](0020-inbound-smtp-receiver.md): a built-in SMTP receiver on a reply
   subdomain replaces IMAP polling. The `lead.message` change and reply
   notifications made precise on 2026-12-07 (see "Changes and reply
-  notifications", #144).
+  notifications", #144). What the reply push says amended by
+  [0046](0046-push-alerts-name-no-one.md).
 - **Date:** 2026-12-06
 - **Amends:** [ADR-0014](0014-typed-fields-checklists-stage-timers.md)'s
   "moving sends nothing": a person moving a lead may confirm a stage email.

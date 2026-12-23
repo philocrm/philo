@@ -155,6 +155,7 @@ export const es: PartialCatalog = {
     open: 'Abrir la lista de seguimientos',
     footer: 'Recibes esto una vez al día cuando hay algo pendiente. Puedes desactivarlo en tu cuenta de Philo.',
     andMore: '{names} y {count} más',
+    openToSee: 'Abre Philo para verlos.',
   },
   portal: {
     meetingsHeading: 'Tus citas',

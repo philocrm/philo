@@ -242,17 +242,15 @@ export async function sendDigest(deps: DigestDeps, now = new Date()): Promise<Di
           .slice(0, 3)
           .map((item) => titleOf(item, t))
           .join(', ')
-        await sendPushToUsers(
-          deps.push,
-          ids,
-          {
-            title: digestHeadline(due, t),
-            body: due.total > 3 ? t('digest', 'andMore', { names, count: due.total - 3 }) : names,
-            navigate: `${trimTrailingSlashes(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
-            tag: 'philo-follow-ups',
-          },
-          'follow-up digest',
-        )
+        const title = digestHeadline(due, t)
+        const notification = {
+          title,
+          body: due.total > 3 ? t('digest', 'andMore', { names, count: due.total - 3 }) : names,
+          navigate: `${trimTrailingSlashes(deps.tenant.urls.appUrl)}${FOLLOW_UPS_PATH}`,
+          tag: 'philo-follow-ups',
+        }
+        const alert = { title, body: t('digest', 'openToSee') }
+        await sendPushToUsers(deps.push, ids, { notification, alert }, 'follow-up digest')
       }
       outcome.pushedTo = recipients.length
     }

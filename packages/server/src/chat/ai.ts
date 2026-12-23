@@ -179,7 +179,7 @@ async function handOff(ctx: PhiloTenantContext, chat: ChatRow, messages: Message
   ctx.live.publish(notification)
   const push = chatPushDeps(ctx)
   if (push === undefined) return
-  await sendPushToUsers(push, 'everyone', notification, `chat ${chat.id}`)
+  await sendPushToUsers(push, 'everyone', { notification, alert: notification }, `chat ${chat.id}`)
 }
 
 /** The chat's newest message, told apart by what stays the same when the chat joins a lead. */

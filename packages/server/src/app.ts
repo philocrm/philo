@@ -48,6 +48,7 @@ import { ensureFirstPartyClient, FIRST_PARTY_CLIENT_ID } from './oauth/first-par
 import { createOAuthRoutes, createWellKnownRoutes } from './oauth/routes.ts'
 import { MCP_SCOPE, OPENID_SCOPE, OPERATOR_SCOPE } from './oauth/tokens.ts'
 import type { LiveTuning } from './push/live.ts'
+import { createAlertTextRoutes } from './push/details.ts'
 import { createPushRoutes } from './push/routes.ts'
 import { createSettingsRoutes } from './settings/routes.ts'
 import { createAuditRoutes } from './audit/routes.ts'
@@ -603,6 +604,8 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
       },
     }),
   )
+  // What a push alert is about, for the device it woke — ADR-0046. The one-use token is the credential.
+  app.route('/api/push/alert', createAlertTextRoutes(options.tenant))
   // The gateway channel's inbound URL — ADR-0034. Signed, not signed in.
   app.route(
     '/api/channels',
