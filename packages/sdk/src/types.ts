@@ -1816,7 +1816,8 @@ export interface PasskeyRegistration {
   response: {
     clientDataJSON: string
     authenticatorData: string
-    publicKey: string
+    /** Null when the browser does not know the key's algorithm; the server then reads ML-DSA keys itself. */
+    publicKey: string | null
     publicKeyAlgorithm: number
     transports?: string[]
   }

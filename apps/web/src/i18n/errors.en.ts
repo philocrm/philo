@@ -286,6 +286,5 @@ export const errorsEn = {
     signIn: 'Sign-in failed ({code}).',
     deactivated: 'This account has been deactivated. Ask an admin to reactivate it.',
     noAccess: 'You signed in, but have not been given access to Philo. Ask whoever manages your sign-in to grant it.',
-    badPasskey: 'This device made a key Philo cannot use.',
   },
 } as const satisfies Record<string, Record<string, Message>>

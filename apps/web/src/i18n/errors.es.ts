@@ -279,6 +279,5 @@ export const errorsEs = {
     signIn: 'No se pudo iniciar sesión ({code}).',
     deactivated: 'Esta cuenta está desactivada. Pide a un administrador que la reactive.',
     noAccess: 'Iniciaste sesión, pero no tienes acceso a Philo. Pídeselo a quien gestiona tu inicio de sesión.',
-    badPasskey: 'Este dispositivo creó una clave que Philo no puede usar.',
   },
 } satisfies PartialCatalog

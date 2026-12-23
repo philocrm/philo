@@ -492,7 +492,7 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   /account/passkeys/options \`{ currentPassword }\` → \`{ options }\` for
   navigator.credentials.create (binary as base64url); POST /account/passkeys
   \`{ response: { id, response: { clientDataJSON, authenticatorData,
-  publicKey, publicKeyAlgorithm, transports } }, name }\` → \`{ passkey,
+  publicKey (null if getPublicKey() is), publicKeyAlgorithm, transports } }, name }\` → \`{ passkey,
   recoveryCodes }\`; DELETE /account/passkeys/{id}.
 - GET /desk — open conversations, ADR-0038: \`{ items, people }\`. Each
   item \`{ key, kind: lead|chat, leadId, chatId, name, channel, lastAt,
