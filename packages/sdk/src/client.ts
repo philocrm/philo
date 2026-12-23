@@ -21,6 +21,7 @@ import type {
   EmailSettingsPatch,
   AiSettings,
   AiSettingsPatch,
+  AiStatus,
   LeadBrief,
   FieldSuggestion,
   NextStepSuggestion,
@@ -844,11 +845,12 @@ export class PhiloClient {
 
   /** The AI features — ADR-0033. Each proposes; none writes to a lead. */
   readonly ai = {
+    /** Whether AI is on, and whether the deployment locked it off. */
+    status: (signal?: AbortSignal): Promise<AiStatus> =>
+      this.#http.request<AiStatus>('GET', `${API}/ai`, undefined, signal),
+
     /** Whether an admin has turned AI on. */
-    enabled: async (signal?: AbortSignal): Promise<boolean> => {
-      const body = await this.#http.request<{ enabled: boolean }>('GET', `${API}/ai`, undefined, signal)
-      return body.enabled
-    },
+    enabled: async (signal?: AbortSignal): Promise<boolean> => (await this.ai.status(signal)).enabled,
 
     /** The stored brief of a lead, or null. */
     brief: async (leadId: number, signal?: AbortSignal): Promise<LeadBrief | null> => {

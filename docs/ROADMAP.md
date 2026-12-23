@@ -335,6 +335,7 @@ approve-before-send).
 - [x] 12.3 Suggested field values pulled from inbound messages
 - [x] 12.4 Plain-language search compiled to ADR-0022 syntax, shown as chips
 - [x] 12.5 Suggested next step after a contact
+- [x] 12.6 A deployment setting that locks AI off (`PHILO_AI=off`)
 
 Hosted: managed AI with no keys and usage included.
 

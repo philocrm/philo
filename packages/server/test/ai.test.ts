@@ -2,7 +2,7 @@ import type { ModelProvider, ModelRequest } from '@philo/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openAiCompatible } from '../src/ai/client.ts'
 import { AI_LOG_RETENTION_MS, callModel, pruneAiLog } from '../src/ai/service.ts'
-import { normalizeBaseUrl, readAiSettings, validateAiSettings, type AiSettings } from '../src/ai/settings.ts'
+import { normalizeBaseUrl, readAiSettings, validateAiSettings, writeAiSettings, type AiSettings } from '../src/ai/settings.ts'
 import { aiRequests } from '../src/db/schema.ts'
 import { cleanupTestApps, createPerson, createTestApp, operatorAuth, setupAdmin, type TestApp } from './support/app.ts'
 
@@ -281,5 +281,48 @@ describe('callModel', () => {
     await pruneAiLog(testApp.tenant, now)
     expect(await testApp.db.select().from(aiRequests)).toHaveLength(1)
     expect((await readAiSettings(testApp.db)).enabled).toBe(false)
+  })
+})
+
+describe('AI locked off by the deployment', () => {
+  /** The business had AI fully on, chat answers included, before the operator set the lock. */
+  async function lockedApp() {
+    const model = recordingProvider()
+    const testApp = await createTestApp({ aiLocked: true, modelProvider: model })
+    const admin = await setupAdmin(testApp)
+    await writeAiSettings(testApp.tenant, READY)
+    return { testApp, admin, model }
+  }
+
+  it('refuses every AI request, whatever the settings say', async () => {
+    const { testApp, admin, model } = await lockedApp()
+    const status = await testApp.app.request('/api/v1/ai', { headers: { authorization: admin } })
+    expect(await status.json()).toEqual({ enabled: false, locked: true })
+    const refused = await testApp.app.request('/api/v1/ai/search', send('POST', { text: 'new leads' }, admin))
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'ai_locked' })
+    expect(model.requests).toHaveLength(0)
+    expect(await testApp.db.select().from(aiRequests)).toHaveLength(0)
+  })
+
+  it('refuses to read, change or test the settings, and leaves them as they were', async () => {
+    const { testApp, admin, model } = await lockedApp()
+    for (const [path, init] of [
+      [AI_PATH, { headers: { authorization: admin } }],
+      [AI_PATH, send('PATCH', { enabled: false }, admin)],
+      [`${AI_PATH}/test`, send('POST', {}, admin)],
+    ] as const) {
+      const response = await testApp.app.request(path, init)
+      expect(response.status).toBe(409)
+      expect(await response.json()).toEqual({ error: 'ai_locked' })
+    }
+    expect(model.requests).toHaveLength(0)
+    expect(await readAiSettings(testApp.db)).toEqual(READY)
+  })
+
+  it('still tells a non-admin only that the page is for admins', async () => {
+    const { testApp } = await lockedApp()
+    const user = await operatorAuth(testApp, await createPerson(testApp, { role: 'user' }))
+    expect((await testApp.app.request(AI_PATH, { headers: { authorization: user } })).status).toBe(403)
   })
 })

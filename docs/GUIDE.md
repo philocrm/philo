@@ -113,7 +113,8 @@ The portal never shows any value you have stored about the lead
 Settings → AI points Philo at any OpenAI-compatible endpoint, or at none.
 The AI proposes and a person decides: summaries, field answers drawn from a
 lead's messages, and reply drafts. Fields marked as excluded are never sent
-([ADR-0033](adr/0033-ai-layer.md)).
+([ADR-0033](adr/0033-ai-layer.md)). To rule it out for a whole deployment,
+set `PHILO_AI=off`: no admin can then turn it on, and the page is gone.
 
 ## Languages
 

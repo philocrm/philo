@@ -489,7 +489,10 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
 - GET /leads/{id}/sequence — \`{ run }\`, the lead's latest run or null:
   \`{ status: active|done|stopped, stepsTaken, steps, nextAt, stopReason }\`.
   POST /leads/{id}/sequence/stop stops it.
-- GET /ai — \`{ enabled }\`: whether an admin has turned AI on.
+- GET /ai — \`{ enabled, locked }\`: whether an admin has turned AI on, and
+  whether the server's operator locked it off (\`PHILO_AI=off\`). Locked, every
+  AI request and all of /settings/ai answer 409 \`ai_locked\`, and chats are
+  answered by people whatever \`answerPolicy\` says.
 - GET and POST /ai/leads/{id}/brief — a model's short brief of one lead,
   kept until rewritten; \`stale\` once the lead has changed. POST asks for a
   fresh one: 409 \`ai_off\` or \`busy\`, 429 \`limit_reached\`, 502

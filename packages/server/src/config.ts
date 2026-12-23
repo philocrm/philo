@@ -25,6 +25,11 @@ export interface Config {
   backup: BackupConfig
   /** `PHILO_UPDATE_CHECK` — ADR-0039: ask GitHub daily whether a newer release is out. On unless `off`. */
   updateCheck: boolean
+  /**
+   * `PHILO_AI` — ADR-0033: `off` locks Philo's own AI off for this deployment,
+   * whatever the AI settings say. On, the default, leaves it to an admin.
+   */
+  aiLocked: boolean
   /** Externally reachable origin, used to build absolute links. No trailing slash. */
   publicBaseUrl: string
   /**
@@ -611,6 +616,17 @@ function parseTrustProxy(raw: string | undefined): boolean {
   throw new ConfigError(`PHILO_TRUSTED_PROXY must be true or false, got ${JSON.stringify(raw)}`)
 }
 
+/**
+ * Strict, like the proxy setting: a typo that left AI available would undo the
+ * one thing the setting is for, without anyone noticing.
+ */
+function parseAiLocked(raw: string | undefined): boolean {
+  const value = (raw ?? '').trim().toLowerCase()
+  if (value === '' || value === 'on') return false
+  if (value === 'off') return true
+  throw new ConfigError(`PHILO_AI must be on or off, got ${JSON.stringify(raw)}`)
+}
+
 const MIB = 1024 * 1024
 /** 1 TiB, far past any disk this runs on, and still a safe integer in bytes. */
 const MAX_ATTACHMENT_LIMIT_MB = 1024 * 1024
@@ -771,6 +787,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     storage,
     backup: parseBackup(env, resolve(dataDir), storage),
     updateCheck: (env['PHILO_UPDATE_CHECK'] ?? '').trim().toLowerCase() !== 'off',
+    aiLocked: parseAiLocked(env['PHILO_AI']),
     publicBaseUrl,
     trustProxy: parseTrustProxy(env['PHILO_TRUSTED_PROXY']),
     appUrl: parseOptionalUrl('PHILO_APP_URL', env['PHILO_APP_URL'], publicBaseUrl),

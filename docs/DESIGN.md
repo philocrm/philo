@@ -644,7 +644,9 @@ one call at a time per person, and the daily limit (business-time-zone days),
 and logs each call to `ai_requests` with counts and outcome only, pruned after
 90 days. A request carries one lead, never a field marked `aiExcluded`.
 Everything a model writes is a proposal a person accepts. A hosted module may
-supply its own `ModelProvider` (`@philo/contracts`).
+supply its own `ModelProvider` (`@philo/contracts`). `PHILO_AI=off` locks all of
+it off for the deployment: `callModel` answers `ai_locked` before anything else,
+`/settings/ai` answers 409, and the PWA drops the page and the chat's AI choices.
 
 Lead brief (12.1): `src/ai/context.ts` builds one lead's context (name,
 funnel, stage, dates, whether it has an email or phone but not the

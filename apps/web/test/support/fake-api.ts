@@ -134,6 +134,8 @@ export interface FakeApi {
   formDefinitions: Record<number, FormDefinition | null>
   /** The model endpoint — ADR-0033. `aiApiKey` is what was stored; the API never returns it. */
   aiSettings: Omit<AiSettings, 'apiKeySet'>
+  /** The deployment locked AI off: `PHILO_AI=off`. */
+  aiLocked: boolean
   /** The chat channels `GET /leads/{id}/channels` answers — ADR-0034. */
   leadChannels: LeadChannel[]
   telegram: TelegramSettings
@@ -601,7 +603,7 @@ function shiftReportDay(day: string, days: number): string {
 /** Forms and their pages — ADR-0032; the fake checks only that a lead could be filed. */
 /** The AI settings — ADR-0033. Admin only, the key write-only. */
 function handleAi(api: FakeApi, method: string, path: string, body: unknown): Response | undefined {
-  if (path === '/api/v1/ai' && method === 'GET') return jsonResponse(200, { enabled: api.aiSettings.enabled })
+  if (path === '/api/v1/ai' && method === 'GET') return jsonResponse(200, { enabled: !api.aiLocked && api.aiSettings.enabled, locked: api.aiLocked })
   if (path === '/api/v1/ai/search' && method === 'POST') return jsonResponse(api.aiSearchAnswer.status, api.aiSearchAnswer.body)
   if (/^\/api\/v1\/ai\/leads\/\d+\/next-step$/.test(path) && method === 'POST') {
     return jsonResponse(api.aiNextStepAnswer.status, api.aiNextStepAnswer.body)
@@ -653,6 +655,7 @@ function handleAi(api: FakeApi, method: string, path: string, body: unknown): Re
   }
   if (!path.startsWith('/api/v1/settings/ai')) return undefined
   if (api.user?.role !== 'admin') return jsonResponse(403, { error: 'admin_required' })
+  if (api.aiLocked) return jsonResponse(409, { error: 'ai_locked' })
   const view = () => ({ settings: { ...api.aiSettings, apiKeySet: api.aiApiKey !== '' } })
   if (path === '/api/v1/settings/ai' && method === 'GET') return jsonResponse(200, view())
   if (path === '/api/v1/settings/ai' && method === 'PATCH') {
@@ -2952,6 +2955,7 @@ export function installFakeApi(overrides: Partial<FakeApi> & { signedIn?: boolea
     views: [],
     reportPatch: undefined,
     formDefinitions: {},
+    aiLocked: false,
     aiSettings: { enabled: false, baseUrl: '', model: '', dailyLimit: 500, usedToday: 0 },
     leadChannels: [],
     telegram: { connected: false, botUsername: null },

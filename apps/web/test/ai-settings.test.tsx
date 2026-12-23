@@ -52,4 +52,21 @@ describe('AI settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Fill in an endpoint and a model, then save.')
   })
+
+  it('is gone from the settings while the deployment locks AI off, and a direct link says why', async () => {
+    const api = installFakeApi({})
+    api.aiLocked = true
+    renderAi()
+    expect((await screen.findByRole('status')).textContent).toMatch(/turned off for this server/)
+    expect(screen.queryByLabelText('Turn AI on')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'AI' })).toBeNull())
+    expect(screen.getByRole('link', { name: 'Website chat' })).toBeTruthy()
+  })
+
+  it('stays listed when AI is not locked', async () => {
+    installFakeApi({})
+    renderAi()
+    await screen.findByLabelText('Endpoint')
+    expect(screen.getByRole('link', { name: 'AI' })).toBeTruthy()
+  })
 })

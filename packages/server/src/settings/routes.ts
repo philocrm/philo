@@ -23,7 +23,7 @@ import { updateStatus } from '../update-check.ts'
 import { VERSION } from '../version.ts'
 import { readChatSettings, updateChatSettings, type ChatSettings } from '../chat/service.ts'
 import { botUsername, isBotToken, readTelegramSettings, writeTelegramSettings } from '../channels/telegram.ts'
-import { Hono, type Context } from 'hono'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { currentUser, type AuthEnv } from '../auth/middleware.ts'
 import type { Db } from '../db/index.ts'
@@ -179,6 +179,12 @@ export function createSettingsRoutes(deps: SettingsRoutesDeps): Hono<AuthEnv> {
       TEST_STATUS[result.error],
     )
   })
+
+  /** With AI locked off by the deployment there is nothing here to read, set or test — ADR-0033. */
+  const refuseLocked: MiddlewareHandler<AuthEnv> = async (c, next) =>
+    deps.ai.locked === true ? c.json({ error: 'ai_locked' }, 409) : next()
+  routes.use('/ai', refuseLocked)
+  routes.use('/ai/*', refuseLocked)
 
   /** The model endpoint — ADR-0033. Admin-only, like the rest of `/settings`. */
   routes.get('/ai', async (c) =>

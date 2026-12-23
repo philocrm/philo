@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { LANGUAGE_NAMES, LANGUAGES, translate, useT, type Language } from './i18n/index.ts'
 import {
+  fetchAiStatus,
   fetchEmailSettings,
   sendTestEmail,
   settingsErrorMessage,
@@ -65,9 +66,10 @@ export type SettingsSection = keyof typeof SETTINGS_SECTIONS
 /** A person's own sections: everything else here configures the instance, which is an admin's — ADR-0012. */
 export const OWN_SETTINGS_SECTIONS: readonly SettingsSection[] = ['notifications', 'api-keys', 'two-step']
 
-function settingsNav(isAdmin: boolean) {
+function settingsNav(isAdmin: boolean, aiLocked: boolean) {
   return Object.entries(SETTINGS_SECTIONS)
     .filter(([key]) => isAdmin || OWN_SETTINGS_SECTIONS.includes(key as SettingsSection))
+    .filter(([key]) => key !== 'ai' || !aiLocked)
     .map(([key]) => ({ to: `/settings/${key}`, label: translate('settings', key as SettingsSection) }))
 }
 
@@ -84,11 +86,17 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
   const showing = section ?? (isAdmin ? 'email' : 'notifications')
   const allowed = isAdmin || OWN_SETTINGS_SECTIONS.includes(showing)
   const t = useT('settings')
+  // Whether the deployment locked AI off — ADR-0033. Unknown reads as not locked: the server refuses either way.
+  const loadAi = useCallback(
+    async (signal: AbortSignal) => (isAdmin ? (await fetchAiStatus(signal)).locked : false),
+    [isAdmin],
+  )
+  const aiLocked = useResource(loadAi).data === true
   return (
     <SettingsLayout
       title={isAdmin ? t('serverTitle') : t('ownTitle')}
       description={isAdmin ? t('serverDescription') : t('ownDescription')}
-      nav={settingsNav(isAdmin)}
+      nav={settingsNav(isAdmin, aiLocked)}
       current={`/settings/${showing}`}
     >
       {!allowed && <AdminOnly />}
@@ -98,7 +106,7 @@ export function Settings({ section, isAdmin, currentUserId, onSessionExpired }: 
       {allowed && showing === 'telegram' && <TelegramSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'gateway' && <GatewaySettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'tracking' && <TrackingSettings onSessionExpired={onSessionExpired} />}
-      {allowed && showing === 'chat' && <ChatSettings onSessionExpired={onSessionExpired} />}
+      {allowed && showing === 'chat' && <ChatSettings aiLocked={aiLocked} onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'portal' && <PortalSettings onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'saved-replies' && <SavedReplies onSessionExpired={onSessionExpired} />}
       {allowed && showing === 'funnels' && <FunnelList onSessionExpired={onSessionExpired} />}

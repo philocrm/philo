@@ -1,6 +1,6 @@
 import { and, eq, like, sql } from 'drizzle-orm'
 import { jsonAnswer } from '../ai/json.ts'
-import { callModel, type AiDeps, type AiError } from '../ai/service.ts'
+import { aiReady, callModel, type AiDeps, type AiError } from '../ai/service.ts'
 import { listBookingTypes } from '../bookings/service.ts'
 import { leadMessages, webChatMessages, webChats } from '../db/schema.ts'
 import { readEmailSettings } from '../email/settings.ts'
@@ -203,6 +203,8 @@ export async function answerVisitor(deps: ResponderDeps, chatId: number, text: s
   try {
     const config = await readChatSettings(ctx.db)
     if (config.answerPolicy !== 'ai_live') return
+    // Off means silent: not even the hand-off line, which needs no model.
+    if (!(await aiReady(deps.ai))) return
     const chat = await chatById(ctx.db, chatId)
     if (chat === undefined || chat.aiPaused || chat.status !== 'open') return
     if ((await claimOf(ctx.db, { kind: 'chat', id: chat.id })) !== null) return

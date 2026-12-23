@@ -476,6 +476,7 @@ export const es: PartialCatalog = {
     holdsStale: 'Contiene «{value}», que ya no encaja; mira Otros valores.',
   },
   brief: {
+    ai_locked: 'La IA está desactivada en este servidor.',
     ai_off: 'La IA está desactivada. Un administrador puede activarla en Ajustes → IA.',
     busy: 'Tu última petición a la IA sigue en curso.',
     limit_reached: 'Se alcanzó el límite de IA de hoy. Se reinicia a medianoche.',
@@ -789,6 +790,7 @@ export const es: PartialCatalog = {
     fillFirst: 'Completa un endpoint y un modelo y guarda.',
     noAnswer: 'El modelo no respondió.',
     testRunning: 'Ya hay una prueba en curso.',
+    locked: 'La IA está desactivada en este servidor. Quien administra el servidor puede permitirla con PHILO_AI.',
     intro:
       'Resúmenes, borradores de respuesta y sugerencias de un modelo que tú eliges. Todo lo que escribe es una propuesta que alguien acepta. Desactivado hasta que lo actives.',
     title: 'IA',

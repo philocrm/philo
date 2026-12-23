@@ -469,6 +469,7 @@ export const en = {
     holdsStale: 'Holds “{value}”, which no longer fits; see Other values.',
   },
   brief: {
+    ai_locked: 'AI is turned off for this server.',
     ai_off: 'AI is turned off. An admin can turn it on under Settings → AI.',
     busy: 'Your last AI request is still running.',
     limit_reached: "Today's AI limit is reached. It resets at midnight.",
@@ -781,6 +782,7 @@ export const en = {
     fillFirst: 'Fill in an endpoint and a model, then save.',
     noAnswer: 'The model did not answer.',
     testRunning: 'A test is already running.',
+    locked: 'AI is turned off for this server. Whoever runs the server can allow it with PHILO_AI.',
     intro:
       'Briefs, reply drafts and suggestions from a model you choose. Everything it writes is a proposal someone accepts. Off until you turn it on.',
     title: 'AI',

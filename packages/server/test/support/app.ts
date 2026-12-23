@@ -138,6 +138,7 @@ export async function createTestApp(
     createEmailSender?: EmailSenderFactory | undefined
     modelProvider?: ModelProvider | undefined
     modelFetch?: typeof fetch | undefined
+    aiLocked?: boolean | undefined
     channels?: ReadonlyMap<string, ChannelDriver> | undefined
     channelFetch?: typeof fetch | undefined
     channelDelivery?: import('../../src/webhooks/deliver.ts').DeliveryTuning | undefined
@@ -183,6 +184,7 @@ export async function createTestApp(
     createEmailSender: options.createEmailSender,
     modelProvider: options.modelProvider,
     modelFetch: options.modelFetch,
+    aiLocked: options.aiLocked,
     channels: options.channels,
     channelFetch: options.channelFetch,
     channelDelivery: options.channelDelivery,

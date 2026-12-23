@@ -20,9 +20,11 @@ export interface AiDeps {
   modelProvider?: ModelProvider | undefined
   /** For the settings-built provider; tests point it at a fake endpoint. */
   fetch?: typeof fetch | undefined
+  /** The deployment locked AI off — `PHILO_AI=off`. Wins over the settings and over `modelProvider`. */
+  locked?: boolean | undefined
 }
 
-export type AiError = 'ai_off' | 'busy' | 'limit_reached' | 'model_failed'
+export type AiError = 'ai_locked' | 'ai_off' | 'busy' | 'limit_reached' | 'model_failed'
 
 export interface AiCall {
   feature: AiFeature
@@ -39,6 +41,7 @@ const inFlight = perTenantState(() => new Set<number>())
 
 /** Whether AI is on for this business, for routes that only need to know. */
 export async function aiReady(deps: AiDeps): Promise<boolean> {
+  if (deps.locked === true) return false
   return deps.modelProvider !== undefined
     ? (await readAiSettings(deps.tenant.db)).enabled
     : isAiReady(await readAiSettings(deps.tenant.db))
@@ -58,6 +61,8 @@ export async function callModel(
   call: AiCall,
   options: { config?: AiSettings } = {},
 ): Promise<Result<string, AiError> & { detail?: string }> {
+  // Before anything else, the connection test included: locked means no request leaves.
+  if (deps.locked === true) return err('ai_locked')
   const config = options.config ?? (await readAiSettings(deps.tenant.db))
   const ready = deps.modelProvider !== undefined ? config.enabled : isAiReady(config)
   if (!ready && call.feature !== 'test') return err('ai_off')

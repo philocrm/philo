@@ -12,6 +12,7 @@ import {
   type ConversionProvider,
   type AiSettings,
   type AiSettingsPatch,
+  type AiStatus,
   type LeadBrief,
   type FieldSuggestion,
   type NextStepSuggestion,
@@ -148,6 +149,7 @@ export type {
   TelegramSettings,
   GatewaySettings,
   AiSettingsPatch,
+  AiStatus,
   CsvImportResult,
   FormDefinition,
   FormQuestion,
@@ -490,6 +492,11 @@ export function fetchScheduleSettings(signal?: AbortSignal): Promise<ScheduleSet
 
 export function updateScheduleSettings(patch: Partial<ScheduleSettings>): Promise<ScheduleSettings> {
   return philo.scheduleSettings.update(patch)
+}
+
+/** Whether AI is on, and whether the deployment locked it off — ADR-0033. */
+export function fetchAiStatus(signal?: AbortSignal): Promise<AiStatus> {
+  return philo.ai.status(signal)
 }
 
 /** Whether an admin has turned AI on — ADR-0033. */

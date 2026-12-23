@@ -104,6 +104,33 @@ is data from outside, but the design does not rely on that.
   routes (ADR-0007); MCP gets no extra tools, since an agent is already a
   model.
 
+### The deployment lock
+
+*Added 2026-12-23.* `ai.enabled` is an admin's switch. Whoever runs the
+server may want a stronger no: a policy that lead data never reaches a model,
+which no admin should be able to undo by accident. `PHILO_AI=off` is that.
+
+- It is an environment variable, like the other choices that belong to the
+  server and not to the business (`PHILO_UPDATE_CHECK`, `PHILO_WEB_HOST_*`).
+  `on`, the default, changes nothing: AI is still off until an admin turns it
+  on. Any other value stops the server at startup, because a typo that left
+  AI available would go unnoticed.
+- It wins over the settings and over a hosted `ModelProvider`. `callModel`,
+  the one way to a model, answers `ai_locked` first, the connection test
+  included. `GET /ai` answers `{ enabled: false, locked: true }`, and every
+  `/settings/ai` route answers 409 `ai_locked`.
+- The PWA drops Settings → AI and the chat settings' AI choices. A direct
+  link to the page says why it is gone.
+- Stored settings stay as they were, the endpoint's key included, so lifting
+  the lock restores them. An operator who wants the key gone removes it
+  before setting the lock.
+- It covers Philo's own AI only. An agent over MCP or an API key brings its
+  own model, and is controlled by who is given access (ADR-0007).
+
+Off, by the switch or the lock, also means the chat responder (ADR-0038) says
+nothing at all. It used to post its hand-off line when a visitor asked for a
+person, which needs no model but still spoke for an AI that was off.
+
 ## Consequences
 
 - An operator who never turns AI on sends nothing anywhere and sees no AI

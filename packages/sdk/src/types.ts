@@ -608,6 +608,14 @@ export type EmailSettingsPatch = Partial<
   Omit<EmailSettings, 'smtpPasswordSet' | 'receiving'> & { smtpPassword: string }
 >
 
+/** Whether Philo's own AI can be used — ADR-0033. */
+export interface AiStatus {
+  /** An admin has turned it on and it has a model to ask. */
+  enabled: boolean
+  /** The server's operator locked it off (`PHILO_AI=off`); no setting turns it on. */
+  locked: boolean
+}
+
 /**
  * The model endpoint — ADR-0033. Mirrors packages/server/src/settings/routes.ts.
  * The API key is write-only: `apiKeySet` says whether one is stored.

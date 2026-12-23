@@ -196,6 +196,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
       trustProxy: config.trustProxy,
       attachmentQuota: config.attachmentQuota,
       webHost: config.webHost,
+      aiLocked: config.aiLocked,
       createEmailSender: createSender,
       streamCeiling,
       intakeTuning: { sharedRateLimit },

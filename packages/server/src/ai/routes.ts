@@ -12,6 +12,7 @@ import { aiReady, type AiDeps } from './service.ts'
 
 const STATUS: Record<string, ContentfulStatusCode> = {
   not_found: 404,
+  ai_locked: 409,
   ai_off: 409,
   busy: 409,
   limit_reached: 429,
@@ -37,8 +38,8 @@ function fail(c: Context, result: { error: string; detail?: string }) {
 export function createAiRoutes(deps: AiDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
 
-  /** Whether an admin has turned AI on, so a client knows to offer it. */
-  routes.get('/', async (c) => c.json({ enabled: await aiReady(deps) }))
+  /** Whether an admin has turned AI on, so a client knows to offer it, and whether one could. */
+  routes.get('/', async (c) => c.json({ enabled: await aiReady(deps), locked: deps.locked === true }))
 
   routes.get('/leads/:id/brief', async (c) => {
     const id = parseId(c.req.param('id'))
