@@ -12,7 +12,15 @@ import {
   type ServiceAccountSecret,
 } from '../src/conversions/google.ts'
 import { ChangeFeed } from '../src/events/feed.ts'
-import { cleanupTestApps, createTestApp, defaultFormKey, jsonPost, setupAdmin, type TestApp } from './support/app.ts'
+import {
+  cleanupTestApps,
+  createTestApp,
+  defaultFormKey,
+  jsonPost,
+  settle as settleDatabase,
+  setupAdmin,
+  type TestApp,
+} from './support/app.ts'
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -308,6 +316,7 @@ describe('sending to Google', () => {
     await submit(h, { email: 'b@example.com', gclid_field: 'bad' })
     await settle(() => h.ingestCalls().length >= 3)
     await pause()
+    await settleDatabase(h.testApp.db)
     const calls = h.ingestCalls()
     expect(calls.map((call) => (call.body!['events'] as unknown[]).length)).toEqual([2, 1, 1])
     const listed = (await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {
@@ -322,6 +331,7 @@ describe('sending to Google', () => {
     await submit(h, { email: 'a@example.com', gclid_field: GCLID })
     await settle(() => h.calls.length > 0)
     await pause()
+    await settleDatabase(h.testApp.db)
     expect(h.calls).toHaveLength(1)
     expect(h.ingestCalls()).toHaveLength(0)
     const listed = (await (await h.api(`/funnels/${h.funnelId}/conversions`)).json()) as {

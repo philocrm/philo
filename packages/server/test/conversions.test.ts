@@ -410,6 +410,7 @@ describe('sending to Meta', () => {
     await submit(refused, { email: 'a@example.com', meta_lead_id: LEAD_ID })
     await settle(() => refused.calls.length > 0)
     await pause()
+    await settleDatabase(refused.testApp.db)
     expect(refused.calls).toHaveLength(1)
     const [connection] = ((await (await refused.api(`/funnels/${refused.funnelId}/conversions`)).json()) as {
       connections: Array<Record<string, unknown>>
@@ -542,6 +543,7 @@ describe('send each lead once (ADR-0023, #149)', () => {
     await move(h, leadId, 0)
     await move(h, leadId, 1)
     await pause(60)
+    await settleDatabase(h.testApp.db)
     expect(events(h)).toHaveLength(1)
     expect(events(h)[0]!.event_id).toBe(conversionEventId(id, leadId, 'Qualified'))
     expect(await counts(h)).toEqual({ sent: 1, skipped: 1 })
@@ -606,6 +608,7 @@ describe('send each lead once (ADR-0023, #149)', () => {
     await move(h, leadId, 1)
     await settle(() => h.calls.length > 0)
     await pause(30)
+    await settleDatabase(h.testApp.db)
     await move(h, leadId, 0)
     await move(h, leadId, 1)
     await settle(() => h.calls.length > 1)
@@ -644,6 +647,7 @@ describe('the opt-out list (ADR-0023, #149)', () => {
     await submit(h, { email: 'someone-else@example.com', meta_lead_id: LEAD_ID })
     await settle(() => h.calls.length > 0)
     await pause(40)
+    await settleDatabase(h.testApp.db)
     expect(events(h).map((event) => event.user_data['em'])).toEqual([[sha256('someone-else@example.com')]])
     expect(await counts(h)).toEqual({ sent: 1, skipped: 2 })
   })
