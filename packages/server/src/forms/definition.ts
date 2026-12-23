@@ -53,6 +53,11 @@ export const MAX_REDIRECT_URL_LENGTH = 2_000
 const QUESTION_ID = /^[a-z][a-z0-9_]{0,39}$/
 const ACCENT = /^#[0-9a-f]{6}$/i
 
+/** `#rrggbb` and nothing else, so an accent that passes can be written into CSS as it is. */
+export function isAccent(value: unknown): value is string {
+  return typeof value === 'string' && ACCENT.test(value)
+}
+
 /** Keys intake reads for itself — the contact columns and ADR-0018's attribution. */
 const RESERVED_IDS: ReadonlySet<string> = new Set([
   'name',
@@ -198,7 +203,7 @@ export function parseDefinition(raw: unknown, fields: Fields): Check<FormDefinit
   const redirectUrl = text(raw['redirectUrl'], MAX_REDIRECT_URL_LENGTH, { optional: true })
   if (redirectUrl === undefined || (redirectUrl !== null && !isWebUrl(redirectUrl))) return fail('redirectUrl')
   const accent = text(raw['accent'], 7, { optional: true })
-  if (accent === undefined || (accent !== null && !ACCENT.test(accent))) return fail('accent')
+  if (accent === undefined || (accent !== null && !isAccent(accent))) return fail('accent')
 
   const rawQuestions = raw['questions']
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0 || rawQuestions.length > MAX_QUESTIONS) {

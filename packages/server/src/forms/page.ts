@@ -1,6 +1,6 @@
 import { escapeHtml } from '../escape-html.ts'
 import type { FieldDefinition } from '../fields/service.ts'
-import type { FileAccept, FormDefinition, FormQuestion } from './definition.ts'
+import { isAccent, type FileAccept, type FormDefinition, type FormQuestion } from './definition.ts'
 import { translator, type Translate } from '../i18n/catalog.ts'
 import { DEFAULT_LANGUAGE, type Language } from '../i18n/languages.ts'
 
@@ -189,7 +189,13 @@ function questionHtml(question: FormQuestion, input: PageInput): string {
   }${errorId === undefined ? '' : `<p class="error" id="${escapeHtml(errorId)}">${escapeHtml(error!)}</p>`}</div>`
 }
 
-function styles(accent: string, embedded: boolean): string {
+/**
+ * The page's CSS. The accent is checked again here, where it is written: a
+ * stored definition is read back as it is, and a restored backup or a direct
+ * database edit never went through `parseDefinition`.
+ */
+function styles(stored: string | null, embedded: boolean): string {
+  const accent = isAccent(stored) ? stored : DEFAULT_ACCENT
   return `*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1f24;background:${embedded ? 'transparent' : '#f4f5f7'}}
 main{max-width:40rem;margin:${embedded ? '0' : '2rem auto'};padding:${embedded ? '0.25rem' : '2rem'};background:#fff;border-radius:${embedded ? '0' : '12px'}}
 h1{font-size:1.5rem;margin:0 0 .25rem}.business{margin:0 0 1rem;color:#5b6170;font-size:.9rem}.intro{margin:0 0 1.5rem;white-space:pre-line}
@@ -222,9 +228,8 @@ function documentHtml(
   body: string,
   withScript: boolean,
 ): string {
-  const accent = input.definition.accent ?? DEFAULT_ACCENT
   const embedded = input.embedded === true
-  return `<!DOCTYPE html><html lang="${input.language ?? DEFAULT_LANGUAGE}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${input.nonce}">${styles(accent, embedded)}</style></head><body><main>${body}</main>${
+  return `<!DOCTYPE html><html lang="${input.language ?? DEFAULT_LANGUAGE}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style nonce="${input.nonce}">${styles(input.definition.accent, embedded)}</style></head><body><main>${body}</main>${
     withScript ? `<script nonce="${input.nonce}">${script(embedded)}</script>` : ''
   }</body></html>`
 }
@@ -319,8 +324,8 @@ export function pageHeaders(options: {
 }
 
 /** The form's look, for other public pages that ask questions — the portal (ADR-0041). */
-export function formStyles(accent: string = DEFAULT_ACCENT): string {
-  return styles(accent, false)
+export function formStyles(): string {
+  return styles(null, false)
 }
 
 /** Questions rendered as the form page renders them, for pages that post elsewhere. */

@@ -107,6 +107,33 @@ describe('the form page', () => {
     expect(html).toMatch(new RegExp(`action="https?://[^"]+/api/intake/${formKey}"`))
   })
 
+  it('writes only a #rrggbb accent into its CSS, whatever the stored form holds', async () => {
+    const { testApp, formKey } = await setup({ ...DEFINITION, accent: '#0F766E' })
+    const url = `/f/${formKey}`
+    expect(await (await testApp.app.request(url)).text()).toContain('button{background:#0f766e;')
+
+    // Written past the API's check, as a restored or hand-edited database could be.
+    const [form] = await testApp.db
+      .select({ definition: intakeForms.definition })
+      .from(intakeForms)
+      .where(eq(intakeForms.formKey, formKey))
+    const stored = JSON.parse(form!.definition!) as Record<string, unknown>
+    const unsafe = ['red}</style><img src=x>', '#0f766e;}body{display:none', '#0f766e\n', ['#0f766e'], 7]
+    for (const accent of unsafe) {
+      await testApp.db
+        .update(intakeForms)
+        .set({ definition: JSON.stringify({ ...stored, accent }) })
+        .where(eq(intakeForms.formKey, formKey))
+      const res = await testApp.app.request(url)
+      expect(res.status).toBe(200)
+      const html = await res.text()
+      expect(html).toContain('button{background:#2f5bd3;')
+      expect(html).toContain('outline:3px solid #2f5bd3;')
+      expect(html).not.toContain('<img')
+      expect(html).not.toContain('display:none}')
+    }
+  })
+
   it('files a lead with its answers, its field, its attribution and its file, then thanks the visitor', async () => {
     const { testApp, formKey } = await setup()
     const resume = new Blob([new Uint8Array(100_000).fill(37)], { type: 'application/pdf' })
