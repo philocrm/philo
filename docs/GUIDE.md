@@ -141,3 +141,9 @@ back to English ([ADR-0040](adr/0040-translations.md)).
 
 Everything above is also in the REST API, `@philo/sdk` and the MCP server.
 `GET /llms.txt` on a running instance is the agent's tour.
+
+An agent whose app supports **MCP events** can wake up when a lead arrives,
+writes back, books, changes stage, comes due or goes quiet, and leave a draft
+for you to approve. Ask it to watch for what you care about. An event tells it
+which lead, never what the lead wrote; it reads that with its own access
+([ADR-0042](adr/0042-mcp-events.md)).

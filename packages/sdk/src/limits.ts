@@ -188,3 +188,16 @@ export type ChangeType = (typeof CHANGE_TYPES)[number]
 
 /** packages/server/src/intake/payload.ts — the hidden field a form leaves empty; filled, the lead is spam. */
 export const HONEYPOT_FIELD = '_hp'
+
+/** packages/server/src/agent-events/catalog.ts — ADR-0042. */
+export const AGENT_EVENT_NAMES = [
+  'lead.created',
+  'lead.stage_changed',
+  'lead.message_received',
+  'lead.booked',
+  'lead.follow_up_due',
+  'lead.went_quiet',
+] as const
+export type AgentEventName = (typeof AGENT_EVENT_NAMES)[number]
+export const QUIET_DAYS = [3, 7, 14, 30] as const
+export const DEFAULT_QUIET_DAYS = 7

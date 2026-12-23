@@ -148,6 +148,7 @@ export async function createTestApp(
     liveTuning?: LiveTuning | undefined
     changeFeed?: ChangeFeed | undefined
     webhookTuning?: DeliveryTuning | undefined
+    agentEventTuning?: import('../../src/agent-events/subscriptions.ts').AgentEventTuning | undefined
     conversionTuning?: ConversionTuning | undefined
     webHost?: WebHostConfig | undefined
     emailRetry?: RetryTuning | undefined
@@ -190,6 +191,7 @@ export async function createTestApp(
     backupTarget: options.backupTarget,
     liveTuning: options.liveTuning,
     webhookTuning: options.webhookTuning,
+    agentEventTuning: options.agentEventTuning,
     conversionTuning: options.conversionTuning,
     webHost: options.webHost,
     emailRetry: options.emailRetry,

@@ -36,6 +36,7 @@ import { startVisitAlerts } from './tracking/alerts.ts'
 import { startChatAlerts } from './chat/alerts.ts'
 import { startUpdateCheck } from './update-check.ts'
 import { backupTargetFor, registerBackupTarget, startBackupSchedule } from './backups/service.ts'
+import { startAgentEvents, startAgentEventSweep, type AgentEventDeps } from './agent-events/subscriptions.ts'
 import { startAuditUpkeep } from './audit/service.ts'
 import { startChatUpkeep } from './chat/service.ts'
 import { startReceiver, type InboundTenants } from './inbound/receiver.ts'
@@ -124,6 +125,11 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   const emailDepsOf = (tenant: PhiloTenantContext): EmailDeps => ({ tenant, createSender, access })
   // Each tenant's devices are reached with its own keys — ADR-0029.
   const pushDepsOf = (tenant: PhiloTenantContext): PushDeps => ({ tenant, vapidKeys: tenant.keys.vapid.keys, access })
+  const agentEventDepsOf = (tenant: PhiloTenantContext): AgentEventDeps => ({
+    tenant,
+    access,
+    externalIdp: config.externalIdp !== undefined,
+  })
 
   // Every committed change of every tenant, for an embedding entrypoint.
   const changeListeners = new Set<Parameters<ChangeFeed['listen']>[0]>()
@@ -139,6 +145,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
       console.error(`push: could not drop subscriptions for the old VAPID keys, tenant ${tenant.tenantId}`, error)
     })
     startWebhookDelivery(tenant)
+    // What agents subscribed to over MCP — ADR-0042.
+    startAgentEvents(agentEventDepsOf(tenant))
     // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
     startConversionDelivery(tenant)
     // "Reply received", by push and in-app, for a reply the receiver filed — ADR-0019, #144.
@@ -180,6 +188,8 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   // Scheduled backups, in the admin's hour — ADR-0039.
   startBackupSchedule(tenancy, (tenant) => ({ tenant, push: pushDepsOf(tenant) }))
   startAuditUpkeep(tenancy)
+  // Next steps coming due and leads gone quiet, for the agents watching — ADR-0042.
+  startAgentEventSweep(tenancy, agentEventDepsOf)
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
   // Shared by every tenant's app, so many tenants cannot add up past what one

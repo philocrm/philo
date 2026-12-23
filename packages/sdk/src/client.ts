@@ -14,6 +14,12 @@ import type {
   Person,
   ResetLink,
   Role,
+  AgentEventPage,
+  AgentEventQuery,
+  AgentSubscriptionGrant,
+  AgentSubscriptionRecord,
+  AgentSubscriptionTarget,
+  NewAgentSubscription,
   ApiKeyRecord,
   AuthConfig,
   ChangeEvent,
@@ -1559,6 +1565,37 @@ export class PhiloClient {
     test: async (id: number): Promise<WebhookDelivery> => {
       const body = await this.#http.request<{ delivery: WebhookDelivery }>('POST', `${API}/webhooks/${id}/test`)
       return body.delivery
+    },
+  }
+
+  /** What an agent subscribes to over MCP — ADR-0042. */
+  readonly agentEvents = {
+    /** Events after a cursor, oldest first. */
+    read: (query: AgentEventQuery, signal?: AbortSignal): Promise<AgentEventPage> => {
+      const params = new URLSearchParams({ name: query.name })
+      if (query.arguments !== undefined) params.set('arguments', JSON.stringify(query.arguments))
+      if (query.after !== undefined) params.set('after', String(query.after))
+      if (query.limit !== undefined) params.set('limit', String(query.limit))
+      return this.#http.request('GET', `${API}/agent-events?${params.toString()}`, undefined, signal)
+    },
+
+    /** Has events posted to a URL, or renews that. A new URL is sent a challenge first. */
+    subscribe: (subscription: NewAgentSubscription): Promise<AgentSubscriptionGrant> =>
+      this.#http.request('POST', `${API}/agent-events/subscriptions`, subscription),
+
+    /** Safe to repeat: one that is not there has ended already. */
+    unsubscribe: async (target: AgentSubscriptionTarget): Promise<void> => {
+      await this.#http.request('POST', `${API}/agent-events/subscriptions/end`, target)
+    },
+
+    /** An admin's answer covers everyone, a user's only their own. */
+    subscriptions: async (signal?: AbortSignal): Promise<AgentSubscriptionRecord[]> => {
+      const path = `${API}/agent-events/subscriptions`
+      return (await this.#http.request<{ subscriptions: AgentSubscriptionRecord[] }>('GET', path, undefined, signal)).subscriptions
+    },
+
+    endSubscription: async (id: string): Promise<void> => {
+      await this.#http.request('DELETE', `${API}/agent-events/subscriptions/${encodeURIComponent(id)}`)
     },
   }
 

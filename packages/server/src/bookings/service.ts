@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
+import { recordAgentEvent } from '../agent-events/log.ts'
 import { transaction, type Executor } from '../db/transaction.ts'
 import { bookings, bookingTypes, leadEvents, leads, stages, users } from '../db/schema.ts'
 import { createLead, findLead, moveLeadInTx, setNextStepInTx } from '../leads/service.ts'
@@ -459,6 +460,14 @@ export async function book(
     return row!
   })
   if (typeof outcome === 'string') return err(outcome)
+  // The lead's own funnel, which a returning lead need not share with the meeting type.
+  await recordAgentEvent(ctx, {
+    name: 'lead.booked',
+    leadId,
+    funnelId: (await findLead(ctx.db, leadId))?.funnelId ?? type.pipelineId,
+    actor: 'system',
+    data: { bookingId: outcome.id, startsAt: outcome.startsAt.toISOString() },
+  })
   return ok({ booking: outcome, type, leadId, timezone: open.timezone })
 }
 

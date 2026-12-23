@@ -1,4 +1,4 @@
-import type { ChangeType, ChecklistResult, ChecklistStatus, ContactKind, ConversionContactField, ConversionProvider, FieldAnswerOp, FieldType, LeadEventType, LeadSort, NextStepFilter, RuleCondition } from './limits.ts'
+import type { AgentEventName, ChangeType, ChecklistResult, ChecklistStatus, ContactKind, ConversionContactField, ConversionProvider, FieldAnswerOp, FieldType, LeadEventType, LeadSort, NextStepFilter, RuleCondition } from './limits.ts'
 
 // The REST shapes are the contract. Each one mirrors a response the server
 // builds; a change on either side lands in the same PR.
@@ -1735,4 +1735,81 @@ export interface PasskeyRegistration {
     publicKeyAlgorithm: number
     transports?: string[]
   }
+}
+
+/** An event an agent asked for — ADR-0042. Ids, times and flags; read the lead for the rest. */
+export interface AgentEvent {
+  eventId: string
+  name: AgentEventName
+  occurredAt: string
+  /** `leadId` and `funnelId`, and what the event name adds. */
+  data: Record<string, unknown>
+  /** Where a reader that has handled this event resumes. */
+  cursor: number
+}
+
+export interface AgentEventPage {
+  events: AgentEvent[]
+  /** Pass as `after` next time. */
+  cursor: number
+  /** Events since `after` are no longer held: they are kept for a week. */
+  truncated: boolean
+  hasMore: boolean
+}
+
+export interface AgentEventQuery {
+  name: AgentEventName
+  /** The event's own filters, e.g. `{ funnelId: 1 }`. */
+  arguments?: Record<string, unknown> | undefined
+  /** Left out: start from now, and get only a cursor. */
+  after?: number | undefined
+  limit?: number | undefined
+}
+
+/** What tells one of a caller's subscriptions from another. */
+export interface AgentSubscriptionTarget {
+  name: string
+  arguments?: Record<string, unknown> | undefined
+  /** `https`, at a public address. */
+  url: string
+}
+
+export interface NewAgentSubscription extends AgentSubscriptionTarget {
+  /** The caller's own signing secret: `whsec_` and the base64 of 24 to 64 bytes. */
+  secret: string
+  cursor?: number | null | undefined
+  maxAgeMs?: number | undefined
+  /** Granted up to a day; null asks for no expiry, and gets the day. */
+  ttlMs?: number | null | undefined
+}
+
+export interface AgentDeliveryStatus {
+  /** False once retries ran out; subscribing again resumes it. */
+  active: boolean
+  lastDeliveryAt: string | null
+  lastError: 'connection_refused' | 'timeout' | 'tls_error' | 'http_4xx' | 'http_5xx' | 'challenge_failed' | null
+  failedSince: string | null
+}
+
+export interface AgentSubscriptionGrant {
+  id: string
+  /** Subscribe again before this, or it ends. */
+  refreshBefore: string
+  cursor: number
+  truncated: boolean
+  /** Only on a renewal. */
+  deliveryStatus?: AgentDeliveryStatus | undefined
+}
+
+export interface AgentSubscriptionRecord {
+  id: string
+  userId: number
+  /** The credential that subscribed, as the timeline names it. */
+  actor: string
+  name: AgentEventName
+  arguments: Record<string, unknown>
+  url: string
+  createdAt: string
+  expiresAt: string
+  deliveryStatus: AgentDeliveryStatus
 }

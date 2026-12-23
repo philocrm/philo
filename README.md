@@ -111,6 +111,9 @@ Two ways to authenticate, both bearer tokens:
   its own OIDC identity provider — dynamic client registration, PKCE, refresh
   tokens, one sign-in-and-consent page — or defers to one you already run.
 
+An agent can also be told when a lead arrives, writes back, books, comes due or
+goes quiet, through MCP events, and have a draft waiting for you to approve.
+
 There is also a hand-written `GET /llms.txt` — a tour of every machine-facing
 surface, written for an agent that has just arrived and has no credential yet.
 

@@ -1,4 +1,4 @@
-import { McpServer, type CallToolResult, type RegisteredTool } from '@modelcontextprotocol/server'
+import { McpServer, type CallToolResult, type RegisteredTool, type ServerCapabilities } from '@modelcontextprotocol/server'
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import {
   ApiError,
@@ -57,7 +57,16 @@ import {
   type Role,
 } from '@philo/sdk'
 import { z } from 'zod'
+import { createEvents, serveWebhookEvents } from './events.ts'
 import { VERSION } from './version.ts'
+
+/** How a server built for one request is served. */
+export interface Serving {
+  /** The protocol revision the request came on. */
+  revision?: 'legacy' | 'modern' | undefined
+  /** The API stopped accepting the caller's token while a stream was open. */
+  onCredentialEnded?: (() => void) | undefined
+}
 
 /**
  * What the client is told this server is for. Read once, at connect time, so it
@@ -96,9 +105,13 @@ SKILL.md resource: skill://philo/find-leads/SKILL.md (which leads match a
 question, and saved views), skill://philo/follow-up/SKILL.md (the daily
 round of due next steps and contacts), skill://philo/screen-lead/SKILL.md
 (fields and checklist results), skill://philo/email-leads/SKILL.md (drafting,
-sending and filing email) and skill://philo/set-up-funnel/SKILL.md (admins:
-stages, fields, checklist, templates, stage rules). Read the one that fits
+sending and filing email), skill://philo/watch-leads/SKILL.md (reacting to
+events) and skill://philo/set-up-funnel/SKILL.md (admins: stages, fields,
+checklist, templates, stage rules). Read the one that fits
 before a task of that kind.
+A client that supports MCP events can be told when a lead arrives, writes,
+books, moves, comes due or goes quiet. An event carries ids only; read the lead
+before acting, and leave drafts for a person rather than sending.
 Tools answer with JSON. A call the CRM refuses comes back as an error result
 whose text is a JSON object with an "error" code in it. A call whose arguments
 do not match the schema is refused before it gets that far, and comes back as an
@@ -269,11 +282,17 @@ const INTAKE_KEYS = z
  * whether a stage exists, whether a template compiles, whether a lead is left
  * contactable — is decided in exactly one place for every client.
  */
-export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsExtension): McpServer {
+export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsExtension, serving: Serving = {}): McpServer {
   const server = new McpServer(
     { name: 'philo', version: VERSION },
-    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
+    {
+      // `events` is where the draft of the extension put it, and where ChatGPT looks — ADR-0042.
+      capabilities: { tools: {}, events: {} } as ServerCapabilities,
+      instructions: INSTRUCTIONS,
+      extensions: [createEvents(philo, serving.onCredentialEnded)],
+    },
   )
+  serveWebhookEvents(server, philo, serving.revision ?? 'modern')
   // The same skills for every role (ADR-0025): they are guidance, and a skill
   // about admin work says so and names tools a user's list simply lacks.
   skills?.attach(server)

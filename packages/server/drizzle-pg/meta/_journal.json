@@ -162,6 +162,13 @@
       "when": 1797914840301,
       "tag": "0022_portal_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797985172888,
+      "tag": "0023_agent_events",
+      "breakpoints": true
     }
   ]
 }

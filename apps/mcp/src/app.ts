@@ -4,6 +4,7 @@ import {
   WebStandardStreamableHTTPServerTransport,
   type AuthInfo,
 } from '@modelcontextprotocol/server'
+import { EVENTS_STREAM_METHOD } from '@modelcontextprotocol/server/ext/events'
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import {
   ApiError,
@@ -17,7 +18,8 @@ import {
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
 import { shippedSkills, skillsFailed } from './skills.ts'
-import { createMcpServer } from './tools.ts'
+import { EventStreams, streamed } from './streams.ts'
+import { createMcpServer, type Serving } from './tools.ts'
 
 export { shippedSkills } from './skills.ts'
 
@@ -47,7 +49,7 @@ export const SMALL_MCP_BODY_BYTES = 64 * 1024
 export const MCP_PATH = '/mcp'
 
 interface McpEnv {
-  Variables: { role: Role }
+  Variables: { principal: Principal }
 }
 
 /** RFC 9728 §3.1: the resource's path, appended to the well-known prefix. */
@@ -161,6 +163,10 @@ class BodySlots {
   }
 }
 
+function isEventStream(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'method' in body && body.method === EVENTS_STREAM_METHOD
+}
+
 function busy(c: Context) {
   discardUnreadBody(c)
   return c.json({ error: 'attachment_upload_busy' }, 429)
@@ -180,12 +186,13 @@ function tooLarge(c: Context) {
  * Stateless: a server is built per request and closed with it. Both protocol
  * revisions are served — 2026-07-28 through the SDK's handler, 2025-11-25
  * through a transport with no session id — from the one factory, so the two
- * cannot drift apart. JSON responses rather than SSE, and `GET` refused,
- * because nothing here streams.
+ * cannot drift apart. JSON responses rather than SSE, and `GET` refused:
+ * the one thing that streams is `events/stream` (ADR-0042), a POST of its own.
  */
 export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
   const app = new Hono<McpEnv>()
   const bodySlots = new BodySlots(MAX_CONCURRENT_MCP_BODIES)
+  const streams = new EventStreams()
   const resourceMetadataUrl = `${new URL(options.publicUrl).origin}${PROTECTED_RESOURCE_METADATA_PATH}`
   const client = (token?: string) =>
     createPhiloClient({ baseUrl: options.apiBaseUrl, fetch: options.fetch, accessToken: () => token })
@@ -256,7 +263,7 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
       }
       throw error
     }
-    c.set('role', principal.role)
+    c.set('principal', principal)
     return next()
   }
 
@@ -264,15 +271,16 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
     options.skills === undefined ? shippedSkills() : Promise.resolve(options.skills ?? undefined).catch(skillsFailed)
 
   /** One server per request, bound to the caller's token and the role the API reported for it. */
-  const serverFor = async (auth: AuthInfo | undefined) => {
+  const serverFor = async (auth: AuthInfo | undefined, revision: Serving['revision']) => {
     const role = auth?.extra?.['role'] as Role | undefined
     if (auth === undefined || role === undefined) throw new Error('an MCP server needs an authenticated caller')
-    return createMcpServer(client(auth.token), role, await skills)
+    const onCredentialEnded = auth.extra?.['endStream'] as (() => void) | undefined
+    return createMcpServer(client(auth.token), role, await skills, { revision, onCredentialEnded })
   }
 
-  // 2026-07-28 traffic. Nothing here streams, so every answer is one JSON body.
+  // 2026-07-28 traffic. Every answer is one JSON body but an event stream's.
   // Its own body limit is ours: the body has been read and bounded by then.
-  const modern = createMcpHandler(({ authInfo }) => serverFor(authInfo), {
+  const modern = createMcpHandler(({ authInfo }) => serverFor(authInfo, 'modern'), {
     legacy: 'reject',
     responseMode: 'json',
     maxRequestBodySize: MAX_MCP_BODY_BYTES,
@@ -284,7 +292,7 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
    * `sessionIdGenerator`, which is what puts the transport in stateless mode.
    */
   const legacy = async (request: Request, auth: AuthInfo, parsedBody: unknown) => {
-    const server = await serverFor(auth)
+    const server = await serverFor(auth, 'legacy')
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
     await server.connect(transport)
     try {
@@ -314,7 +322,7 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
         token: bearerToken(c.req.header('authorization')) ?? '',
         clientId: '',
         scopes: [],
-        extra: { role: c.get('role') },
+        extra: { role: c.get('principal').role },
       }
       // Parsed once here for both the routing and the leg that answers. A body
       // that is not JSON is 2025-era by the SDK's own routing, and that leg
@@ -328,7 +336,12 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
       if (await isLegacyRequest(request, parsedBody, { maxRequestBodySize: MAX_MCP_BODY_BYTES })) {
         return await legacy(request, auth, parsedBody)
       }
-      return await modern.fetch(request, { authInfo: auth, parsedBody })
+      if (!isEventStream(parsedBody)) return await modern.fetch(request, { authInfo: auth, parsedBody })
+      const release = streams.acquire(c.get('principal').user.id)
+      if (release === undefined) return c.json({ error: 'too_many_requests' }, 429)
+      const ended = new AbortController()
+      const extra = { ...auth.extra, endStream: () => ended.abort() }
+      return await streamed(() => modern.fetch(request, { authInfo: { ...auth, extra }, parsedBody }), ended.signal, release)
     } finally {
       if (holding) bodySlots.release()
     }

@@ -103,7 +103,10 @@ Lead data leaves the instance only where an admin configured it: email, push
 and webhooks to destinations they chose, and ad platforms
 ([ADR-0015](docs/adr/0015-conversion-tracking-integrations.md)) only as
 platform-issued ids and SHA-256 hashes of email and phone, never names,
-details or field values. A conversion adapter never widens what the core
+details or field values. An MCP event
+([ADR-0042](docs/adr/0042-mcp-events.md)) goes where a person's agent asked for
+it, so it carries ids, times and flags, never anything about or from the lead.
+A conversion adapter never widens what the core
 sends; anything past ADR-0015's bounds needs a new ADR. Consent for ad
 measurement is the operator's job; Philo builds no consent record-keeping.
 

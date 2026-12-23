@@ -7,6 +7,7 @@ import { BlockList, isIP, type LookupFunction } from 'node:net'
 import type { PhiloTenantContext } from '../tenancy/single-tenant.ts'
 import type { ChangeEvent } from '../events/feed.ts'
 import { findLead } from '../leads/service.ts'
+import { isPublicAddress } from '../push/destination.ts'
 import { VERSION } from '../version.ts'
 import { findWebhookTarget, recordDelivery, webhooksFor, type WebhookDelivery, type WebhookTarget } from './service.ts'
 
@@ -53,12 +54,15 @@ async function resolveAll(host: string): Promise<string[]> {
  * forbidden. Because the connection uses exactly what this returns, a name
  * cannot pass a check and then resolve somewhere else to connect.
  */
-function guardedLookup(resolve: (host: string) => Promise<string[]>): LookupFunction {
+function guardedLookup(
+  resolve: (host: string) => Promise<string[]>,
+  isRefused: (address: string) => boolean = isForbidden,
+): LookupFunction {
   return (host, options, callback) => {
     resolve(host).then(
       (addresses) => {
         if (addresses.length === 0) return callback(new Error(`no address for ${host}`), '', 0)
-        if (addresses.some(isForbidden)) return callback(new Error(REFUSED), '', 0)
+        if (addresses.some(isRefused)) return callback(new Error(REFUSED), '', 0)
         const entries = addresses.map((address) => ({ address, family: isIP(address) }))
         if (options.all === true) return (callback as unknown as (e: null, a: typeof entries) => void)(null, entries)
         const [first] = entries
@@ -100,21 +104,24 @@ export interface GuardedAnswer {
 /**
  * One request that reads the answer, with the same address guard as a
  * delivery — used to read a calendar (ADR-0036). Redirects are not followed;
- * an answer longer than `maxBytes` is refused rather than cut.
+ * an answer longer than `maxBytes` is refused rather than cut. `publicOnly`
+ * also refuses loopback and private addresses, for a URL that did not come
+ * from an admin (ADR-0042).
  */
 export function fetchGuarded(
   url: URL,
-  init: { method: string; headers: Record<string, string>; body?: string | undefined; maxBytes: number },
+  init: { method: string; headers: Record<string, string>; body?: string | undefined; maxBytes: number; publicOnly?: boolean },
   tuning: DeliveryTuning,
 ): Promise<GuardedAnswer> {
   const literal = url.hostname.replace(/^\[|\]$/g, '')
-  if (isIP(literal) !== 0 && isForbidden(literal)) return Promise.reject(new Error(REFUSED))
+  const isRefused = init.publicOnly === true ? (address: string) => !isPublicAddress(address) : isForbidden
+  if (isIP(literal) !== 0 && isRefused(literal)) return Promise.reject(new Error(REFUSED))
   const headers = { ...init.headers }
   if (init.body !== undefined) headers['Content-Length'] = String(Buffer.byteLength(init.body))
   const options: RequestOptions = {
     method: init.method,
     headers,
-    lookup: guardedLookup(tuning.resolve ?? resolveAll),
+    lookup: guardedLookup(tuning.resolve ?? resolveAll, isRefused),
     signal: AbortSignal.timeout(tuning.timeoutMs ?? TIMEOUT_MS),
   }
   return new Promise((resolve, reject) => {

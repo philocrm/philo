@@ -83,7 +83,7 @@ the API unchanged, so what one refuses the other refuses too.
 
 Every person on the instance is a **user** or an **admin**, and a credential
 acts with its person's role. A user works leads: everything under /leads, reading
-/funnels (fields and checklists included) and /stages, their own /api-keys and push devices, and /auth. Everything
+/funnels (fields and checklists included) and /stages, their own /api-keys and push devices, /agent-events, and /auth. Everything
 else needs an admin — funnel and stage changes, all of /settings (email
 settings and templates, reads included) and all of /webhooks. A call that needs
 an admin answers 403 \`{"error":"admin_required"}\`; GET /auth/principal says
@@ -117,7 +117,11 @@ unattended client cannot complete the flow.
 
 Workflow guides that span these tools ship as MCP skills (\`skills/list\`,
 or read \`skill://philo/<name>/SKILL.md\`): find-leads, follow-up, screen-lead,
-email-leads and set-up-funnel. The server instructions name each one.
+email-leads, watch-leads and set-up-funnel. The server instructions name each one.
+
+The server also speaks MCP events (\`events/list\`): lead.created,
+lead.stage_changed, lead.message_received, lead.booked, lead.follow_up_due and
+lead.went_quiet, by poll, stream or webhook. They carry ids, not lead details.
 
 Call \`tools/list\` for the schemas. In outline (the funnel and stage changes,
 email and webhook tools are for admins):
@@ -527,6 +531,11 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   \`?funnel=\` to narrow it. Each event is named by its type and its data is the
   JSON a webhook would receive. The server ends the stream after 15 minutes;
   reconnect.
+- GET /agent-events?name=lead.created&arguments={json}&after=<cursor> — what
+  MCP events are read from, kept seven days: \`{"events": [...], "cursor": n,
+  "truncated": false, "hasMore": false}\`. Leave \`after\` out to start from now.
+  GET /agent-events/subscriptions lists webhooks agents asked for (yours, or
+  everyone's for an admin) and DELETE /agent-events/subscriptions/{id} ends one.
 - GET /webhooks, POST /webhooks, PATCH /webhooks/{id}, DELETE /webhooks/{id},
   POST /webhooks/{id}/test —
   \`{"url": "https://...", "funnelId": n, "events": ["lead.created", ...],

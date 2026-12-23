@@ -1027,6 +1027,7 @@ export const en = {
     unmatched: 'Unmatched incoming mail',
     stageRules: 'Stage rules',
     oldVisits: 'Old website visits',
+    agentEvents: 'Events for agents',
     title: 'Server status',
     intro: 'What this server runs, and whether anything needs attention.',
     version: 'Version',

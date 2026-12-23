@@ -240,6 +240,13 @@ Full rationale for the generality decision:
   [ADR-0011](adr/0011-webhook-auth-header.md)), `actor`, `created_at`,
   and the last delivery's `last_attempt_at`, `last_status`, `last_error`
   ([ADR-0010](adr/0010-change-feed-and-webhooks.md)).
+- **`agent_events`** — `id` (the cursor), `event_id`, `name`, `lead_id`,
+  `funnel_id`, `actor`, `data` (JSON: ids, times, flags), `occurred_at`. Kept
+  seven days ([ADR-0042](adr/0042-mcp-events.md)).
+- **`agent_event_subscriptions`** — an agent's webhook: `key`, `user_id`,
+  `actor`, `name`, `arguments`, `url`, `secret` (and the one it replaced, for ten
+  minutes), `position` in the log, `expires_at` (a day at most) and how
+  delivery is going (ADR-0042).
 - **`conversion_sends`** — `connection_id`, `lead_id` (both cascade),
   `event_name`, `sent_at` (null: in flight), `created_at`; primary key on the
   first three. What each ad-platform connection already reported
@@ -1041,7 +1048,7 @@ timeline records which credential acted. Details in
 **Roles** ([ADR-0012](adr/0012-several-users-with-roles.md)). Every account is
 a `user` or an `admin`, and every credential acts with its account's role, read
 on every request. A user works leads (deleting included), reads the funnels and
-stages, and holds their own API keys and push devices. Everything else under
+stages, and holds their own API keys, push devices and event subscriptions. Everything else under
 `/api/v1` needs an admin: funnel and stage changes, all of `/settings` and all
 of `/webhooks`, reads included. The rule is deny by default — `USER_API_ROUTES`
 in `app.ts` lists what a user may call, a route nobody listed is admin-only,
@@ -1208,10 +1215,17 @@ MVP tool set:
 
 **Skills** ([ADR-0025](adr/0025-mcp-skills.md)): the server also serves the
 MCP Skills extension, `skill://philo/<name>/SKILL.md` from `apps/mcp/skills/`
-— `find-leads`, `follow-up`, `screen-lead`, `email-leads` and, for admins,
+— `find-leads`, `follow-up`, `screen-lead`, `email-leads` `watch-leads` and, for admins,
 `set-up-funnel`. Hand-written workflow guides that span tools; the same for
 every caller, and never where a rule is enforced. A change to a tool's
 behaviour updates the skills that use it in the same PR.
+
+**Events** ([ADR-0042](adr/0042-mcp-events.md)): the MCP Events extension, so an
+agent hears of `lead.created`, `lead.stage_changed`, `lead.message_received`,
+`lead.booked`, `lead.follow_up_due` and `lead.went_quiet` by polling, a stream
+or a signed webhook. Payloads are ids, times and flags. The server keeps the
+log and the webhook subscriptions and serves both at `/api/v1/agent-events`;
+`apps/mcp` translates and stays stateless. A 2025-era client gets webhooks only.
 
 Alongside MCP, the server serves a public, hand-written `GET /llms.txt` —
 an agent-oriented tour of every surface (a convention carried from Ollie).

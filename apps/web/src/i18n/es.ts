@@ -1039,6 +1039,7 @@ export const es: PartialCatalog = {
     unmatched: 'Correo entrante sin asignar',
     stageRules: 'Reglas de etapa',
     oldVisits: 'Visitas antiguas al sitio',
+    agentEvents: 'Eventos para agentes',
     title: 'Estado del servidor',
     intro: 'Qué ejecuta este servidor y si algo requiere atención.',
     version: 'Versión',

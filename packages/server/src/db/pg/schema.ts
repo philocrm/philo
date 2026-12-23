@@ -1355,3 +1355,71 @@ export const portalLinks = pgTable(
   },
   (table) => [uniqueIndex('portal_links_token_idx').on(table.token), index('portal_links_lead_idx').on(table.leadId)],
 )
+
+/**
+ * What agents can be told about over MCP — ADR-0042: ids and times, never a
+ * lead's details. A week is kept, so a reader that was away resumes from its
+ * cursor, which is the id of the last row it saw. The lead is not a foreign
+ * key: a reader skips a deleted lead's rows, and a row going early would read
+ * as lost history.
+ */
+export const agentEvents = pgTable(
+  'agent_events',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    /** Sent as part of each event's id, so a reader drops one it already handled. */
+    eventId: text('event_id').notNull(),
+    name: text('name').notNull(),
+    leadId: integer('lead_id').notNull(),
+    funnelId: integer('funnel_id').notNull(),
+    /** The credential behind the change, so an agent is not woken by its own work. */
+    actor: text('actor').notNull(),
+    /** JSON object of ids, numbers and flags, by event name. */
+    data: text('data').notNull(),
+    occurredAt: timestamp('occurred_at').notNull(),
+  },
+  (table) => [index('agent_events_name_idx').on(table.name, table.id), index('agent_events_occurred_idx').on(table.occurredAt)],
+)
+
+/**
+ * Where an agent asked to have events posted — ADR-0042. It ends with its
+ * time limit, its user's access or its credential, whichever goes first. The
+ * secret is the client's own and is kept as-is because every delivery is
+ * signed with it.
+ */
+export const agentEventSubscriptions = pgTable(
+  'agent_event_subscriptions',
+  {
+    tenantId: tenantId(),
+    id: id(),
+    /** Derived from the subscriber, URL, event and arguments, so asking again finds the same row. */
+    key: text('key').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** The credential that subscribed, as the timeline names actors. */
+    actor: text('actor').notNull(),
+    name: text('name').notNull(),
+    /** JSON object, keys sorted. */
+    arguments: text('arguments').notNull(),
+    url: text('url').notNull(),
+    secret: text('secret').notNull(),
+    /** Also signed with until `previous_secret_until`, so a rotation drops nothing. */
+    previousSecret: text('previous_secret'),
+    previousSecretUntil: timestamp('previous_secret_until'),
+    /** The last `agent_events` id delivered, or passed over. */
+    position: integer('position').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    lastDeliveryAt: timestamp('last_delivery_at'),
+    lastError: text('last_error'),
+    failedSince: timestamp('failed_since'),
+    /** Set when retries ran out; a refresh clears it and delivery resumes from `position`. */
+    suspendedAt: timestamp('suspended_at'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('agent_event_subscriptions_key_idx').on(table.key),
+    index('agent_event_subscriptions_user_idx').on(table.userId),
+  ],
+)
