@@ -130,7 +130,8 @@ email and webhook tools are for admins):
   whole timeline), \`create_lead\`, \`update_lead\` (contact, \`details\`,
   \`fieldValues\` and \`checklist\`),
   \`move_lead_stage\` (\`send_email\` sends the stage's email; never by
-  default), \`preview_stage_email\`, \`get_lead_thread\`, \`send_message\`
+  default), \`preview_stage_email\`, \`preview_bulk_action\` and
+  \`apply_bulk_action\` (move, close or email up to 200 leads), \`get_lead_thread\`, \`send_message\`
   (plain-text email to the lead), \`add_lead_note\`, \`delete_lead\`
   (permanent, no undo)
 - Review queue (inbound email that named no lead): \`list_unmatched_messages\`,
@@ -311,6 +312,17 @@ unauthenticated caller with 401. Bodies are JSON, except an attachment's.
   \`no_template\`, \`no_email\`, \`not_configured\`, \`spam\`). Pass the preview's
   \`"emailHash"\` too and the move is refused (409 \`stage_email_changed\`)
   unless that exact email would still go.
+- POST /leads/bulk/preview — \`{"leadIds": [1, 2], "action"}\`, up to 200
+  leads. \`action\` is \`{"type": "move", "stageId", "sendEmail", "answer"}\`
+  (a terminal stage closes them; \`answer\` is one value for the field the
+  stage asks for) or \`{"type": "message", "subject", "body", "draft"}\`, whose
+  text takes the template placeholders. Answers \`{"preview": {"items",
+  "ready", "skipped", "stage"}}\`: each item is \`skipped\` with a reason or
+  has a \`hash\` and the \`email\` it would get. Changes nothing.
+- POST /leads/bulk — \`{"items": [{"leadId", "hash"}], "action"}\` with the
+  previewed action. Answers \`{"results", "done"}\`; a lead that is no longer
+  what the preview showed is \`changed\` and left alone. 409 \`bulk_running\`
+  while another one is going.
 - GET /leads/{id}/stage-email/{stageId} — what that move would offer to send:
   \`{"email": {"to", "subject", "body", "hash"}, "reason": null}\` or \`{"email": null, "reason"}\`.
 - GET /leads/{id}/messages — the lead's emails, newest first:

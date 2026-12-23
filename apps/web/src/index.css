@@ -1988,6 +1988,83 @@ main {
   margin: 0;
 }
 
+/* ---- bulk actions on the lead list (ADR-0042) ---------------------------- */
+
+.grid .tick {
+  width: 1px;
+  padding-right: 0;
+}
+
+.grid tr.ticked {
+  background: var(--accent-soft);
+}
+
+/* In reach while scrolling a long page of ticked leads. */
+.bulk-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.625rem 0.875rem;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+}
+
+.bulk-bar strong {
+  margin-right: 0.25rem;
+}
+
+.bulk-dialog {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.bulk-dialog h2,
+.bulk-dialog p,
+.bulk-dialog ul {
+  margin: 0;
+}
+
+.bulk-dialog ul {
+  padding-left: 1.125rem;
+}
+
+.bulk-dialog .field > select,
+.bulk-dialog .field > input,
+.bulk-dialog .field > textarea {
+  width: 100%;
+}
+
+.bulk-email {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-lg);
+}
+
+.bulk-email-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bulk-email .message-body {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.bulk-leads ul {
+  max-height: 12rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+}
+
 /* ---- api keys ----------------------------------------------------------- */
 
 .key-form {

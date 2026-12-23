@@ -998,6 +998,13 @@ send-once, the opt-out list and `contactFields` in
   attempt marks the row `failed` and writes `message_failed`. The
   acknowledgment is not a message row: it carries the token Reply-To, so a
   reply to it still threads.
+- **Bulk actions** ([ADR-0042](adr/0042-bulk-actions.md)). Up to 200 leads are
+  moved, closed (moved to a terminal stage) or emailed at once.
+  `POST /leads/bulk/preview` says what would happen to each, with a hash;
+  `POST /leads/bulk` does it for each lead whose hash still matches and leaves
+  the rest as `changed`. Messages are rendered per lead like a follow-up step,
+  go once per address, follow the funnel's `approval`, and leave the queue one
+  at a time.
 - **Approve before send** (ADR-0019, roadmap 5.4). A funnel's `approval`
   holds email to its leads as a `draft` (with `message_drafted`) instead of
   queueing it: `agents` holds what an API key or connector writes (actor
@@ -1164,7 +1171,8 @@ MVP tool set:
   sort by created, stage entered, last contact, last reply, next step or a field), `get_lead` (record + timeline), `get_lead_timeline` (the timeline
   alone, newest first, paged, by type), `create_lead`, `update_lead`,
   `move_lead_stage` (`send_email` sends the stage's email, never by
-  default), `preview_stage_email`, `get_lead_thread` and `send_message`
+  default), `preview_stage_email`, `preview_bulk_action` and
+  `apply_bulk_action` (ADR-0042), `get_lead_thread` and `send_message`
   (the lead's emails both ways, ADR-0019), `list_unmatched_messages`,
   `assign_message` and `discard_message` (the review queue), `import_email`
   (a .eml onto the thread, 5.5), `draft_message`,

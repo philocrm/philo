@@ -1,6 +1,6 @@
 ---
 name: email-leads
-description: Email a lead from Philo safely — read the thread, draft or send a reply, send a stage's email when moving a lead, and file emails from the review queue or a .eml file. Use whenever the user wants to write to, reply to, or read email with a lead, or asks about unfiled emails.
+description: Email a lead from Philo safely — read the thread, draft or send a reply, send a stage's email when moving a lead, move, close or email many leads at once with a preview, and file emails from the review queue or a .eml file. Use whenever the user wants to write to, reply to, or read email with a lead, or asks about unfiled emails.
 ---
 
 # Email leads from Philo
@@ -53,6 +53,22 @@ sends it by default.
    preview, so the move is refused (`stage_email_changed`) if the template
    changed in between.
 3. Without a yes, move with `send_email` left out.
+
+## Many leads at once
+
+`preview_bulk_action` and `apply_bulk_action` move, close or email up to 200
+leads. Never loop over `send_message` or `move_lead_stage` for this: the
+preview is what lets the user see the whole effect first.
+
+1. Find the leads with `list_leads` and pass their ids with the action. For an
+   email, `{{lead.name}}` and the other template placeholders are filled in for
+   each lead; for closing, move to a terminal stage and give the close reason
+   as `answer` if the stage asks for one.
+2. Tell the user how many are ready, how many are skipped and why, whether the
+   stage `startsSequence` (follow-ups begin on their own), and show one or two
+   emails as they would go out.
+3. Only on their yes, `apply_bulk_action` with the same action and each ready
+   lead's `hash`. Leads answered `changed` were left alone: preview them again.
 
 ## The review queue
 

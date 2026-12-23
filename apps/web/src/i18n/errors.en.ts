@@ -44,6 +44,13 @@ export const errorsEn = {
     invalid_request: 'The server could not read that request.',
     unauthorized: 'Your session has expired. Sign in again.',
   },
+  bulkErrors: {
+    too_many_leads: 'That is more leads than one action can take. Select up to {bulkLeads}.',
+    invalid_answer: 'That answer does not fit the field. Check it and try again.',
+    invalid_body: 'Write a message of up to {bulkBody} characters.',
+    invalid_template: 'A placeholder in the subject or message is not complete. Check the double braces.',
+    bulk_running: 'Another bulk action is still running. Try again in a moment.',
+  },
   stageErrors: {
     not_found: 'That stage no longer exists. Reload and try again.',
     invalid_name: 'A stage needs a name of {stageName} characters or fewer.',

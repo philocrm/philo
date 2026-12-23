@@ -136,6 +136,11 @@ export const MAX_MESSAGE_SUBJECT_LENGTH = 200
 export const MAX_MESSAGE_BODY_LENGTH = 20_000
 export const MAX_MESSAGE_PAGE = 100
 
+/** packages/server/src/leads/bulk.ts — bulk actions, ADR-0042 */
+export const MAX_BULK_LEADS = 200
+export const MAX_BULK_SUBJECT_LENGTH = 200
+export const MAX_BULK_BODY_LENGTH = 10_000
+
 /** packages/server/src/email/templates.ts */
 export const MAX_TEMPLATE_SUBJECT_LENGTH = 500
 export const MAX_TEMPLATE_BODY_LENGTH = 20_000

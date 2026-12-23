@@ -42,6 +42,13 @@ export const errorsEs = {
     invalid_request: UNREADABLE,
     unauthorized: 'Tu sesión ha caducado. Inicia sesión de nuevo.',
   },
+  bulkErrors: {
+    too_many_leads: 'Son más prospectos de los que admite una acción. Selecciona hasta {bulkLeads}.',
+    invalid_answer: 'Esa respuesta no encaja en el campo. Revísala e inténtalo de nuevo.',
+    invalid_body: 'Escribe un mensaje de hasta {bulkBody} caracteres.',
+    invalid_template: 'Un marcador del asunto o del mensaje no está completo. Revisa las llaves dobles.',
+    bulk_running: 'Otra acción en lote sigue en curso. Inténtalo de nuevo en un momento.',
+  },
   stageErrors: {
     not_found: 'Esa etapa ya no existe. Recarga e inténtalo de nuevo.',
     invalid_name: 'Una etapa necesita un nombre de {stageName} caracteres como máximo.',

@@ -17,6 +17,10 @@ The **Leads** list has one search box with operators, such as
 `stage:"Interview booked" f.years>2`, and you can save a search as a view
 ([ADR-0022](adr/0022-lead-search-operators.md), [ADR-0024](adr/0024-saved-views-and-close-reason.md)).
 
+- **Bulk actions**: tick leads in the list, or select everything a search
+  matches (up to 200), then move, close or email them together. Philo shows
+  what would happen to each lead before anything does
+  ([ADR-0042](adr/0042-bulk-actions.md)).
 - **Fields** (Funnel settings → Fields) are typed answers: text, number,
   date, yes/no, choice. A stage can ask for one when a lead moves in, such
   as a close reason on a won or lost stage.

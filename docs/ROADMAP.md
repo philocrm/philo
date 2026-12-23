@@ -435,6 +435,14 @@ compliance-mandated forms.
 - [x] 19.0 ADR-0041
 - [x] 19.1 Portal (ADR-0041; 19.1a links, status page and settings done; 19.1b requests and answers done; 19.1c meetings and chat done)
 
+## Phase 20: bulk actions on the lead list
+
+Depends on phases 5 and 6. Move, close or email many leads at once, with a
+preview of every lead first.
+
+- [x] 20.0 ADR-0042
+- [x] 20.1 Preview and apply, the lead list's selection, SDK and MCP tools
+
 ## Hosted modules with no core phase
 
 These live only in the private repository, on interfaces the phases above

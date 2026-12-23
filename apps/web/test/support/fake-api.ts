@@ -1,6 +1,8 @@
 import { pkceChallenge, type Account, type AiSettings, type FormDefinition, type LeadBrief, type LeadChannel, type Person, type TelegramSettings, type GatewaySettings, type WebConfig, type LeadSequenceRun, type StageSequence, type SequenceStepInput, type Booking, type BookingLink, type BookingType, type TrackingSettings, type PortalSettings, type PortalLink, type ChatSettings, type BackupSettings, type SiteVisit, type Desk, type DeskEvent, type Chat, type ChatEvent, type ChatMessage, type SavedReply } from '@philo/sdk'
 import { vi } from 'vitest'
 import type {
+  BulkAction,
+  BulkPreview,
   HeldAttachment,
   ApiKeyRecord,
   ChangeEvent,
@@ -1393,6 +1395,49 @@ function handleEmailTemplates(
   return undefined
 }
 
+/** Bulk preview and apply — ADR-0042. The hash is the lead's stage, so a move in between shows as changed. */
+function handleBulk(api: FakeApi, preview: boolean, body: Record<string, unknown>): Response {
+  const action = body['action'] as BulkAction
+  const target = action.type === 'move' ? api.stages.find((stage) => stage.id === action.stageId) : undefined
+  if (action.type === 'move' && target === undefined) return jsonResponse(422, { error: 'invalid_stage' })
+  const plan = (id: number): BulkPreview['items'][number] => {
+    const lead = api.leads.find((row) => row.id === id)
+    const blank = { leadId: id, name: lead?.name ?? null, hash: null, email: null, emailSkipped: null, replacesAnswer: false }
+    if (lead === undefined) return { ...blank, stage: null, skipped: 'not_found' }
+    const stage = { id: lead.stageId, name: lead.stageName, funnelId: lead.funnelId }
+    const hash = `${id}:${lead.stageId}`
+    if (action.type === 'move') {
+      return lead.stageId === action.stageId
+        ? { ...blank, stage, skipped: 'unchanged' }
+        : { ...blank, stage, skipped: null, hash, emailSkipped: action.sendEmail === true ? 'no_template' : null }
+    }
+    if (lead.email === null) return { ...blank, stage, skipped: 'no_email' }
+    const fill = (text: string) => text.replaceAll('{{lead.name}}', lead.name ?? '')
+    const email = { to: lead.email, subject: fill(action.subject), text: fill(action.body), draft: action.draft === true }
+    return { ...blank, stage, skipped: null, hash, email }
+  }
+  if (preview) {
+    const items = (body['leadIds'] as number[]).map(plan)
+    const ready = items.filter((item) => item.skipped === null).length
+    const stage =
+      target === undefined
+        ? null
+        : { id: target.id, name: target.name, funnelId: target.funnelId ?? 1, isTerminal: target.isTerminal, startsSequence: false }
+    return jsonResponse(200, { preview: { items, ready, skipped: items.length - ready, stage } })
+  }
+  const results = (body['items'] as { leadId: number; hash: string }[]).map(({ leadId, hash }) => {
+    const now = plan(leadId)
+    if (now.hash !== hash) return { leadId, status: 'changed', skipped: null, email: null }
+    const lead = api.leads.find((row) => row.id === leadId)!
+    if (target !== undefined) {
+      lead.stageId = target.id
+      lead.stageName = target.name
+    }
+    return { leadId, status: 'done', skipped: null, email: now.email === null ? null : now.email.draft ? 'draft' : 'sending' }
+  })
+  return jsonResponse(200, { results, done: results.filter((one) => one.status === 'done').length })
+}
+
 /** The fake's half of GET /leads/:id/stage-email/:stageId — ADR-0019. */
 function stageEmailOffer(
   api: FakeApi,
@@ -2670,6 +2715,10 @@ async function handle(
       pushEvent(owner, { type: 'message_sent', payload: { messageId: message.id, direction: 'out', kind: 'composed' }, actor: message.actor })
       return jsonResponse(201, { message: { ...message, status: 'queued', sentAt: null } })
     }
+  }
+
+  if (method === 'POST' && (path === '/api/v1/leads/bulk/preview' || path === '/api/v1/leads/bulk')) {
+    return handleBulk(api, path.endsWith('/preview'), (body ?? {}) as Record<string, unknown>)
   }
 
   const offer = /^\/api\/v1\/leads\/(\d+)\/stage-email\/(\d+)$/.exec(path)

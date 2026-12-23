@@ -708,6 +708,81 @@ export interface StageEmailPreview {
   hash: string
 }
 
+/** What to do to many leads at once — ADR-0042. Mirrors packages/server/src/leads/bulk.ts. */
+export type BulkAction =
+  | {
+      type: 'move'
+      stageId: number
+      /** Send the stage's email to each lead it can go to. Default false. */
+      sendEmail?: boolean | undefined
+      /** One value for the field the stage asks for (ADR-0024), such as a close reason. */
+      answer?: FieldValue | undefined
+    }
+  | {
+      type: 'message'
+      /** Both take the stage email placeholders, such as `{{lead.name}}`. */
+      subject: string
+      /** Plain text. */
+      body: string
+      /** Save drafts for a person to approve instead of sending. */
+      draft?: boolean | undefined
+    }
+
+/** Why a bulk action leaves a lead alone. */
+export type BulkSkip =
+  | 'not_found'
+  | 'spam'
+  | 'unchanged'
+  | 'no_email'
+  | 'not_configured'
+  | 'duplicate_email'
+  | 'render_failed'
+
+export interface BulkEmail {
+  to: string
+  subject: string
+  text: string
+  /** Saved for a person to approve rather than sent — ADR-0019. */
+  draft: boolean
+}
+
+export interface BulkPreviewItem {
+  leadId: number
+  name: string | null
+  /** Where the lead is now, or null when there is no such lead. */
+  stage: { id: number; name: string; funnelId: number } | null
+  /** Null when the lead is ready. */
+  skipped: BulkSkip | null
+  /** Pass back in `applyBulk`, so only what was shown happens. Null when skipped. */
+  hash: string | null
+  email: BulkEmail | null
+  /** A move that asked for the stage's email: why this lead gets none. */
+  emailSkipped: StageEmailSkip | null
+  /** The move's `answer` overwrites a different one this lead has. */
+  replacesAnswer: boolean
+}
+
+export interface BulkPreview {
+  items: BulkPreviewItem[]
+  ready: number
+  skipped: number
+  /** A move's target, and whether entering it starts automatic follow-ups — ADR-0035. */
+  stage: { id: number; name: string; funnelId: number; isTerminal: boolean; startsSequence: boolean } | null
+}
+
+export interface BulkResultItem {
+  leadId: number
+  /** `changed`: no longer what the preview showed, so left alone. */
+  status: 'done' | 'skipped' | 'changed' | 'failed'
+  skipped: BulkSkip | null
+  email: 'sending' | 'draft' | null
+}
+
+export interface BulkResult {
+  results: BulkResultItem[]
+  done: number
+}
+
 /** An email to (or, from 5.3, from) a lead — ADR-0019. Mirrors packages/server/src/messages/service.ts. */
 export interface LeadMessage {
   id: number

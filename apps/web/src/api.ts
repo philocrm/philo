@@ -36,6 +36,9 @@ import {
   type BackupSettingsPatch,
   type ServerStatus,
   type AuditEntry,
+  type BulkAction,
+  type BulkPreview,
+  type BulkResult,
   type SecondFactorStatus,
   type Passkey,
   type PasskeyCreationOptions,
@@ -109,6 +112,11 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  BulkAction,
+  BulkPreview,
+  BulkPreviewItem,
+  BulkResult,
+  BulkSkip,
   PortalRequests,
   Language,
   TrackingSettings,
@@ -243,6 +251,9 @@ export const PAGE_SIZE = 50
 export const BOARD_COLUMN_SIZE = 25
 
 export {
+  MAX_BULK_BODY_LENGTH,
+  MAX_BULK_LEADS,
+  MAX_BULK_SUBJECT_LENGTH,
   MAX_UTM_LENGTH,
   CHANGE_TYPES,
   MAX_CONVERSION_INTAKE_KEY_LENGTH,
@@ -427,6 +438,16 @@ export async function saveAndApproveDraft(read: LeadMessage, patch: { subject: s
 /** A move that sends the stage's email too — ADR-0019. Only after the mover said yes. */
 export function moveLeadAndEmail(id: number, stageId: number, emailHash: string): Promise<StageMove> {
   return philo.leads.move(id, stageId, { sendEmail: true, emailHash })
+}
+
+/** What an action would do to each lead — ADR-0042. Changes nothing. */
+export function previewBulk(leadIds: readonly number[], action: BulkAction): Promise<BulkPreview> {
+  return philo.leads.previewBulk(leadIds, action)
+}
+
+/** Does what the preview showed, for the leads that are still as it showed them. */
+export function applyBulk(items: readonly { leadId: number; hash: string }[], action: BulkAction): Promise<BulkResult> {
+  return philo.leads.applyBulk(items, action)
 }
 
 /** What moving into a stage would offer to send this lead, or null and why not. */
