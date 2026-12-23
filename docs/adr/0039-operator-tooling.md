@@ -1,6 +1,6 @@
 # 0039 — Operator tooling: backups, upgrades, sign-in factors, audit log
 
-- **Status:** Accepted
+- **Status:** Accepted (passkey algorithms amended by [0045](0045-post-quantum-cryptography.md))
 - **Date:** 2026-12-22
 - **Builds on:** [ADR-0027](0027-tenancy-provider-and-backends.md) (the export
   archive, both databases and file stores),

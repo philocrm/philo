@@ -47,7 +47,7 @@ If you forget, amend the most recent commit with:
 
 ## Development setup
 
-Node 24 or newer. From the repo root:
+Node 24.7 or newer. From the repo root:
 
     npm install          # every workspace
     npm test             # every workspace's test suite

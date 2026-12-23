@@ -1212,9 +1212,9 @@ export const passkeys = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     /** base64url, as the browser hands it back. */
     credentialId: text('credential_id').notNull(),
-    /** SPKI DER, base64url, as the browser's getPublicKey() gives it. */
+    /** SPKI DER, base64url, as the browser's getPublicKey() gives it; for ML-DSA, built from the COSE key. */
     publicKey: text('public_key').notNull(),
-    /** COSE algorithm: -7 ES256, -8 EdDSA, -257 RS256. */
+    /** COSE algorithm: -48 to -50 ML-DSA, -7 ES256, -8 EdDSA, -257 RS256. */
     algorithm: integer('algorithm').notNull(),
     /** The authenticator's signature counter; 0 for most passkeys, which don't keep one. */
     counter: integer('counter').notNull(),

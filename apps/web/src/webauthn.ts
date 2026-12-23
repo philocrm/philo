@@ -1,5 +1,3 @@
-import { ShownError } from './http.ts'
-import { translate } from './i18n/index.ts'
 import type { PasskeyCreationOptions, PasskeyRegistration } from '@philo/sdk'
 
 /*
@@ -41,13 +39,13 @@ export async function createPasskey(options: PasskeyCreationOptions): Promise<Pa
   if (credential === null) return undefined
   const response = credential.response as AuthenticatorAttestationResponse
   const publicKey = response.getPublicKey()
-  if (publicKey === null) throw new ShownError(translate('failures', 'badPasskey'))
   return {
     id: credential.id,
     response: {
       clientDataJSON: toBase64url(response.clientDataJSON),
       authenticatorData: toBase64url(response.getAuthenticatorData()),
-      publicKey: toBase64url(publicKey),
+      // Null for a post-quantum key in a browser that can't read one: the server reads it instead.
+      publicKey: publicKey === null ? null : toBase64url(publicKey),
       publicKeyAlgorithm: response.getPublicKeyAlgorithm(),
       transports: response.getTransports(),
     },

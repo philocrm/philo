@@ -117,6 +117,28 @@ async function mintKey(testApp: TestApp, options: TokenOptions): Promise<string>
 
 const keyAuth = (secret: string) => ({ headers: { authorization: `Bearer ${secret}` } })
 
+describe('a provider that signs with a post-quantum key (ADR-0045)', () => {
+  it('is accepted, and a token signed by another key is not', async () => {
+    const pair = await generateKeyPair('ML-DSA-65')
+    const other = await generateKeyPair('ML-DSA-65')
+    const jwk = { ...(await exportJWK(pair.publicKey)), kid: 'pq', alg: 'ML-DSA-65' }
+    const testApp = await createTestApp({ externalIdp: { ...idp, keys: createLocalJWKSet({ keys: [jwk] }) } })
+    const statusWith = async (key: CryptoKey) => {
+      const signed = await new SignJWT({ azp: PWA_CLIENT, email: 'owner@example.com', email_verified: true, scope: ADMIN_SCOPE })
+        .setProtectedHeader({ alg: 'ML-DSA-65', kid: 'pq' })
+        .setIssuer(ISSUER)
+        .setAudience('philo-api')
+        .setSubject('owner-sub')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(key)
+      return (await testApp.app.request('/api/v1/auth/principal', { headers: { authorization: `Bearer ${signed}` } })).status
+    }
+    expect(await statusWith(other.privateKey)).toBe(401)
+    expect(await statusWith(pair.privateKey)).toBe(200)
+  })
+})
+
 describe('the role a token names', () => {
   it.each([
     ['a scope string with the admin scope', { scope: `openid ${USER_SCOPE} ${ADMIN_SCOPE}` }, 'admin'],

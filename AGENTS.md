@@ -115,7 +115,7 @@ stop and flag it to the human instead of building it.
 
 ## Build and test
 
-Node 24 or newer. Everything runs from the repo root. The layout is
+Node 24.7 or newer. Everything runs from the repo root. The layout is
 [ADR-0006](docs/adr/0006-headless-server-sdk-clients.md): a headless server, an
 SDK that tracks it, and two clients of the SDK.
 

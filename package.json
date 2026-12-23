@@ -10,7 +10,7 @@
     "apps/*"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24.7"
   },
   "scripts": {
     "build": "npm run build --workspace packages/contracts && npm run build --workspace packages/sdk && npm run build --workspace packages/server && npm run build --workspace apps/mcp && npm run build --workspace apps/web && npm run build --workspace apps/standalone",

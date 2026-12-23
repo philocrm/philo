@@ -635,7 +635,8 @@ carrying a ticket from `oauth/second-step.ts`: a JWT signed with the OIDC key,
 ten minutes, bound to the client. Own factor under `/account/second-factor`;
 admins reset one with `DELETE /users/{id}/second-factor` or
 `philo reset-two-step <email>`. Passkeys: `src/auth/webauthn.ts` checks
-WebAuthn answers on `node:crypto` (SPKI keys from the browser, no CBOR);
+WebAuthn answers on `node:crypto` (SPKI keys from the browser; ML-DSA keys,
+offered first, from the authenticator data by a fixed prefix, ADR-0045);
 `src/auth/passkeys.ts` keeps `passkeys` rows and one-use challenges in
 memory. The dialog's code step offers "Use a passkey", and its sign-in page
 "Sign in with a passkey" (`POST /oauth/passkey/options`).

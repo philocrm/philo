@@ -115,6 +115,25 @@ describe('passkeys', () => {
     expect((await again()).status).toBe(401)
   })
 
+  it('signs in with a post-quantum passkey, which is offered first (ADR-0045)', async () => {
+    const testApp = await createTestApp()
+    const admin = await setupAdmin(testApp)
+    const started = await testApp.app.request(
+      '/api/v1/account/passkeys/options',
+      json(admin, 'POST', { currentPassword: ADMIN_PASSWORD }),
+    )
+    const { options } = (await started.json()) as { options: { pubKeyCredParams: { alg: number }[] } }
+    expect(options.pubKeyCredParams.map((one) => one.alg)).toEqual([-49, -50, -48, -7, -8, -257])
+    // ML-DSA-87 has the largest answer, so it also shows the sign-in form's size limit has room.
+    for (const algorithm of [-49, -50] as const) {
+      const key = newFakePasskey(true, algorithm)
+      await addPasskey(testApp, admin, key)
+      const { first } = await signInWith(testApp, key)
+      expect(first.status).toBe(302)
+      expect(first.headers.get('location')).toContain('code=')
+    }
+  })
+
   it('refuses a passkey alone when the device did not check who holds it', async () => {
     const testApp = await createTestApp()
     const admin = await setupAdmin(testApp)

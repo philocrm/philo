@@ -128,6 +128,10 @@ Postgres 16 or later. The role in the URL must be able to create tables
 there: Philo migrates the database at every start, as it does a SQLite file.
 Run one Philo process per database for now.
 
+If Postgres is on another host, end the URL with `?sslmode=verify-full`;
+without an `sslmode` the connection is not encrypted. See also
+[Post-quantum encryption](#post-quantum-encryption).
+
 Connect as an ordinary role, not `postgres` or another superuser, and not one
 with `BYPASSRLS`. Every table carries the business it belongs to, and
 row-level security shows Philo's connections only that business's rows
@@ -578,6 +582,43 @@ Philo needs nothing else from the proxy: no websocket upgrade, no buffering
 tweaks, no path rewriting. Mounting it under a subpath is not supported — give
 it a host of its own.
 
+### Post-quantum encryption
+
+Traffic recorded today could be decrypted by a future quantum computer. The
+protection is a hybrid key exchange, X25519MLKEM768, which current browsers
+already offer ([ADR-0045](adr/0045-post-quantum-cryptography.md)). Philo uses
+it on every connection it opens or accepts, whenever the other side can. Your
+proxy decides for the connections people make to Philo:
+
+| In front of Philo | On by default from |
+|---|---|
+| Caddy | 2.10 |
+| nginx, Apache | Any version built with OpenSSL 3.5 or later (`nginx -V` shows it). Debian 13 and Ubuntu 26.04 have it; Debian 12 and Ubuntu 24.04 do not. |
+| HAProxy | Not on by default: add `X25519MLKEM768` to `ssl-default-bind-curves` (3.3 or later). |
+| Traefik | Any release built with Go 1.24 or later. |
+
+It needs TLS 1.3. A line that lists curves, such as nginx's `ssl_ecdh_curve`
+or Traefik's `curvePreferences`, replaces the default and turns it off unless
+the line names X25519MLKEM768, so remove that line if you have one.
+
+To check, with OpenSSL 3.5 or later:
+
+```sh
+openssl s_client -connect philo.example.com:443 -tls1_3 -groups X25519MLKEM768 </dev/null 2>/dev/null | grep Negotiated
+# Negotiated TLS1.3 group: X25519MLKEM768
+```
+
+Postgres on another host needs version 18 or later, built with OpenSSL 3.5 or
+later, and this in `postgresql.conf`, because its default leaves the hybrid
+out:
+
+```
+ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
+```
+
+Running from source, use a nodejs.org build of Node 24.7 or later. A
+distribution's Node linked to an older OpenSSL does not have it.
+
 ## First run
 
 The boot log is the setup checklist, reprinted every start. Abridged:
@@ -691,7 +732,10 @@ and the change goes in the audit log (Settings → Audit log).
 Passkeys (same page) work as the second step, or alone from "Sign in with a
 passkey". They are tied to the host in `PHILO_PUBLIC_BASE_URL`, so serve the
 app from that same site (the default), over HTTPS. Changing that host later
-makes existing passkeys stop working; people add them again.
+makes existing passkeys stop working; people add them again. A password
+manager that can make a post-quantum passkey (ML-DSA) does so by itself. An
+older passkey keeps working, and is replaced by adding a new one and removing
+it.
 
 There is no forms UI in the MVP, so the boot log is the only place a form key is
 shown. It is an identifier and not a credential — the form that posts to it

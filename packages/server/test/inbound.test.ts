@@ -114,6 +114,20 @@ describe('the SMTP receiver (ADR-0020)', () => {
     expect(messages.map((message) => message.direction)).toEqual(['in', 'out'])
   })
 
+  it('takes a reply over the post-quantum key exchange (ADR-0045)', async () => {
+    const { testApp, sender, user, leadId, port } = await setup()
+    const { replyTo } = await writeToLead(testApp, user, leadId, sender)
+    // A sender that accepts nothing else. The receiver's stand-in certificate is self-signed.
+    const transport = createTransport({
+      host: '127.0.0.1',
+      port,
+      requireTLS: true,
+      tls: { rejectUnauthorized: false, ecdhCurve: 'X25519MLKEM768' },
+    })
+    await transport.sendMail({ from: 'dana@example.com', to: replyTo, subject: 'Re: Interview', text: 'Tuesday.' })
+    expect(await rowsFor(testApp)).toHaveLength(1)
+  })
+
   it('lists, sorts and filters leads by their last reply (ADR-0019)', async () => {
     const { testApp, sender, user, leadId, port } = await setup()
     const other = await testApp.app.request('/api/v1/leads', request('POST', { name: 'Sam', email: 'sam@example.com' }, user))
