@@ -30,7 +30,7 @@ function wholeNumber(raw: string | undefined): number | undefined | null {
 }
 
 /**
- * Events for agents — ADR-0042. The MCP app is the client: it holds nothing,
+ * Events for agents — ADR-0043. The MCP app is the client: it holds nothing,
  * so what a subscription needs to outlive a request is here.
  */
 export function createAgentEventRoutes(deps: AgentEventDeps): Hono<AuthEnv> {

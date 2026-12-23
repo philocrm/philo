@@ -101,7 +101,7 @@ const list = async (api: Api) => (await (await api('/agent-events/subscriptions'
 const rowsOf = (h: Harness) => h.testApp.db.select().from(agentEventSubscriptions)
 const logged = async (h: Harness, name: string) => (await h.testApp.db.select().from(agentEvents)).filter((row) => row.name === name)
 
-describe('reading events — ADR-0042', () => {
+describe('reading events — ADR-0043', () => {
   it('starts from now, then answers what happened since, with ids and no lead details', async () => {
     const h = await harness()
     await submit(h.testApp, 'before@example.com')

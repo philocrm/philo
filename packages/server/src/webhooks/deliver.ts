@@ -106,7 +106,7 @@ export interface GuardedAnswer {
  * delivery — used to read a calendar (ADR-0036). Redirects are not followed;
  * an answer longer than `maxBytes` is refused rather than cut. `publicOnly`
  * also refuses loopback and private addresses, for a URL that did not come
- * from an admin (ADR-0042).
+ * from an admin (ADR-0043).
  */
 export function fetchGuarded(
   url: URL,

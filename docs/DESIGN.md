@@ -242,11 +242,11 @@ Full rationale for the generality decision:
   ([ADR-0010](adr/0010-change-feed-and-webhooks.md)).
 - **`agent_events`** — `id` (the cursor), `event_id`, `name`, `lead_id`,
   `funnel_id`, `actor`, `data` (JSON: ids, times, flags), `occurred_at`. Kept
-  seven days ([ADR-0042](adr/0042-mcp-events.md)).
+  seven days ([ADR-0043](adr/0043-mcp-events.md)).
 - **`agent_event_subscriptions`** — an agent's webhook: `key`, `user_id`,
   `actor`, `name`, `arguments`, `url`, `secret` (and the one it replaced, for ten
   minutes), `position` in the log, `expires_at` (a day at most) and how
-  delivery is going (ADR-0042).
+  delivery is going (ADR-0043).
 - **`conversion_sends`** — `connection_id`, `lead_id` (both cascade),
   `event_name`, `sent_at` (null: in flight), `created_at`; primary key on the
   first three. What each ad-platform connection already reported
@@ -651,7 +651,9 @@ one call at a time per person, and the daily limit (business-time-zone days),
 and logs each call to `ai_requests` with counts and outcome only, pruned after
 90 days. A request carries one lead, never a field marked `aiExcluded`.
 Everything a model writes is a proposal a person accepts. A hosted module may
-supply its own `ModelProvider` (`@philo/contracts`).
+supply its own `ModelProvider` (`@philo/contracts`). `PHILO_AI=off` locks all of
+it off for the deployment: `callModel` answers `ai_locked` before anything else,
+`/settings/ai` answers 409, and the PWA drops the page and the chat's AI choices.
 
 Lead brief (12.1): `src/ai/context.ts` builds one lead's context (name,
 funnel, stage, dates, whether it has an email or phone but not the
@@ -1005,6 +1007,13 @@ send-once, the opt-out list and `contactFields` in
   attempt marks the row `failed` and writes `message_failed`. The
   acknowledgment is not a message row: it carries the token Reply-To, so a
   reply to it still threads.
+- **Bulk actions** ([ADR-0042](adr/0042-bulk-actions.md)). Up to 200 leads are
+  moved, closed (moved to a terminal stage) or emailed at once.
+  `POST /leads/bulk/preview` says what would happen to each, with a hash;
+  `POST /leads/bulk` does it for each lead whose hash still matches and leaves
+  the rest as `changed`. Messages are rendered per lead like a follow-up step,
+  go once per address, follow the funnel's `approval`, and leave the queue one
+  at a time.
 - **Approve before send** (ADR-0019, roadmap 5.4). A funnel's `approval`
   holds email to its leads as a `draft` (with `message_drafted`) instead of
   queueing it: `agents` holds what an API key or connector writes (actor
@@ -1171,7 +1180,8 @@ MVP tool set:
   sort by created, stage entered, last contact, last reply, next step or a field), `get_lead` (record + timeline), `get_lead_timeline` (the timeline
   alone, newest first, paged, by type), `create_lead`, `update_lead`,
   `move_lead_stage` (`send_email` sends the stage's email, never by
-  default), `preview_stage_email`, `get_lead_thread` and `send_message`
+  default), `preview_stage_email`, `preview_bulk_action` and
+  `apply_bulk_action` (ADR-0042), `get_lead_thread` and `send_message`
   (the lead's emails both ways, ADR-0019), `list_unmatched_messages`,
   `assign_message` and `discard_message` (the review queue), `import_email`
   (a .eml onto the thread, 5.5), `draft_message`,
@@ -1220,7 +1230,7 @@ MCP Skills extension, `skill://philo/<name>/SKILL.md` from `apps/mcp/skills/`
 every caller, and never where a rule is enforced. A change to a tool's
 behaviour updates the skills that use it in the same PR.
 
-**Events** ([ADR-0042](adr/0042-mcp-events.md)): the MCP Events extension, so an
+**Events** ([ADR-0043](adr/0043-mcp-events.md)): the MCP Events extension, so an
 agent hears of `lead.created`, `lead.stage_changed`, `lead.message_received`,
 `lead.booked`, `lead.follow_up_due` and `lead.went_quiet` by polling, a stream
 or a signed webhook. Payloads are ids, times and flags. The server keeps the

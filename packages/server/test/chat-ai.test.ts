@@ -2,6 +2,7 @@ import type { ModelProvider, ModelRequest } from '@philo/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AI_MAX_TURNS, HANDOFF_TEXT } from '../src/chat/ai.ts'
 import { webChats } from '../src/db/schema.ts'
+import { writeAiSettings } from '../src/ai/settings.ts'
 import { cleanupTestApps, createTestApp, setupAdmin, type TestApp } from './support/app.ts'
 
 // The AI first responder — ADR-0038, roadmap 17.3.
@@ -200,6 +201,44 @@ describe('the AI first responder', () => {
     })
     expect(await suggested.json()).toEqual({ text: 'Shipping takes a week.' })
     expect((await chat.said()).filter((m) => m.direction === 'out')).toEqual([])
+  })
+
+  it('says nothing, the hand-off line included, once AI is off or locked off', async () => {
+    const model = provider(['{"reply": "AI here.", "handoff": false}'])
+    const off = await setup(model, 'ai_live')
+    expect((await patch(off.testApp, off.admin, '/settings/ai', { enabled: false })).status).toBe(200)
+
+    const locked = await createTestApp({ modelProvider: model, aiLocked: true })
+    const admin = await setupAdmin(locked)
+    await writeAiSettings(locked.tenant, {
+      enabled: true,
+      baseUrl: 'https://models.example.com/v1',
+      model: 'm',
+      apiKey: '',
+      dailyLimit: 500,
+    })
+    expect(
+      (await patch(locked, admin, '/settings/chat', { enabled: true, origins: [SITE], answerPolicy: 'ai_live' })).status,
+    ).toBe(200)
+
+    for (const testApp of [off.testApp, locked]) {
+      const chat = await startChat(testApp)
+      await chat.say('When are you open?')
+      await chat.say('Can I talk to a person please?')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect((await chat.said()).filter((m) => m.direction === 'out')).toEqual([])
+      const [row] = await testApp.db.select().from(webChats)
+      expect(row?.aiPaused).toBe(false)
+    }
+    expect(model.requests).toHaveLength(0)
+
+    const [row] = await locked.db.select().from(webChats)
+    const suggested = await locked.app.request(`/api/v1/chats/${row!.id}/suggest`, {
+      method: 'POST',
+      headers: { authorization: admin },
+    })
+    expect(suggested.status).toBe(409)
+    expect(await suggested.json()).toEqual({ error: 'ai_locked' })
   })
 
   it('keeps the answer policy and notes in the chat settings', async () => {

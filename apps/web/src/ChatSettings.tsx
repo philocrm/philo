@@ -26,7 +26,7 @@ const ASK_CONTACT: { value: Settings['askContact']; label: TranslationKey<'chatS
  * The chat widget on the business's website — ADR-0038. A visitor writes; once
  * they leave an email or phone they become a lead and the chat moves onto it.
  */
-export function ChatSettings({ onSessionExpired }: { onSessionExpired: () => void }) {
+export function ChatSettings({ aiLocked, onSessionExpired }: { aiLocked: boolean; onSessionExpired: () => void }) {
   const load = useCallback((signal: AbortSignal) => fetchChatSettings(signal), [])
   const settings = useResource(load)
   useSessionGuard(settings.error, onSessionExpired)
@@ -45,13 +45,20 @@ export function ChatSettings({ onSessionExpired }: { onSessionExpired: () => voi
           </p>
         )
       ) : (
-        <ChatForm initial={settings.data} onSaved={settings.set} />
+        <ChatForm initial={settings.data} aiLocked={aiLocked} onSaved={settings.set} />
       )}
     </SettingsSection>
   )
 }
 
-function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings: Settings) => void }) {
+interface ChatFormProps {
+  initial: Settings
+  /** The deployment locked AI off, so only people answer and there is nothing to choose. */
+  aiLocked: boolean
+  onSaved: (settings: Settings) => void
+}
+
+function ChatForm({ initial, aiLocked, onSaved }: ChatFormProps) {
   const [enabled, setEnabled] = useState(initial.enabled)
   const [origins, setOrigins] = useState(initial.origins.join('\n'))
   const [greeting, setGreeting] = useState(initial.greeting)
@@ -79,8 +86,8 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
         greeting,
         askContact,
         retentionDays: Number(days),
-        answerPolicy: policy,
-        aiNotes: notes,
+        // Left as stored while locked, so lifting the lock brings the choice back.
+        ...(aiLocked ? {} : { answerPolicy: policy, aiNotes: notes }),
       })
       onSaved(saved)
       setOrigins(saved.origins.join('\n'))
@@ -153,17 +160,19 @@ function ChatForm({ initial, onSaved }: { initial: Settings; onSaved: (settings:
           <span className="field-label">{translate('chatSettings', 'keepDays')}</span>
           <input type="number" min={1} max={90} value={days} onChange={(event) => setDays(event.target.value)} />
         </label>
-        <label className="field">
-          <span className="field-label">{translate('chatSettings', 'whoAnswers')}</span>
-          <select value={policy} onChange={(event) => setPolicy(event.target.value as Settings['answerPolicy'])}>
-            {ANSWER_POLICY.map((option) => (
-              <option key={option.value} value={option.value}>
-                {translate('chatSettings', option.label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {policy !== 'people' && (
+        {!aiLocked && (
+          <label className="field">
+            <span className="field-label">{translate('chatSettings', 'whoAnswers')}</span>
+            <select value={policy} onChange={(event) => setPolicy(event.target.value as Settings['answerPolicy'])}>
+              {ANSWER_POLICY.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {translate('chatSettings', option.label)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!aiLocked && policy !== 'people' && (
           <>
             <p className="muted">
               {translate('chatSettings', 'aiHint')}

@@ -125,6 +125,8 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['GET', `${API_PREFIX}/leads`],
   ['GET', `${API_PREFIX}/leads/export`],
   ['POST', `${API_PREFIX}/leads`],
+  ['POST', `${API_PREFIX}/leads/bulk/preview`],
+  ['POST', `${API_PREFIX}/leads/bulk`],
   ['GET', `${API_PREFIX}/leads/:id`],
   ['GET', `${API_PREFIX}/leads/:id/events`],
   ['PATCH', `${API_PREFIX}/leads/:id`],
@@ -197,7 +199,7 @@ export const USER_API_ROUTES: readonly RouteKey[] = [
   ['PATCH', `${API_PREFIX}/views/:id`],
   ['DELETE', `${API_PREFIX}/views/:id`],
   ['GET', `${API_PREFIX}/events`],
-  // Ids only, to an agent that can already read the leads — ADR-0042.
+  // Ids only, to an agent that can already read the leads — ADR-0043.
   ['GET', `${API_PREFIX}/agent-events`],
   ['GET', `${API_PREFIX}/agent-events/subscriptions`],
   ['POST', `${API_PREFIX}/agent-events/subscriptions`],
@@ -254,7 +256,7 @@ export interface AppOptions {
   liveTuning?: LiveTuning | undefined
   /** The webhook Test button's timeout. Defaults are the production ones. */
   webhookTuning?: DeliveryTuning | undefined
-  /** How agent event subscriptions reach their callback — ADR-0042. Tests substitute it. */
+  /** How agent event subscriptions reach their callback — ADR-0043. Tests substitute it. */
   agentEventTuning?: AgentEventTuning | undefined
   /** How a conversion connection's Test reaches its platform — ADR-0015. Tests substitute it. */
   conversionTuning?: ConversionTuning | undefined
@@ -290,6 +292,8 @@ export interface AppOptions {
   modelProvider?: ModelProvider | undefined
   /** The `fetch` the settings-built model client uses. Unset: the global one. */
   modelFetch?: typeof fetch | undefined
+  /** Philo's own AI is locked off, `modelProvider` included — ADR-0033. Boot sets it from `PHILO_AI`. */
+  aiLocked?: boolean | undefined
   /** Chat drivers in place of the business's own — ADR-0034. Tests and hosted drivers. */
   channels?: ReadonlyMap<string, ChannelDriver> | undefined
   /** The `fetch` chat drivers built from settings use (Telegram). Unset: the global one. */
@@ -362,7 +366,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
     retry: options.emailRetry,
     channels: options.channels ?? registry,
   }
-  const ai = { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch }
+  const ai = { tenant: options.tenant, modelProvider: options.modelProvider, fetch: options.modelFetch, locked: options.aiLocked === true }
   const attachmentQuota = options.attachmentQuota ?? DEFAULT_ATTACHMENT_QUOTA
 
   app.get('/version', (c) => c.json({ name: 'philo', version: VERSION }))

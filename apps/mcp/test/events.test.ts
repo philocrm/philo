@@ -102,7 +102,7 @@ async function next(subscription: EventSubscription) {
 const ANY = z.looseObject({})
 const SUBSCRIBE = { name: 'lead.created', delivery: { mode: 'webhook', url: HOOK, secret: SECRET } }
 
-describe('events over MCP — ADR-0042', () => {
+describe('events over MCP — ADR-0043', () => {
   it('lists every event, in every mode, to a client on the current revision', async () => {
     const { testApp, key } = await createTestApp()
     await withClient(testApp, key, 'modern', async (_client, events) => {

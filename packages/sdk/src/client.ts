@@ -1,5 +1,8 @@
 import { ApiError, Transport, type TransportOptions } from './http.ts'
 import type {
+  BulkAction,
+  BulkPreview,
+  BulkResult,
   PortalRequests,
   Account,
   AccountPatch,
@@ -27,6 +30,7 @@ import type {
   EmailSettingsPatch,
   AiSettings,
   AiSettingsPatch,
+  AiStatus,
   LeadBrief,
   FieldSuggestion,
   NextStepSuggestion,
@@ -260,6 +264,22 @@ export class PhiloClient {
      */
     move: (id: number, stageId: number, options: { sendEmail?: boolean; emailHash?: string } = {}): Promise<StageMove> =>
       this.#http.request('POST', `${API}/leads/${id}/stage`, { stageId, ...options }),
+
+    /**
+     * What `action` would do to each of up to MAX_BULK_LEADS leads — ADR-0042.
+     * Changes and sends nothing.
+     */
+    previewBulk: async (leadIds: readonly number[], action: BulkAction): Promise<BulkPreview> => {
+      const body = await this.#http.request<{ preview: BulkPreview }>('POST', `${API}/leads/bulk/preview`, { leadIds, action })
+      return body.preview
+    },
+
+    /**
+     * Does what a preview of the same `action` showed, for the leads and
+     * hashes passed. A lead that changed since is left alone and says so.
+     */
+    applyBulk: (items: readonly { leadId: number; hash: string }[], action: BulkAction): Promise<BulkResult> =>
+      this.#http.request('POST', `${API}/leads/bulk`, { items, action }),
 
     /** The lead's thread, newest first — ADR-0019. */
     messages: (
@@ -850,11 +870,12 @@ export class PhiloClient {
 
   /** The AI features — ADR-0033. Each proposes; none writes to a lead. */
   readonly ai = {
+    /** Whether AI is on, and whether the deployment locked it off. */
+    status: (signal?: AbortSignal): Promise<AiStatus> =>
+      this.#http.request<AiStatus>('GET', `${API}/ai`, undefined, signal),
+
     /** Whether an admin has turned AI on. */
-    enabled: async (signal?: AbortSignal): Promise<boolean> => {
-      const body = await this.#http.request<{ enabled: boolean }>('GET', `${API}/ai`, undefined, signal)
-      return body.enabled
-    },
+    enabled: async (signal?: AbortSignal): Promise<boolean> => (await this.ai.status(signal)).enabled,
 
     /** The stored brief of a lead, or null. */
     brief: async (leadId: number, signal?: AbortSignal): Promise<LeadBrief | null> => {
@@ -1568,7 +1589,7 @@ export class PhiloClient {
     },
   }
 
-  /** What an agent subscribes to over MCP — ADR-0042. */
+  /** What an agent subscribes to over MCP — ADR-0043. */
   readonly agentEvents = {
     /** Events after a cursor, oldest first. */
     read: (query: AgentEventQuery, signal?: AbortSignal): Promise<AgentEventPage> => {

@@ -20,6 +20,7 @@ const AI_MESSAGES: Record<string, TranslationKey<'ai'>> = {
   model_failed: 'noAnswer',
   limit_reached: 'limitReached',
   busy: 'testRunning',
+  ai_locked: 'locked',
 }
 
 export function aiErrorMessage(error: unknown): string {
@@ -45,6 +46,10 @@ export function AiSettings({ onSessionExpired }: { onSessionExpired: () => void 
     <SettingsSection title={translate('ai', 'title')}>
       {settings.error === undefined ? (
         <p className="empty">{translate('common', 'loading')}</p>
+      ) : settings.error instanceof ApiError && settings.error.code === 'ai_locked' ? (
+        <p className="notice" role="status">
+          {translate('ai', 'locked')}
+        </p>
       ) : (
         <p className="notice notice-error" role="alert">
           {aiErrorMessage(settings.error)}

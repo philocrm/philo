@@ -54,6 +54,7 @@ describe('lead brief', () => {
     const { testApp, auth } = await setup(provider(), false)
     expect(await (await testApp.app.request('/api/v1/ai', { headers: { authorization: auth } })).json()).toEqual({
       enabled: false,
+      locked: false,
     })
   })
 

@@ -1249,7 +1249,7 @@ export const portalLinks = sqliteTable(
 )
 
 /**
- * What agents can be told about over MCP — ADR-0042: ids and times, never a
+ * What agents can be told about over MCP — ADR-0043: ids and times, never a
  * lead's details. A week is kept, so a reader that was away resumes from its
  * cursor, which is the id of the last row it saw. The lead is not a foreign
  * key: a reader skips a deleted lead's rows, and a row going early would read
@@ -1274,7 +1274,7 @@ export const agentEvents = sqliteTable(
 )
 
 /**
- * Where an agent asked to have events posted — ADR-0042. It ends with its
+ * Where an agent asked to have events posted — ADR-0043. It ends with its
  * time limit, its user's access or its credential, whichever goes first. The
  * secret is the client's own and is kept as-is because every delivery is
  * signed with it.

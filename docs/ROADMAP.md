@@ -335,6 +335,7 @@ approve-before-send).
 - [x] 12.3 Suggested field values pulled from inbound messages
 - [x] 12.4 Plain-language search compiled to ADR-0022 syntax, shown as chips
 - [x] 12.5 Suggested next step after a contact
+- [x] 12.6 A deployment setting that locks AI off (`PHILO_AI=off`)
 
 Hosted: managed AI with no keys and usage included.
 
@@ -435,12 +436,20 @@ compliance-mandated forms.
 - [x] 19.0 ADR-0041
 - [x] 19.1 Portal (ADR-0041; 19.1a links, status page and settings done; 19.1b requests and answers done; 19.1c meetings and chat done)
 
-## Phase 20: agents that react (v0.14.0)
+## Phase 20: bulk actions on the lead list
 
-- [x] 20.1 MCP events by polling, streaming and webhooks (ADR-0042)
-- [ ] 20.2 MCP Apps: a lead card, an email to approve and a rule preview,
+Depends on phases 5 and 6. Move, close or email many leads at once, with a
+preview of every lead first.
+
+- [x] 20.0 ADR-0042
+- [x] 20.1 Preview and apply, the lead list's selection, SDK and MCP tools
+
+## Phase 21: agents that react (v0.14.0)
+
+- [x] 21.1 MCP events by polling, streaming and webhooks (ADR-0043)
+- [ ] 21.2 MCP Apps: a lead card, an email to approve and a rule preview,
       shown inside the chat
-- [ ] 20.3 A server card, if it stays small
+- [ ] 21.3 A server card, if it stays small
 
 ## Hosted modules with no core phase
 

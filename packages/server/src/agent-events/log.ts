@@ -1,5 +1,5 @@
 /*
- * The log agents read events from — ADR-0042. The change feed is in memory
+ * The log agents read events from — ADR-0043. The change feed is in memory
  * and forgets; an agent polls, drops off and comes back with a cursor, so
  * what it may ask for is stored for a week.
  */

@@ -2,6 +2,8 @@ import {
   ApiError,
   MAX_API_KEY_NAME_LENGTH,
   MAX_ATTACHMENT_BYTES,
+  MAX_BULK_BODY_LENGTH,
+  MAX_BULK_LEADS,
   MAX_FUNNEL_NAME_LENGTH,
   MAX_NOTIFY_RECIPIENTS,
   MAX_PERSON_NAME_LENGTH,
@@ -32,6 +34,8 @@ type ErrorArea = keyof typeof errorsEn
 /** The numbers the messages name. */
 const LIMITS = {
   attachmentMb: MAX_ATTACHMENT_BYTES / 1024 / 1024,
+  bulkBody: MAX_BULK_BODY_LENGTH,
+  bulkLeads: MAX_BULK_LEADS,
   funnelName: MAX_FUNNEL_NAME_LENGTH,
   keyName: MAX_API_KEY_NAME_LENGTH,
   password: MIN_PASSWORD_LENGTH,
@@ -77,6 +81,7 @@ function messageIn(...areas: ErrorArea[]): (error: unknown) => string {
   }
 }
 
+export const bulkErrorMessage = messageIn('bulkErrors')
 export const stageErrorMessage = messageIn('stageErrors')
 export const apiKeyErrorMessage = messageIn('apiKeyErrors')
 export const funnelErrorMessage = messageIn('funnelErrors')

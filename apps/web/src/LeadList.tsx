@@ -25,6 +25,8 @@ import { LeadSearchBox } from './LeadSearchBox.tsx'
 import { AiSearch } from './AiSearch.tsx'
 import { LeadViews, type CurrentSearch } from './LeadViews.tsx'
 import type { SavedView } from './api.ts'
+import { BulkActions } from './BulkActions.tsx'
+import { MAX_BULK_LEADS } from './api.ts'
 
 export interface LeadListProps {
   /** The spam view is the same list over the quarantine — see DESIGN.md (Intake endpoint). */
@@ -249,6 +251,32 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
     }
   }, [pageData, setOffset])
 
+  // Ticked leads — ADR-0042. They stay ticked from page to page, and go with
+  // the search they were ticked under: acting on leads no longer in view is
+  // how the wrong ones get closed.
+  const [ticked, setTicked] = useState<{ query: string | undefined; ids: ReadonlySet<number> }>({ query: undefined, ids: new Set() })
+  const [selecting, setSelecting] = useState(false)
+  const selected: ReadonlySet<number> = ticked.query === goodQuery ? ticked.ids : new Set<number>()
+  const select = (ids: Iterable<number>) => setTicked({ query: goodQuery, ids: new Set(ids) })
+
+  /** Every lead the search matches, in the list's order, up to what one action takes. */
+  async function selectMatching() {
+    if (goodQuery === undefined) return
+    setSelecting(true)
+    setActionError(undefined)
+    try {
+      const all = await fetchLeads(
+        { isSpam, ...(JSON.parse(goodQuery) as Partial<LeadQuery>), ...SORTS[sortKey]?.query, limit: MAX_BULK_LEADS, offset: 0 },
+        new AbortController().signal,
+      )
+      select(all.leads.map((lead) => lead.id))
+    } catch (caught) {
+      setActionError(caught)
+    } finally {
+      setSelecting(false)
+    }
+  }
+
   const sortQuery = SORTS[sortKey]?.query ?? {}
   const currentSearch: CurrentSearch = { query: search, sort: sortQuery.sort ?? null, order: sortQuery.order ?? null }
 
@@ -400,6 +428,24 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
           <table className="grid">
             <thead>
               <tr>
+                {!isSpam && (
+                  <th scope="col" className="tick">
+                    <input
+                      type="checkbox"
+                      aria-label={translate('bulk', 'selectPage')}
+                      disabled={leads.length === 0}
+                      checked={leads.length > 0 && leads.every((lead) => selected.has(lead.id))}
+                      onChange={(event) => {
+                        const next = new Set(selected)
+                        for (const lead of leads) {
+                          if (event.target.checked) next.add(lead.id)
+                          else next.delete(lead.id)
+                        }
+                        select(next)
+                      }}
+                    />
+                  </th>
+                )}
                 <th scope="col">{t('colLead')}</th>
                 <th scope="col">{t('colContact')}</th>
                 {!isSpam && <th scope="col">{t('colStage')}</th>}
@@ -414,7 +460,22 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
             </thead>
             <tbody>
               {leads.map((lead) => (
-                <tr key={lead.id}>
+                <tr key={lead.id} className={selected.has(lead.id) ? 'ticked' : undefined}>
+                  {!isSpam && (
+                    <td className="tick">
+                      <input
+                        type="checkbox"
+                        aria-label={translate('bulk', 'selectLead', { name: leadTitle(lead) })}
+                        checked={selected.has(lead.id)}
+                        onChange={(event) => {
+                          const next = new Set(selected)
+                          if (event.target.checked) next.add(lead.id)
+                          else next.delete(lead.id)
+                          select(next)
+                        }}
+                      />
+                    </td>
+                  )}
                   <td>
                     <Link to={`/leads/${lead.id}`}>{leadTitle(lead)}</Link>
                   </td>
@@ -495,6 +556,22 @@ export function LeadList({ isSpam, followUps = false, onSessionExpired }: LeadLi
             {t('next')}
           </button>
         </nav>
+      )}
+
+      {!isSpam && selected.size > 0 && (
+        <BulkActions
+          leadIds={[...selected]}
+          total={total}
+          funnels={funnels.data ?? []}
+          funnelId={namesFunnel}
+          selecting={selecting}
+          onSelectAll={() => void selectMatching()}
+          onClear={() => select([])}
+          onApplied={() => {
+            select([])
+            page.refresh()
+          }}
+        />
       )}
     </section>
   )

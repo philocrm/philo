@@ -103,7 +103,7 @@ export function createChatStaffRoutes(deps: ChatRouteDeps): Hono<AuthEnv> {
     if (id === undefined) return c.json({ error: 'not_found' }, 404)
     const suggested = await suggestChatReply(deps.ai, id, currentUser(c).id)
     if (!suggested.ok) {
-      const status = suggested.error === 'not_found' ? 404 : suggested.error === 'ai_off' ? 409 : suggested.error === 'busy' || suggested.error === 'limit_reached' ? 429 : suggested.error === 'no_suggestion' ? 422 : 502
+      const status = suggested.error === 'not_found' ? 404 : suggested.error === 'ai_off' || suggested.error === 'ai_locked' ? 409 : suggested.error === 'busy' || suggested.error === 'limit_reached' ? 429 : suggested.error === 'no_suggestion' ? 422 : 502
       return c.json({ error: suggested.error }, status)
     }
     return c.json({ text: suggested.value })

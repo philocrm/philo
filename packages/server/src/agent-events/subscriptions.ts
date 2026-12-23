@@ -1,5 +1,5 @@
 /*
- * Webhook subscriptions agents make over MCP, and their delivery — ADR-0042.
+ * Webhook subscriptions agents make over MCP, and their delivery — ADR-0043.
  * The wire format is the MCP Events extension's (SEP-3415): Standard Webhooks
  * signatures with a secret the client brought, a challenge before the first
  * event, and a time limit the client keeps renewing.

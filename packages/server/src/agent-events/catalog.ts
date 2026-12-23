@@ -1,6 +1,6 @@
 /*
  * The events an agent can subscribe to over MCP, and the arguments each takes
- * — ADR-0042. An event carries ids, times and flags, never a word a lead
+ * — ADR-0043. An event carries ids, times and flags, never a word a lead
  * wrote: it wakes an agent that may act unattended, so it must not be able to
  * carry instructions, and the agent reads the lead under its own credential.
  */

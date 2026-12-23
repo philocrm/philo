@@ -136,6 +136,11 @@ export const MAX_MESSAGE_SUBJECT_LENGTH = 200
 export const MAX_MESSAGE_BODY_LENGTH = 20_000
 export const MAX_MESSAGE_PAGE = 100
 
+/** packages/server/src/leads/bulk.ts — bulk actions, ADR-0042 */
+export const MAX_BULK_LEADS = 200
+export const MAX_BULK_SUBJECT_LENGTH = 200
+export const MAX_BULK_BODY_LENGTH = 10_000
+
 /** packages/server/src/email/templates.ts */
 export const MAX_TEMPLATE_SUBJECT_LENGTH = 500
 export const MAX_TEMPLATE_BODY_LENGTH = 20_000
@@ -189,7 +194,7 @@ export type ChangeType = (typeof CHANGE_TYPES)[number]
 /** packages/server/src/intake/payload.ts — the hidden field a form leaves empty; filled, the lead is spam. */
 export const HONEYPOT_FIELD = '_hp'
 
-/** packages/server/src/agent-events/catalog.ts — ADR-0042. */
+/** packages/server/src/agent-events/catalog.ts — ADR-0043. */
 export const AGENT_EVENT_NAMES = [
   'lead.created',
   'lead.stage_changed',

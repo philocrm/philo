@@ -64,6 +64,7 @@ import {
   type ChecklistStatus,
 } from '../checklist/service.ts'
 import { resolveFunnelId } from '../funnels/service.ts'
+import { applyBulk, previewBulk, MAX_BULK_LEADS, type BulkError } from './bulk.ts'
 import { NEXT_STEP_FILTERS, type NextStepFilter } from './next-step.ts'
 import { localClock, localDayBounds, readTimezone } from '../settings/zone.ts'
 import { exportLeadsCsv, MAX_EXPORT_ROWS } from '../csv/export.ts'
@@ -127,6 +128,18 @@ const LEAD_STATUS: Record<LeadError, ContentfulStatusCode> = {
   // Only reachable if an operator deleted every stage. Same answer intake gives.
   no_stage: 503,
   invalid_funnel: 422,
+}
+
+const BULK_STATUS: Record<BulkError, ContentfulStatusCode> = {
+  invalid_request: 400,
+  too_many_leads: 400,
+  invalid_stage: 422,
+  invalid_answer: 422,
+  invalid_subject: 400,
+  invalid_body: 400,
+  invalid_template: 400,
+  // Another apply for this business is still going; try again in a moment.
+  bulk_running: 409,
 }
 
 const ATTACHMENT_STATUS: Record<AttachmentError, ContentfulStatusCode> = {
@@ -505,6 +518,34 @@ export function createLeadRoutes(deps: LeadRoutesDeps): Hono<AuthEnv> {
     if (!result.ok) return fail(c, result.error, result.key)
     await deps.tenant.feed.publishLead(deps.tenant.db, 'lead.created', result.value.id, actorOf(c))
     return c.json({ lead: result.value }, 201)
+  })
+
+  /** A refused bulk call; `detail` is Handlebars' own sentence about a broken placeholder. */
+  function bulkFail(c: Context, result: { error: BulkError; key?: string }) {
+    return c.json(
+      {
+        error: result.error,
+        ...(result.error === 'too_many_leads' ? { max: MAX_BULK_LEADS } : {}),
+        ...(result.key === undefined ? {} : { detail: result.key }),
+      },
+      BULK_STATUS[result.error],
+    )
+  }
+
+  /** What a bulk action would do to each lead, and the hashes that let it — ADR-0042. Changes nothing. */
+  routes.post('/bulk/preview', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await previewBulk(deps.tenant, { leadIds: body['leadIds'], action: body['action'] }, actorOf(c))
+    return result.ok ? c.json({ preview: result.value }) : bulkFail(c, result)
+  })
+
+  /** Does what the preview showed, lead by lead; one that changed since is left alone — ADR-0042. */
+  routes.post('/bulk', async (c) => {
+    const body = await readJsonBody(c)
+    if (body === undefined) return c.json({ error: 'invalid_request' }, 400)
+    const result = await applyBulk(deps.messages, { items: body['items'], action: body['action'] }, actorOf(c))
+    return result.ok ? c.json(result.value) : bulkFail(c, result)
   })
 
   routes.get('/:id', async (c) => {

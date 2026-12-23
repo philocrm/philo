@@ -7,6 +7,7 @@ import * as messages from '../src/messages/service.ts'
 import * as funnels from '../src/funnels/service.ts'
 import * as attachments from '../src/leads/attachments.ts'
 import * as leads from '../src/leads/service.ts'
+import * as bulk from '../src/leads/bulk.ts'
 import * as nextStep from '../src/leads/next-step.ts'
 import * as stages from '../src/stages/service.ts'
 import * as feed from '../src/events/feed.ts'
@@ -81,6 +82,9 @@ describe('limits mirror the server', () => {
       MAX_MESSAGE_SUBJECT_LENGTH: sdk.MAX_MESSAGE_SUBJECT_LENGTH,
       MAX_MESSAGE_BODY_LENGTH: sdk.MAX_MESSAGE_BODY_LENGTH,
       MAX_MESSAGE_PAGE: sdk.MAX_MESSAGE_PAGE,
+      MAX_BULK_LEADS: sdk.MAX_BULK_LEADS,
+      MAX_BULK_SUBJECT_LENGTH: sdk.MAX_BULK_SUBJECT_LENGTH,
+      MAX_BULK_BODY_LENGTH: sdk.MAX_BULK_BODY_LENGTH,
       TEMPLATE_TRIGGERS: sdk.TEMPLATE_TRIGGERS,
       MAX_API_KEY_NAME_LENGTH: sdk.MAX_API_KEY_NAME_LENGTH,
       MIN_PASSWORD_LENGTH: sdk.MIN_PASSWORD_LENGTH,
@@ -151,6 +155,9 @@ describe('limits mirror the server', () => {
       MAX_MESSAGE_SUBJECT_LENGTH: messages.MAX_MESSAGE_SUBJECT_LENGTH,
       MAX_MESSAGE_BODY_LENGTH: messages.MAX_MESSAGE_BODY_LENGTH,
       MAX_MESSAGE_PAGE: messages.MAX_MESSAGE_PAGE,
+      MAX_BULK_LEADS: bulk.MAX_BULK_LEADS,
+      MAX_BULK_SUBJECT_LENGTH: bulk.MAX_BULK_SUBJECT_LENGTH,
+      MAX_BULK_BODY_LENGTH: bulk.MAX_BULK_BODY_LENGTH,
       TEMPLATE_TRIGGERS: templates.TEMPLATE_TRIGGERS,
       MAX_API_KEY_NAME_LENGTH: apiKeys.MAX_API_KEY_NAME_LENGTH,
       MIN_PASSWORD_LENGTH: password.MIN_PASSWORD_LENGTH,

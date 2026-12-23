@@ -12,6 +12,7 @@ import {
   type ConversionProvider,
   type AiSettings,
   type AiSettingsPatch,
+  type AiStatus,
   type LeadBrief,
   type FieldSuggestion,
   type NextStepSuggestion,
@@ -36,6 +37,9 @@ import {
   type BackupSettingsPatch,
   type ServerStatus,
   type AuditEntry,
+  type BulkAction,
+  type BulkPreview,
+  type BulkResult,
   type SecondFactorStatus,
   type Passkey,
   type PasskeyCreationOptions,
@@ -109,6 +113,11 @@ import { philo } from './client.ts'
 
 export type {
   Account,
+  BulkAction,
+  BulkPreview,
+  BulkPreviewItem,
+  BulkResult,
+  BulkSkip,
   PortalRequests,
   Language,
   TrackingSettings,
@@ -148,6 +157,7 @@ export type {
   TelegramSettings,
   GatewaySettings,
   AiSettingsPatch,
+  AiStatus,
   CsvImportResult,
   FormDefinition,
   FormQuestion,
@@ -243,6 +253,9 @@ export const PAGE_SIZE = 50
 export const BOARD_COLUMN_SIZE = 25
 
 export {
+  MAX_BULK_BODY_LENGTH,
+  MAX_BULK_LEADS,
+  MAX_BULK_SUBJECT_LENGTH,
   MAX_UTM_LENGTH,
   CHANGE_TYPES,
   MAX_CONVERSION_INTAKE_KEY_LENGTH,
@@ -429,6 +442,16 @@ export function moveLeadAndEmail(id: number, stageId: number, emailHash: string)
   return philo.leads.move(id, stageId, { sendEmail: true, emailHash })
 }
 
+/** What an action would do to each lead — ADR-0042. Changes nothing. */
+export function previewBulk(leadIds: readonly number[], action: BulkAction): Promise<BulkPreview> {
+  return philo.leads.previewBulk(leadIds, action)
+}
+
+/** Does what the preview showed, for the leads that are still as it showed them. */
+export function applyBulk(items: readonly { leadId: number; hash: string }[], action: BulkAction): Promise<BulkResult> {
+  return philo.leads.applyBulk(items, action)
+}
+
 /** What moving into a stage would offer to send this lead, or null and why not. */
 export function fetchStageEmail(
   id: number,
@@ -490,6 +513,11 @@ export function fetchScheduleSettings(signal?: AbortSignal): Promise<ScheduleSet
 
 export function updateScheduleSettings(patch: Partial<ScheduleSettings>): Promise<ScheduleSettings> {
   return philo.scheduleSettings.update(patch)
+}
+
+/** Whether AI is on, and whether the deployment locked it off — ADR-0033. */
+export function fetchAiStatus(signal?: AbortSignal): Promise<AiStatus> {
+  return philo.ai.status(signal)
 }
 
 /** Whether an admin has turned AI on — ADR-0033. */

@@ -6,6 +6,7 @@ import { formatDay } from './format.ts'
 import { useResource } from './useResource.ts'
 
 const BRIEF_MESSAGES = new Set<string>([
+  'ai_locked',
   'ai_off',
   'busy',
   'limit_reached',

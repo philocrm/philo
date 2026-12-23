@@ -145,7 +145,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
       console.error(`push: could not drop subscriptions for the old VAPID keys, tenant ${tenant.tenantId}`, error)
     })
     startWebhookDelivery(tenant)
-    // What agents subscribed to over MCP — ADR-0042.
+    // What agents subscribed to over MCP — ADR-0043.
     startAgentEvents(agentEventDepsOf(tenant))
     // Ad-platform conversion tracking, for funnels an admin turned it on for — ADR-0015.
     startConversionDelivery(tenant)
@@ -188,7 +188,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
   // Scheduled backups, in the admin's hour — ADR-0039.
   startBackupSchedule(tenancy, (tenant) => ({ tenant, push: pushDepsOf(tenant) }))
   startAuditUpkeep(tenancy)
-  // Next steps coming due and leads gone quiet, for the agents watching — ADR-0042.
+  // Next steps coming due and leads gone quiet, for the agents watching — ADR-0043.
   startAgentEventSweep(tenancy, agentEventDepsOf)
 
   const externalIdp = config.externalIdp === undefined ? undefined : createExternalIdp(config.externalIdp)
@@ -206,6 +206,7 @@ export async function bootServer(config: Config, options: BootOptions = {}): Pro
       trustProxy: config.trustProxy,
       attachmentQuota: config.attachmentQuota,
       webHost: config.webHost,
+      aiLocked: config.aiLocked,
       createEmailSender: createSender,
       streamCeiling,
       intakeTuning: { sharedRateLimit },

@@ -34,7 +34,7 @@ interface Definition {
 }
 
 /**
- * The events, as a model reads them when it chooses one — ADR-0042. Payloads
+ * The events, as a model reads them when it chooses one — ADR-0043. Payloads
  * are ids, times and flags: an event can wake an agent with nobody watching,
  * so nothing a lead wrote is in it.
  */
@@ -144,7 +144,7 @@ const UNSUBSCRIBE = z.looseObject({ ...TARGET, delivery: z.looseObject({ mode: M
 const LIST = z.looseObject({ cursor: z.string().optional() })
 
 /**
- * MCP Events for one caller — ADR-0042. Polling and streaming are the SDK's
+ * MCP Events for one caller — ADR-0043. Polling and streaming are the SDK's
  * extension reading the API's log with the caller's own token, so a server
  * built per request needs no memory of its subscribers. Webhooks outlive the
  * request, so the API keeps and delivers those; this translates.

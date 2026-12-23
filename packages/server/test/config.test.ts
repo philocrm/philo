@@ -63,7 +63,14 @@ describe('loadConfig', () => {
       storage: { kind: 'fs' },
       backup: { kind: 'disk', dir: '/srv/philo-data/backups' },
       updateCheck: true,
+      aiLocked: false,
     })
+  })
+
+  it('locks AI off only when PHILO_AI is off, and refuses anything unclear (ADR-0033)', () => {
+    for (const on of [undefined, '', 'on', ' ON ']) expect(loadConfig({ PHILO_AI: on }).aiLocked).toBe(false)
+    for (const off of ['off', ' Off ']) expect(loadConfig({ PHILO_AI: off }).aiLocked).toBe(true)
+    for (const unclear of ['of', 'false', '0', 'no']) expect(() => loadConfig({ PHILO_AI: unclear })).toThrow(/PHILO_AI/)
   })
 
   it('runs the SMTP receiver only when PHILO_SMTP_LISTEN is set (ADR-0020)', () => {

@@ -1,5 +1,5 @@
 /*
- * Open event streams — ADR-0042. Each holds a socket for as long as an agent
+ * Open event streams — ADR-0043. Each holds a socket for as long as an agent
  * watches, so they are counted, as the API counts its own (sse.ts there).
  */
 

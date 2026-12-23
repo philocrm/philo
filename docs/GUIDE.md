@@ -17,6 +17,10 @@ The **Leads** list has one search box with operators, such as
 `stage:"Interview booked" f.years>2`, and you can save a search as a view
 ([ADR-0022](adr/0022-lead-search-operators.md), [ADR-0024](adr/0024-saved-views-and-close-reason.md)).
 
+- **Bulk actions**: tick leads in the list, or select everything a search
+  matches (up to 200), then move, close or email them together. Philo shows
+  what would happen to each lead before anything does
+  ([ADR-0042](adr/0042-bulk-actions.md)).
 - **Fields** (Funnel settings → Fields) are typed answers: text, number,
   date, yes/no, choice. A stage can ask for one when a lead moves in, such
   as a close reason on a won or lost stage.
@@ -113,7 +117,8 @@ The portal never shows any value you have stored about the lead
 Settings → AI points Philo at any OpenAI-compatible endpoint, or at none.
 The AI proposes and a person decides: summaries, field answers drawn from a
 lead's messages, and reply drafts. Fields marked as excluded are never sent
-([ADR-0033](adr/0033-ai-layer.md)).
+([ADR-0033](adr/0033-ai-layer.md)). To rule it out for a whole deployment,
+set `PHILO_AI=off`: no admin can then turn it on, and the page is gone.
 
 ## Languages
 
@@ -146,4 +151,4 @@ An agent whose app supports **MCP events** can wake up when a lead arrives,
 writes back, books, changes stage, comes due or goes quiet, and leave a draft
 for you to approve. Ask it to watch for what you care about. An event tells it
 which lead, never what the lead wrote; it reads that with its own access
-([ADR-0042](adr/0042-mcp-events.md)).
+([ADR-0043](adr/0043-mcp-events.md)).

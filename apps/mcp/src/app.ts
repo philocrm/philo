@@ -187,7 +187,7 @@ function tooLarge(c: Context) {
  * revisions are served — 2026-07-28 through the SDK's handler, 2025-11-25
  * through a transport with no session id — from the one factory, so the two
  * cannot drift apart. JSON responses rather than SSE, and `GET` refused:
- * the one thing that streams is `events/stream` (ADR-0042), a POST of its own.
+ * the one thing that streams is `events/stream` (ADR-0043), a POST of its own.
  */
 export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
   const app = new Hono<McpEnv>()

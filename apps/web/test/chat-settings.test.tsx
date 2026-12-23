@@ -38,6 +38,19 @@ describe('Website chat settings', () => {
     await waitFor(() => expect(api.chat).toMatchObject({ answerPolicy: 'ai_live', aiNotes: 'Open 9 to 5.' }))
   })
 
+  it('offers no AI choice while the deployment locks AI off, and keeps the stored one', async () => {
+    const api = installFakeApi()
+    api.aiLocked = true
+    api.chat = { ...api.chat, answerPolicy: 'ai_live', aiNotes: 'Open 9 to 5.' }
+    render(<Settings section="chat" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'AI' })).toBeNull())
+    fireEvent.change(await screen.findByLabelText('Greeting'), { target: { value: 'Hi there' } })
+    expect(screen.queryByLabelText('Who answers')).toBeNull()
+    expect(screen.queryByLabelText('What the AI may answer from')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.chat).toMatchObject({ greeting: 'Hi there', answerPolicy: 'ai_live', aiNotes: 'Open 9 to 5.' }))
+  })
+
   it('shows a too-long greeting as a plain message', async () => {
     installFakeApi()
     render(<Settings section="chat" isAdmin currentUserId={TEST_USER.id} onSessionExpired={vi.fn()} />)

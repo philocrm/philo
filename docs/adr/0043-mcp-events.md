@@ -1,4 +1,4 @@
-# 0042 — MCP events: agents hear when a lead needs something
+# 0043 — MCP events: agents hear when a lead needs something
 
 - **Status:** Accepted
 - **Date:** 2026-12-23
