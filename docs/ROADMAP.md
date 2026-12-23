@@ -449,7 +449,7 @@ preview of every lead first.
 - [x] 21.1 MCP events by polling, streaming and webhooks (ADR-0043)
 - [x] 21.2 MCP Apps: a lead card, an email to approve and a rule preview,
       shown inside the chat (ADR-0044)
-- [ ] 21.3 A server card, if it stays small
+- [x] 21.3 A server card and the catalog that points to it (SEP-2127)
 
 ## Hosted modules with no core phase
 

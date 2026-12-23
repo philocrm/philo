@@ -1,5 +1,5 @@
 import { serveStatic } from '@hono/node-server/serve-static'
-import { MCP_PATH, PROTECTED_RESOURCE_METADATA_PATH } from '@philo/mcp'
+import { MCP_PATH, AI_CATALOG_PATH, PROTECTED_RESOURCE_METADATA_PATH } from '@philo/mcp'
 import { Hono, type Context } from 'hono'
 import { fileURLToPath } from 'node:url'
 import { CALLBACK_PATH, pwaContentSecurityPolicies, type PwaContentSecurityPolicies } from './csp.ts'
@@ -51,7 +51,7 @@ function isServerPath(path: string): boolean {
 }
 
 function isMcpPath(path: string): boolean {
-  return path === MCP_PATH || path.startsWith(`${MCP_PATH}/`) || path === PROTECTED_RESOURCE_METADATA_PATH
+  return path === MCP_PATH || path.startsWith(`${MCP_PATH}/`) || path === PROTECTED_RESOURCE_METADATA_PATH || path === AI_CATALOG_PATH
 }
 
 /**

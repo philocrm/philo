@@ -17,10 +17,12 @@ import {
 } from '@philo/sdk'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
+import { createServerCardRoutes } from './server-card.ts'
 import { shippedSkills, skillsFailed } from './skills.ts'
 import { EventStreams, streamed } from './streams.ts'
 import { createMcpServer, type Serving } from './tools.ts'
 
+export { AI_CATALOG_PATH } from './server-card.ts'
 export { shippedSkills } from './skills.ts'
 
 /**
@@ -221,6 +223,8 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
       resource_name: 'Philo',
     })
   })
+
+  app.route('/', createServerCardRoutes(options.publicUrl, MCP_PATH))
 
   // Tool results carry lead data, so they must not sit in a shared cache — and
   // the 401 must not either, or a rotated key's refusal outlives the rotation.

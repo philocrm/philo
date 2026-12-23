@@ -102,6 +102,7 @@ header naming the protected-resource metadata. From there it is the ordinary
 discovery chain:
 
 - ${mcp.replace(/\/mcp$/, '')}/.well-known/oauth-protected-resource/mcp (RFC 9728)
+- ${mcp}/server-card, also found through /.well-known/ai-catalog.json (MCP server card)
 - ${base}/.well-known/openid-configuration (OIDC Discovery; RFC 8414 at
   /.well-known/oauth-authorization-server)
 - ${base}/oauth/register — dynamic client registration (RFC 7591), open

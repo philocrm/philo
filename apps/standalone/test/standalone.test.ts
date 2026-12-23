@@ -97,6 +97,13 @@ describe('routing', () => {
     expect(await metadata.json()).toMatchObject({ authorization_servers: [TEST_PUBLIC_BASE_URL] })
   })
 
+  it('serves the MCP server card and its catalog', async () => {
+    const { app } = await standalone()
+    const catalog = (await (await app.request('/.well-known/ai-catalog.json')).json()) as { entries: { url: string }[] }
+    expect(catalog.entries[0]!.url).toBe(`${TEST_PUBLIC_BASE_URL}/mcp/server-card`)
+    expect(await (await app.request('/mcp/server-card')).json()).toMatchObject({ remotes: [{ url: `${TEST_PUBLIC_BASE_URL}/mcp` }] })
+  })
+
   it('keeps the server’s own protected-resource metadata at the bare path', async () => {
     const { app } = await standalone()
     const res = await app.request('/.well-known/oauth-protected-resource')
@@ -384,6 +391,8 @@ describe('security headers', () => {
     ['/oauth/nope', 'GET'],
     ['/.well-known/openid-configuration', 'GET'],
     ['/.well-known/oauth-protected-resource/mcp', 'GET'],
+    ['/.well-known/ai-catalog.json', 'GET'],
+    ['/mcp/server-card', 'GET'],
     ['/version', 'GET'],
     ['/llms.txt', 'GET'],
     ['/mcp', 'POST'],

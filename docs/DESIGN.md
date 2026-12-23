@@ -1242,6 +1242,10 @@ log and the webhook subscriptions and serves both at `/api/v1/agent-events`;
 `ui://philo/card.html` (`apps/mcp/views/`), which a supporting client shows in
 the chat. The email card links into Philo to approve; it cannot approve.
 
+**Server card** (SEP-2127): `GET /mcp/server-card`, found through
+`/.well-known/ai-catalog.json`. Public: the endpoint, the version and the
+protocol revisions, and nothing about the business.
+
 Alongside MCP, the server serves a public, hand-written `GET /llms.txt` —
 an agent-oriented tour of every surface (a convention carried from Ollie).
 
