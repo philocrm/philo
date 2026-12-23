@@ -48,16 +48,17 @@ export async function alertVisitorMessage(
       navigate: deskLink(ctx, chatId),
       tag: `philo-chat-${chatId}`,
     }
+    const alert = { title: notification.title, body: 'Open Philo to read it.' }
     const push = pushes.get(ctx)
     if (news) {
       ctx.live.publish(notification)
       if (push === undefined) return
-      await sendPushToUsers(push, 'everyone', notification, `chat ${chatId}`)
+      await sendPushToUsers(push, 'everyone', { notification, alert }, `chat ${chatId}`)
       return
     }
     const claim = await claimOf(ctx.db, { kind: 'chat', id: chatId })
     if (claim === null || push === undefined) return
-    await sendPushToUsers(push, new Set([claim.userId]), notification, `chat ${chatId}`)
+    await sendPushToUsers(push, new Set([claim.userId]), { notification, alert }, `chat ${chatId}`)
   } catch (error: unknown) {
     console.error(`chat ${chatId}: alert failed`, error)
   }

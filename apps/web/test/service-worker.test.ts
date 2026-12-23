@@ -188,6 +188,57 @@ describe('push', () => {
     })
   })
 
+  describe('with details to fetch (ADR-0046)', () => {
+    const TOKEN = 'one-use-token'
+    const plain = {
+      title: 'New lead',
+      body: 'Open Philo to see the details.',
+      navigate: `${ORIGIN}/leads/42`,
+      tag: 'philo-lead-42',
+      data: { details: TOKEN },
+    }
+    const full = { title: 'New lead: Dana Okafor', body: 'dana@example.com' }
+
+    it('trades the token for the words and shows them', async () => {
+      const calls: { url: string; init: RequestInit | undefined }[] = []
+      const worker = loadServiceWorker(async (url, init) => {
+        calls.push({ url: String(url), init })
+        return Response.json(full)
+      })
+      await worker.dispatch('push', pushEvent({ web_push: 8030, mutable: true, notification: plain }))
+
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toMatchObject({ url: '/api/push/alert', init: { method: 'POST', body: JSON.stringify({ token: TOKEN }) } })
+      expect(worker.shown).toEqual([
+        {
+          title: full.title,
+          options: expect.objectContaining({ body: full.body, tag: plain.tag, data: { navigate: plain.navigate } }),
+        },
+      ])
+    })
+
+    const failures: [string, typeof fetch][] = [
+      ['offline', async () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a used token', async () => Response.json({ error: 'not_found' }, { status: 404 })],
+      ['a host that answers with the app shell', async () => new Response('<!doctype html>')],
+    ]
+    it.each(failures)('shows the plain alert when the words cannot be had: %s', async (_label, fetchImpl) => {
+      const worker = loadServiceWorker(fetchImpl)
+      await worker.dispatch('push', pushEvent({ web_push: 8030, mutable: true, notification: plain }))
+      expect(worker.shown.map((one) => [one.title, one.options['body']])).toEqual([[plain.title, plain.body]])
+    })
+
+    it('reads the notification Safari has already parsed, and leaves showing the plain one to Safari', async () => {
+      const online = loadServiceWorker(async () => Response.json(full))
+      await online.dispatch('push', { data: null, notification: plain })
+      expect(online.shown[0]?.title).toBe(full.title)
+
+      const offline = loadServiceWorker(failures[0]![1])
+      await offline.dispatch('push', { data: null, notification: plain })
+      expect(offline.shown).toHaveLength(0)
+    })
+  })
+
   it.each([
     ['no data at all', {}],
     ['a body that is not JSON', { data: { json: () => JSON.parse('not json') } }],

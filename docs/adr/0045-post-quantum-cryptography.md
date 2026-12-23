@@ -1,6 +1,6 @@
 # 0045 — Post-quantum cryptography: hybrid key exchange everywhere, ML-DSA passkeys
 
-- **Status:** Accepted
+- **Status:** Accepted (web push payloads amended by [0046](0046-push-alerts-name-no-one.md))
 - **Date:** 2026-12-23
 - **Amends:** [ADR-0039](0039-operator-tooling.md) (which passkey algorithms
   are accepted)

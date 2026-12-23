@@ -321,7 +321,8 @@ describe('reply notifications (ADR-0019, #144)', () => {
     expect(pushed).toEqual([
       {
         web_push: 8030,
-        notification: expect.objectContaining({ title: 'Reply from Dana', tag: `philo-reply-${leadId}` }),
+        mutable: true,
+        notification: expect.objectContaining({ title: 'Reply received', tag: `philo-reply-${leadId}` }),
       },
     ])
   })

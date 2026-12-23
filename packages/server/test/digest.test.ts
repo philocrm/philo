@@ -160,7 +160,7 @@ describe('sending', () => {
     expect(deps.pushes.sent.map((push) => push.endpoint)).toEqual(['https://push.example.com/sam'])
     expect(deps.pushes.sent[0]?.payload.notification).toMatchObject({
       title: '1 follow-up due (1 overdue)',
-      body: 'Dana',
+      body: 'Open Philo to see them.',
       navigate: `${TEST_APP_URL}/follow-ups`,
       tag: 'philo-follow-ups',
     })

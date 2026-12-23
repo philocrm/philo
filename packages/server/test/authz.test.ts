@@ -74,6 +74,8 @@ const PUBLIC_ROUTES = new Set([
   'POST /api/chat/contact',
   'POST /api/chat/close',
   'OPTIONS /api/chat/*',
+  // What a push alert is about — ADR-0046: the one-use token in the push is the credential.
+  'POST /api/push/alert',
   'GET /b/:slug',
   'POST /b/:slug',
   'GET /b/cancel/:token',

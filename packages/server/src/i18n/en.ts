@@ -155,6 +155,7 @@ export const en = {
     open: 'Open the follow-up list',
     footer: 'You get this once a day when something is due. Turn it off under your account in Philo.',
     andMore: '{names} and {count} more',
+    openToSee: 'Open Philo to see them.',
   },
   portal: {
     meetingsHeading: 'Your meetings',

@@ -106,23 +106,54 @@ async function store(cache, key, response) {
 }
 
 /*
- * Declarative Web Push (DESIGN.md, Notifications). iOS 18.4+ renders this exact
- * JSON with no service worker involved; every other browser lands here and has
- * to render it by hand. Same payload either way — the server has one format.
+ * Declarative Web Push (DESIGN.md, Notifications), one payload for every
+ * browser. The push names no one (ADR-0046); it carries a one-use token this
+ * worker trades for the words. Safari has parsed the payload already: it hands
+ * over `event.notification`, and shows that itself if nothing is shown here.
+ * Every other browser hands over the JSON, and a push must end in a
+ * notification, so without the words the plain one is shown.
  */
 self.addEventListener('push', (event) => {
-  const notification = readDeclarativeNotification(event.data)
-  if (notification === undefined) return
-  event.waitUntil(
-    self.registration.showNotification(notification.title, {
-      body: notification.body,
-      tag: notification.tag,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      data: { navigate: notification.navigate },
-    }),
-  )
+  // The second name is the one Safari's first versions of this proposed.
+  const proposed = event.notification ?? event.proposedNotification
+  const notification = proposed ?? readDeclarativeNotification(event.data)
+  if (!notification) return
+  event.waitUntil(showAlert(notification, !proposed))
 })
+
+/** Long enough for a phone that is just waking its radio, and well inside a push event's life. */
+const DETAILS_DEADLINE_MS = 8000
+
+async function showAlert(notification, mustShow) {
+  const text = await fetchDetails(notification.data?.details)
+  if (text === undefined && !mustShow) return
+  await self.registration.showNotification(text?.title ?? notification.title, {
+    body: text?.body ?? notification.body,
+    tag: notification.tag,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data: { navigate: notification.navigate },
+  })
+}
+
+/** The words for this alert, or undefined for any reason at all: offline, used, expired, or an API on another host. */
+async function fetchDetails(token) {
+  if (typeof token !== 'string') return undefined
+  try {
+    const response = await fetch('/api/push/alert', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+      credentials: 'omit',
+      signal: AbortSignal.timeout(DETAILS_DEADLINE_MS),
+    })
+    if (!response.ok) return undefined
+    const text = await response.json()
+    return typeof text?.title === 'string' && typeof text.body === 'string' ? text : undefined
+  } catch {
+    return undefined
+  }
+}
 
 function readDeclarativeNotification(data) {
   if (!data) return undefined

@@ -65,4 +65,5 @@ named `NNNN-short-kebab-title.md`.
 - [0042 — Bulk actions: preview every lead, then apply only what was shown](0042-bulk-actions.md)
 - [0043 — MCP events: agents hear when a lead needs something](0043-mcp-events.md)
 - [0044 — MCP Apps: a lead, an email and a rule preview, shown in the chat](0044-mcp-apps.md)
-- [0045 — Post-quantum cryptography: hybrid key exchange everywhere, ML-DSA passkeys](0045-post-quantum-cryptography.md) (amends 0039's passkey algorithms)
+- [0045 — Post-quantum cryptography: hybrid key exchange everywhere, ML-DSA passkeys](0045-post-quantum-cryptography.md) (amends 0039's passkey algorithms; web push amended by 0046)
+- [0046 — Push alerts name no one; the device fetches the details](0046-push-alerts-name-no-one.md) (amends 0004, 0019 and 0045)

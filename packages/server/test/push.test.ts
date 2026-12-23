@@ -2,11 +2,13 @@ import { desc, eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebPushError } from 'web-push'
 import { leads, pushSubscriptions, users } from '../src/db/schema.ts'
+import { alertVisitorMessage, startChatAlerts } from '../src/chat/alerts.ts'
 import { HONEYPOT_FIELD } from '../src/intake/payload.ts'
 import {
   createLeadPushHook,
   resetSubscriptionsForNewKeys,
   sendNewLeadPush,
+  sendPushToUsers,
   type SendPush,
 } from '../src/push/service.ts'
 import { listSubscriptions } from '../src/push/subscriptions.ts'
@@ -211,14 +213,86 @@ describe('sendNewLeadPush', () => {
     expect(push.sent).toHaveLength(2)
     expect(push.sent[0]?.payload).toEqual({
       web_push: 8030,
+      mutable: true,
       notification: {
-        title: 'New lead: Dana Rivers',
-        // Intake stamps the form name as the source — see intake/routes.ts.
-        body: 'dana@example.com · Default',
+        title: 'New lead',
+        body: 'Open Philo to see the details.',
         navigate: `${TEST_APP_URL}/leads/${leadId}`,
         tag: `philo-lead-${leadId}`,
+        data: { details: expect.stringMatching(/^[\w-]{43}$/) },
       },
     })
+    expect(JSON.stringify(push.sent)).not.toMatch(/Dana|Rivers|dana@example/)
+  })
+
+  describe('the words, fetched by the device that woke (ADR-0046)', () => {
+    async function pushed() {
+      const { testApp, leadId } = await seeded()
+      await storeSubscription(testApp, 1, ENDPOINT)
+      await storeSubscription(testApp, 1, 'https://push.example.com/subscription/second')
+      const push = recordingPush()
+      await sendNewLeadPush(deps(testApp, push.send), leadId)
+      const tokens = push.sent.map(
+        (entry) => (entry.payload as { notification: { data: { details: string } } }).notification.data.details,
+      )
+      const fetchWords = (token: unknown) => testApp.app.request('/api/push/alert', jsonPost({ token }))
+      return { testApp, leadId, tokens, fetchWords }
+    }
+
+    it('go to each device once, without a sign-in', async () => {
+      const { tokens, fetchWords } = await pushed()
+      expect(new Set(tokens).size).toBe(2)
+      for (const token of tokens) {
+        const res = await fetchWords(token)
+        expect(res.status).toBe(200)
+        expect(res.headers.get('cache-control')).toBe('no-store')
+        // Intake stamps the form name as the source — see intake/routes.ts.
+        expect(await res.json()).toEqual({ title: 'New lead: Dana Rivers', body: 'dana@example.com · Default' })
+        expect((await fetchWords(token)).status).toBe(404)
+      }
+    })
+
+    it('are refused for a token nobody was given, or none', async () => {
+      const { fetchWords } = await pushed()
+      expect((await fetchWords('x'.repeat(43))).status).toBe(404)
+      expect((await fetchWords(7)).status).toBe(400)
+    })
+
+    it('are gone with the lead, the device or the push itself', async () => {
+      const deleted = await pushed()
+      await deleted.testApp.db.delete(leads).where(eq(leads.id, deleted.leadId))
+      expect((await deleted.fetchWords(deleted.tokens[0])).status).toBe(404)
+
+      const removed = await pushed()
+      await removed.testApp.db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, ENDPOINT))
+      expect((await removed.fetchWords(removed.tokens[0])).status).toBe(404)
+      expect((await removed.fetchWords(removed.tokens[1])).status).toBe(200)
+
+      const late = await pushed()
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7 * 60 * 60 * 1000)
+      try {
+        expect((await late.fetchWords(late.tokens[0])).status).toBe(404)
+      } finally {
+        vi.mocked(Date.now).mockRestore()
+      }
+    })
+  })
+
+  it('sends no lead’s words in any other alert either', async () => {
+    const { testApp } = await seeded()
+    await storeSubscription(testApp, 1, ENDPOINT)
+    const push = recordingPush()
+    const stop = startChatAlerts({ tenant: testApp.tenant, push: deps(testApp, push.send) })
+    await alertVisitorMessage(testApp.tenant, 1, 'My number is 555-0100', true)
+    stop()
+    const notification = { title: 'Follow-ups due', body: 'Dana Rivers', navigate: TEST_APP_URL, tag: 't' }
+    const alert = { title: 'Follow-ups due', body: 'Open Philo to see them.' }
+    await sendPushToUsers(deps(testApp, push.send), new Set([1]), { notification, alert }, 'digest')
+    // Nothing to fetch when the push says it all.
+    await sendPushToUsers(deps(testApp, push.send), new Set([1]), { notification: { ...notification, ...alert }, alert }, 'plain')
+
+    expect(JSON.stringify(push.sent)).not.toMatch(/555-0100|Dana/)
+    expect(push.sent.map((entry) => (entry.payload as { mutable?: boolean }).mutable)).toEqual([true, true, undefined])
   })
 
   it('reaches only the devices of accounts that have access — ADR-0012', async () => {
@@ -357,7 +431,7 @@ describe('the lead pipeline', () => {
     await vi.waitFor(() => expect(push.sent).toHaveLength(1))
 
     expect(push.sent[0]?.payload).toMatchObject({
-      notification: { title: 'New lead: Dana Rivers' },
+      notification: { title: 'New lead' },
     })
   })
 

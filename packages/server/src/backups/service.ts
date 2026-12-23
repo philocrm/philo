@@ -282,7 +282,9 @@ async function alertFailure(deps: BackupJobDeps, run: BackupRun): Promise<void> 
   ctx.live.publish(notification)
   if (deps.push === undefined) return
   const admins = await activeAdmins(ctx.db, deps.push.access ?? ROLES_ON_ACCOUNTS)
-  await sendPushToUsers(deps.push, new Set(admins.map((row) => row.id)), notification, 'backup failed')
+  // The error can hold a path or a host name.
+  const alert = { title: notification.title, body: 'Open Philo to see why.' }
+  await sendPushToUsers(deps.push, new Set(admins.map((row) => row.id)), { notification, alert }, 'backup failed')
 }
 
 /**

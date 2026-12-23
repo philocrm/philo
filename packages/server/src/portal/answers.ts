@@ -170,7 +170,8 @@ async function alertStaff(ctx: PhiloTenantContext, leadId: number): Promise<void
     ctx.live.publish(notification)
     const push = chatPushDeps(ctx)
     if (push === undefined) return
-    await sendPushToUsers(push, 'everyone', notification, `portal ${leadId}`)
+    const alert = { title: notification.title, body: 'Open Philo to read them.' }
+    await sendPushToUsers(push, 'everyone', { notification, alert }, `portal ${leadId}`)
   } catch (error: unknown) {
     console.error(`portal answers for lead ${leadId}: alert failed`, error)
   }

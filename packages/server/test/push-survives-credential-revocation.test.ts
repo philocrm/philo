@@ -116,9 +116,8 @@ async function submitLead(
   expect(res.status).toBe(201)
 }
 
-function notification(name: string, email: string, phone: string): { title: string; body: string } {
-  return { title: `New lead: ${name}`, body: `${email} · ${phone} · Default` }
-}
+/** What every push of a new lead says — ADR-0046. */
+const NOTIFICATION = { title: 'New lead', body: 'Open Philo to see the details.' }
 
 async function waitForDelivery(sent: RecordedPush[], from: number, endpoints: string[]): Promise<RecordedPush[]> {
   let arrived: RecordedPush[] = []
@@ -167,7 +166,7 @@ describe('push subscriptions and credential revocation', () => {
     await submitLead(testApp, first)
     const before = await waitForDelivery(push.sent, 0, [ATTACKER, OWN_DEVICE, COLLEAGUE])
     for (const entry of before) {
-      expect(entry.payload).toMatchObject({ notification: notification(first.name, first.email, first.phone) })
+      expect(entry.payload).toMatchObject({ notification: NOTIFICATION })
     }
 
     const changed = await testApp.app.request(
@@ -229,7 +228,7 @@ describe('push subscriptions and credential revocation', () => {
     await submitLead(testApp, first)
     const before = await waitForDelivery(push.sent, 0, [ATTACKER, COLLEAGUE])
     for (const entry of before) {
-      expect(entry.payload).toMatchObject({ notification: notification(first.name, first.email, first.phone) })
+      expect(entry.payload).toMatchObject({ notification: NOTIFICATION })
     }
 
     const issued = await testApp.app.request(`/api/v1/users/${userId}/reset-link`, json('POST', {}, admin))
