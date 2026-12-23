@@ -453,9 +453,14 @@ async function applyMove(
   }
   let email: BulkResultItem['email'] = null
   if (planned.stageEmail !== undefined) {
-    const message = await queueStageEmail(ctx, lead.id, planned.stageEmail, actor)
-    if (message.status === 'queued') queued.push(message.id)
-    email = message.status === 'queued' ? 'sending' : 'draft'
+    try {
+      const message = await queueStageEmail(ctx, lead.id, planned.stageEmail, actor)
+      if (message.status === 'queued') queued.push(message.id)
+      email = message.status === 'queued' ? 'sending' : 'draft'
+    } catch (error: unknown) {
+      // The move is committed, so it is still announced and reported; the count of emails says one is missing.
+      console.error(`bulk move: lead ${lead.id} moved, but its stage email was not queued`, error)
+    }
   }
   await ctx.feed.publishLead(ctx.db, 'lead.stage_changed', lead.id, actor, {
     id: lead.stageId,
