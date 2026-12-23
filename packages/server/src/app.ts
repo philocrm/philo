@@ -435,7 +435,7 @@ export function createApp(options: AppOptions): Hono<AuthEnv> {
   app.use(`${API_PREFIX}/*`, auditMiddleware(options.tenant, API_PREFIX, isUserRoute))
 
   app.route(`${API_PREFIX}/audit`, createAuditRoutes({ tenant: options.tenant }))
-  app.route(`${API_PREFIX}/auth`, createAuthRoutes({ signIn: signInConfig(options) }))
+  app.route(`${API_PREFIX}/auth`, createAuthRoutes({ signIn: signInConfig(options), appUrl: options.tenant.urls.appUrl }))
   const webConfig = {
     hostScriptUrl: options.webHost?.scriptUrl ?? null,
     hostConfig: options.webHost?.config ?? {},

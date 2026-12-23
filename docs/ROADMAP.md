@@ -447,8 +447,8 @@ preview of every lead first.
 ## Phase 21: agents that react (v0.14.0)
 
 - [x] 21.1 MCP events by polling, streaming and webhooks (ADR-0043)
-- [ ] 21.2 MCP Apps: a lead card, an email to approve and a rule preview,
-      shown inside the chat
+- [x] 21.2 MCP Apps: a lead card, an email to approve and a rule preview,
+      shown inside the chat (ADR-0044)
 - [ ] 21.3 A server card, if it stays small
 
 ## Hosted modules with no core phase

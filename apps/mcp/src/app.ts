@@ -275,7 +275,8 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
     const role = auth?.extra?.['role'] as Role | undefined
     if (auth === undefined || role === undefined) throw new Error('an MCP server needs an authenticated caller')
     const onCredentialEnded = auth.extra?.['endStream'] as (() => void) | undefined
-    return createMcpServer(client(auth.token), role, await skills, { revision, onCredentialEnded })
+    const appUrl = auth.extra?.['appUrl'] as string | undefined
+    return createMcpServer(client(auth.token), role, await skills, { revision, onCredentialEnded, appUrl })
   }
 
   // 2026-07-28 traffic. Every answer is one JSON body but an event stream's.
@@ -322,7 +323,7 @@ export function createMcpApp(options: McpAppOptions): Hono<McpEnv> {
         token: bearerToken(c.req.header('authorization')) ?? '',
         clientId: '',
         scopes: [],
-        extra: { role: c.get('principal').role },
+        extra: { role: c.get('principal').role, appUrl: c.get('principal').appUrl },
       }
       // Parsed once here for both the routing and the leg that answers. A body
       // that is not JSON is 2025-era by the SDK's own routing, and that leg

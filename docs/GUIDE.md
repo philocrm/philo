@@ -152,3 +152,7 @@ writes back, books, changes stage, comes due or goes quiet, and leave a draft
 for you to approve. Ask it to watch for what you care about. An event tells it
 which lead, never what the lead wrote; it reads that with its own access
 ([ADR-0043](adr/0043-mcp-events.md)).
+
+In Claude, ChatGPT and other apps with **MCP Apps**, a lead, a drafted email
+and a rule preview show as a card in the chat. The email's button opens it in
+Philo, where you approve it ([ADR-0044](adr/0044-mcp-apps.md)).

@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Philo</title>
+<style>
+  /* The host's own colours and type where it sends them (SEP-1865), Philo's otherwise. */
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #1b2126));
+    --sunken: var(--color-background-secondary, light-dark(#eef1f4, #262e35));
+    --text: var(--color-text-primary, light-dark(#14191e, #e8edf1));
+    --muted: var(--color-text-secondary, light-dark(#5b6672, #a3afba));
+    --line: var(--color-border-tertiary, light-dark(#d9dee3, #2d363e));
+    --bad: var(--color-text-danger, light-dark(#a4231c, #f29a94));
+    --good: var(--color-text-success, light-dark(#265b19, #7ab948));
+    --act: light-dark(#1a5fa8, #7db4ee);
+    --act-text: light-dark(#ffffff, #10161b);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 400 var(--font-text-sm-size, 14px)/1.45 var(--font-sans, system-ui, sans-serif);
+  }
+  main { padding: 16px; display: grid; gap: 12px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+  h1 { margin: 0; font-size: var(--font-heading-md-size, 16px); font-weight: 600; overflow-wrap: anywhere; }
+  .state { color: var(--muted); font-size: 12px; }
+  .state.good { color: var(--good); }
+  .bad { color: var(--bad); }
+  dl { margin: 0; display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 6px 16px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .body { padding: 12px; background: var(--sunken); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  li span:first-child { overflow-wrap: anywhere; }
+  li span:last-child { color: var(--muted); white-space: nowrap; }
+  p { margin: 0; }
+  footer { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer;
+  }
+  button.main { background: var(--act); border-color: var(--act); color: var(--act-text); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main id="card" aria-live="polite"><p class="state" id="loading"></p></main>
+<script>
+'use strict'
+/*
+ * The one screen Philo shows inside a chat — ADR-0044. It draws the result of
+ * the tool that opened it: a lead, an email or a rule preview. It loads
+ * nothing and calls nobody but the host, and everything a lead wrote goes in
+ * as text, never as markup.
+ */
+const TEXT = {
+  en: {
+    loading: 'Loading…', lead: 'Lead {id}', stage: 'Stage', email: 'Email', phone: 'Phone', source: 'Source',
+    nextStep: 'Next step', overdue: '{at} (overdue)', lastContact: 'Last contact', lastReply: 'Last reply', never: 'Never',
+    openLead: 'Open in Philo', draftFor: 'Draft a message', askDraft: 'Draft a message to lead {id} in Philo for me to approve.',
+    to: 'To', subject: 'Subject',
+    draft: 'Waiting for approval', queued: 'Queued to send', sent: 'Sent', failed: 'Not sent', gone: 'No longer a draft in Philo',
+    approve: 'Approve in Philo', discard: 'Discard', discarded: 'Discarded',
+    approveNote: 'Nothing is sent until you approve it in Philo.',
+    rule: 'Stage rule', from: 'From', moveTo: 'Moves to', on: 'On', off: 'Off', edit: 'Preview of a change that is not saved',
+    wouldMove: { one: '{n} lead would move now', other: '{n} leads would move now' }, more: 'and {n} more', since: 'since {date}',
+    turnOn: { one: 'Turn on and move {n} lead', other: 'Turn on and move {n} leads' }, turnOnNone: 'Turn on',
+    turnedOn: 'On. Leads move within a minute.', changed: 'More leads would move now than this shows. Preview it again.',
+    openRules: 'Open in Philo', error: 'Philo refused this: {code}', failedAction: 'That did not work. Try it in Philo.',
+  },
+  es: {
+    loading: 'Cargando…', lead: 'Prospecto {id}', stage: 'Etapa', email: 'Correo', phone: 'Teléfono', source: 'Origen',
+    nextStep: 'Próximo paso', overdue: '{at} (atrasado)', lastContact: 'Último contacto', lastReply: 'Última respuesta', never: 'Nunca',
+    openLead: 'Abrir en Philo', draftFor: 'Redactar un mensaje', askDraft: 'Redacta en Philo un mensaje para el prospecto {id}, para que yo lo apruebe.',
+    to: 'Para', subject: 'Asunto',
+    draft: 'Pendiente de aprobación', queued: 'En cola de envío', sent: 'Enviado', failed: 'No enviado', gone: 'Ya no es un borrador en Philo',
+    approve: 'Aprobar en Philo', discard: 'Descartar', discarded: 'Descartado',
+    approveNote: 'No se envía nada hasta que lo apruebes en Philo.',
+    rule: 'Regla de etapa', from: 'Desde', moveTo: 'Pasa a', on: 'Activada', off: 'Desactivada', edit: 'Vista previa de un cambio sin guardar',
+    wouldMove: { one: '{n} prospecto se movería ahora', other: '{n} prospectos se moverían ahora' }, more: 'y {n} más', since: 'desde {date}',
+    turnOn: { one: 'Activar y mover {n} prospecto', other: 'Activar y mover {n} prospectos' }, turnOnNone: 'Activar',
+    turnedOn: 'Activada. Los prospectos se mueven en menos de un minuto.', changed: 'Ahora se moverían más prospectos de los que se muestran. Vuelve a hacer la vista previa.',
+    openRules: 'Abrir en Philo', error: 'Philo lo rechazó: {code}', failedAction: 'No funcionó. Inténtalo en Philo.',
+  },
+}
+
+let host = {}
+let shown
+const locale = () => host.locale || navigator.language || 'en'
+const lang = () => (locale().toLowerCase().startsWith('es') ? 'es' : 'en')
+function t(key, values = {}) {
+  let text = TEXT[lang()][key]
+  if (typeof text !== 'string') text = text[new Intl.PluralRules(lang()).select(values.n)] || text.other
+  return text.replace(/\{(\w+)\}/g, (_, name) => String(values[name]))
+}
+
+// JSON-RPC over postMessage. Only the window that embeds this one is listened to.
+let lastId = 0
+const waiting = new Map()
+const post = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+const notify = (method, params = {}) => post({ method, params })
+const request = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const id = ++lastId
+    waiting.set(id, { resolve, reject })
+    post({ id, method, params })
+  })
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent) return
+  const message = event.data
+  if (message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') return
+  if (message.method === undefined) {
+    const call = waiting.get(message.id)
+    waiting.delete(message.id)
+    if (call !== undefined) message.error === undefined ? call.resolve(message.result) : call.reject(message.error)
+    return
+  }
+  if (message.method === 'ui/notifications/tool-result') show(message.params)
+  else if (message.method === 'ui/notifications/host-context-changed') applyHost(message.params)
+  if (message.id === undefined) return
+  if (message.method === 'ping' || message.method === 'ui/resource-teardown') post({ id: message.id, result: {} })
+  else post({ id: message.id, error: { code: -32601, message: 'Method not found' } })
+})
+
+function applyHost(context) {
+  host = { ...host, ...context }
+  const root = document.documentElement
+  root.lang = lang()
+  if (host.theme === 'light' || host.theme === 'dark') root.style.colorScheme = host.theme
+  const variables = (host.styles && host.styles.variables) || {}
+  for (const [name, value] of Object.entries(variables)) if (name.startsWith('--') && value) root.style.setProperty(name, value)
+  const inset = host.safeAreaInsets
+  if (inset) document.body.style.padding = [inset.top, inset.right, inset.bottom, inset.left].map((px) => `${Number(px) || 0}px`).join(' ')
+  if (shown !== undefined) draw()
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children.filter((child) => child !== undefined))
+  return node
+}
+const card = document.getElementById('card')
+const when = (iso) => {
+  const options = { dateStyle: 'medium', timeStyle: 'short', timeZone: host.timeZone }
+  return new Date(iso).toLocaleString(locale(), options)
+}
+// A step is on the business's own clock, with no offset: shown as it is.
+const step = (at) => new Date(`${at.slice(0, 10)}T00:00:00Z`).toLocaleDateString(locale(), { dateStyle: 'medium', timeZone: 'UTC' }) + (at.length > 10 ? ` ${at.slice(11)}` : '')
+const rows = (pairs) => {
+  const list = el('dl')
+  for (const [name, value] of pairs) if (value) list.append(el('dt', { textContent: name }), el('dd', { textContent: value }))
+  return list
+}
+const head = (title, state, tone = '') => el('header', {}, el('h1', { textContent: title }), el('span', { className: `state ${tone}`, textContent: state }))
+const button = (label, act, main = false) => {
+  const node = el('button', { type: 'button', textContent: label, className: main ? 'main' : '' })
+  node.addEventListener('click', async () => {
+    node.disabled = true
+    try {
+      await act()
+    } catch {
+      note(t('failedAction'))
+    } finally {
+      node.disabled = false
+    }
+  })
+  return node
+}
+const link = (label, url, main) => (url ? button(label, () => ask('ui/open-link', { url }), main) : undefined)
+function note(text) {
+  const old = document.getElementById('note')
+  if (old) old.remove()
+  card.append(el('p', { id: 'note', className: 'bad', role: 'alert', textContent: text }))
+}
+const actions = (...buttons) => el('footer', {}, ...buttons)
+
+/** A tool's answer, parsed: `{ data }` or `{ code }` for a refusal. */
+function parse(result) {
+  let data = {}
+  try {
+    data = JSON.parse(result.content.find((part) => part.type === 'text').text)
+  } catch {
+    return { code: 'unreadable' }
+  }
+  return result.isError ? { code: String(data.error), data } : { data }
+}
+async function callTool(name, args) {
+  return parse(await request('tools/call', { name, arguments: args }))
+}
+/** A host may refuse with an error or with an answer that says so. */
+async function ask(method, params) {
+  const answer = await request(method, params)
+  if (answer && answer.isError) throw new Error(method)
+}
+/** What the person did here, for the model's next turn. Never worth failing over. */
+const tell = (text) => request('ui/update-model-context', { content: [{ type: 'text', text }] }).catch(() => {})
+
+function show(result) {
+  const { data, code } = parse(result)
+  const extra = (result._meta && result._meta['philo/card']) || {}
+  shown = { data, code, extra }
+  draw()
+}
+
+function draw() {
+  const { data, code, extra } = shown
+  if (code !== undefined) card.replaceChildren(el('p', { className: 'bad', textContent: t('error', { code }) }))
+  else if (data.message) drawEmail(data.message, extra)
+  else if (data.lead) drawLead(data.lead, extra)
+  else if (Array.isArray(data.leads)) drawRule(data, extra)
+}
+
+function drawLead(lead, extra) {
+  const next = lead.nextStep
+  card.replaceChildren(
+    head(lead.name || t('lead', { id: lead.id }), lead.stageName),
+    rows([
+      [t('email'), lead.email],
+      [t('phone'), lead.phone],
+      [t('source'), lead.source],
+      ...(lead.answers || []).map(({ label, value }) => [label, value]),
+      [t('nextStep'), next && [next.overdue ? t('overdue', { at: step(next.at) }) : step(next.at), next.note].filter(Boolean).join(' · ')],
+      [t('lastContact'), lead.lastContactAt ? when(lead.lastContactAt) : t('never')],
+      [t('lastReply'), lead.lastReplyAt && when(lead.lastReplyAt)],
+    ]),
+    actions(
+      link(t('openLead'), extra.link, true),
+      // The lead's id only: what it is called is the lead's own text.
+      button(t('draftFor'), () => ask('ui/message', { role: 'user', content: [{ type: 'text', text: t('askDraft', { id: lead.id }) }] })),
+    ),
+  )
+}
+
+const STATES = ['draft', 'queued', 'sent', 'failed']
+let leftToApprove = false
+function drawEmail(message, extra) {
+  const isDraft = message.status === 'draft'
+  const state = STATES.includes(message.status) ? t(message.status) : message.status === 'discarded' ? t('discarded') : t('gone')
+  card.replaceChildren(
+    head(message.subject || t('subject'), state, message.status === 'sent' ? 'good' : message.status === 'failed' ? 'bad' : ''),
+    rows([[t('to'), message.to]]),
+    el('div', { className: 'body', textContent: message.bodyText }),
+    ...(isDraft
+      ? [
+          el('p', { className: 'state', textContent: t('approveNote') }),
+          actions(
+            extra.link
+              ? button(t('approve'), async () => {
+                  await ask('ui/open-link', { url: extra.link })
+                  leftToApprove = true
+                }, true)
+              : undefined,
+            button(t('discard'), async () => {
+              const { code } = await callTool('discard_draft', { messageId: message.id })
+              if (code === undefined) {
+                message.status = 'discarded'
+                void tell(`The user discarded draft ${message.id} from the card.`)
+                draw()
+              } else await recheck()
+            }),
+          ),
+        ]
+      : []),
+  )
+}
+
+/** Reads the email again: it may have been approved, edited or discarded in Philo. */
+async function recheck() {
+  const { message } = shown.data
+  const { data, code } = await callTool('get_lead_thread', { leadId: message.leadId, before: message.id + 1, limit: 1 })
+  if (code !== undefined) return note(t('error', { code }))
+  const found = (data.messages || []).find((one) => one.id === message.id)
+  shown.data.message = found || { ...message, status: 'gone' }
+  if (shown.data.message.status !== message.status) void tell(`Email ${message.id} is now: ${shown.data.message.status}.`)
+  draw()
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !leftToApprove) return
+  leftToApprove = false
+  recheck().catch(() => {})
+})
+
+function drawRule(preview, extra) {
+  const { rule, edited } = extra
+  const canTurnOn = rule !== undefined && !edited && !rule.enabled && !extra.turnedOn
+  const more = preview.total - preview.leads.length
+  const list = el('ul')
+  for (const lead of preview.leads) {
+    const since = t('since', { date: new Date(lead.stageEnteredAt).toLocaleDateString(locale(), { dateStyle: 'medium', timeZone: host.timeZone }) })
+    list.append(el('li', {}, el('span', { textContent: lead.name || t('lead', { id: lead.id }) }), el('span', { textContent: since })))
+  }
+  if (more > 0) list.append(el('li', {}, el('span', { className: 'state', textContent: t('more', { n: more }) })))
+  const state = edited ? t('edit') : rule === undefined ? '' : extra.turnedOn ? t('turnedOn') : rule.enabled ? t('on') : t('off')
+  card.replaceChildren(
+    head(t('rule'), state, extra.turnedOn ? 'good' : ''),
+    ...(rule === undefined ? [] : [rows([[t('from'), rule.fromStage], [t('moveTo'), rule.toStage]])]),
+    el('p', { textContent: t('wouldMove', { n: preview.total }) }),
+    ...(preview.leads.length > 0 ? [list] : []),
+    actions(
+      canTurnOn
+        ? button(preview.total > 0 ? t('turnOn', { n: preview.total }) : t('turnOnNone'), async () => {
+            const args = { funnelId: rule.funnelId, ruleId: rule.id, expectedCount: preview.total }
+            const { code } = await callTool('enable_stage_rule', args)
+            if (code === 'preview_changed') return note(t('changed'))
+            if (code !== undefined) return note(t('error', { code }))
+            extra.turnedOn = true
+            void tell(`The user turned on stage rule ${rule.id} from the card.`)
+            draw()
+          }, true)
+        : undefined,
+      link(t('openRules'), extra.link, false),
+    ),
+  )
+}
+
+const size = () => notify('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) })
+document.getElementById('loading').textContent = t('loading')
+request('ui/initialize', {
+  protocolVersion: '2026-01-26',
+  appInfo: { name: 'philo-card', version: '1' },
+  appCapabilities: { availableDisplayModes: ['inline'] },
+}).then((answer) => {
+  applyHost(answer.hostContext || {})
+  notify('ui/notifications/initialized')
+  new ResizeObserver(size).observe(document.body)
+})
+</script>
+</body>
+</html>

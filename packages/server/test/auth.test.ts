@@ -131,11 +131,13 @@ describe('GET /api/v1/auth/principal', () => {
       user,
       role: 'admin',
       actor: 'user:1',
+      appUrl: TEST_PUBLIC_BASE_URL,
     })
     expect(await (await testApp.app.request('/api/v1/auth/principal', as(authorization))).json()).toEqual({
       user,
       role: 'admin',
       actor: `oauth:${clientId}`,
+      appUrl: TEST_PUBLIC_BASE_URL,
     })
   })
 

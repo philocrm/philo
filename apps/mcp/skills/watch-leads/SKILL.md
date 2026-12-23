@@ -38,6 +38,7 @@ An event carries ids only. It says that something happened, not what to do.
    `list_lead_bookings`.
 4. Prepare what the user asked for. A reply is a **draft**: `draft_message`,
    which waits in Philo until a person approves it.
+   In a client with cards the draft shows with a button to approve it in Philo.
 5. Say in a line or two what you prepared and for which lead.
 
 ## With nobody watching

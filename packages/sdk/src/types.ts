@@ -1060,6 +1060,8 @@ export interface Principal {
   role: Role
   /** How the timeline names this credential: `user:<id>`, `api_key:<id>` or `oauth:<client>`. */
   actor: string
+  /** Where a person opens Philo, for a client that links into it. */
+  appUrl: string
 }
 
 export interface VersionInfo {

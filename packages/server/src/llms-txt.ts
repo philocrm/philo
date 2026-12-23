@@ -122,6 +122,8 @@ email-leads, watch-leads and set-up-funnel. The server instructions name each on
 The server also speaks MCP events (\`events/list\`): lead.created,
 lead.stage_changed, lead.message_received, lead.booked, lead.follow_up_due and
 lead.went_quiet, by poll, stream or webhook. They carry ids, not lead details.
+In a client with MCP Apps, \`show_lead\`, \`draft_message\`, \`update_draft\` and
+\`preview_stage_rule\` show their answer to the person as a card.
 
 Call \`tools/list\` for the schemas. In outline (the funnel and stage changes,
 email and webhook tools are for admins):
@@ -628,7 +630,8 @@ connector, with exactly their authority: everything they can do in the app, you
 can do here, including the mail server settings and API keys. What you do is
 recorded on each lead's timeline as your credential, not as them.
 
-- GET /auth/principal — whose credential this is, and how the timeline names it.
+- GET /auth/principal — whose credential this is, how the timeline names it, and
+  \`appUrl\`, where a person opens Philo.
 
 ## Things that will trip you up
 

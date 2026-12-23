@@ -78,6 +78,8 @@ export function createAuthGuards(tuning: AuthTuning = {}): AuthGuards {
 }
 
 export interface AuthRoutesDeps {
+  /** Where a person opens the web app. */
+  appUrl: string
   /** What a client is told to sign in against. */
   signIn: { issuer: string; clientId: string; scope: string }
 }
@@ -99,7 +101,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
   // cheapest way for a client — the MCP app among them — to check a token
   // before relying on it.
   routes.get('/principal', (c) =>
-    c.json({ user: toUserResponse(currentUser(c)), role: principalRole(c), actor: actorOf(c) }),
+    c.json({ user: toUserResponse(currentUser(c)), role: principalRole(c), actor: actorOf(c), appUrl: deps.appUrl }),
   )
 
   return routes

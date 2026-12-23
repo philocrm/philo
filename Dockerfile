@@ -42,6 +42,8 @@ COPY --from=build /app/apps/mcp/package.json ./apps/mcp/package.json
 COPY --from=build /app/apps/mcp/dist ./apps/mcp/dist
 # The skills the MCP server serves are read from disk at startup (ADR-0025).
 COPY --from=build /app/apps/mcp/skills ./apps/mcp/skills
+# So is the card it shows inside a chat (ADR-0044).
+COPY --from=build /app/apps/mcp/views ./apps/mcp/views
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 COPY --from=build /app/apps/standalone/package.json ./apps/standalone/package.json
 COPY --from=build /app/apps/standalone/dist ./apps/standalone/dist

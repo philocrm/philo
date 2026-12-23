@@ -1237,6 +1237,11 @@ or a signed webhook. Payloads are ids, times and flags. The server keeps the
 log and the webhook subscriptions and serves both at `/api/v1/agent-events`;
 `apps/mcp` translates and stays stateless. A 2025-era client gets webhooks only.
 
+**Cards** ([ADR-0044](adr/0044-mcp-apps.md)): the MCP Apps extension.
+`show_lead`, `draft_message`, `update_draft` and `preview_stage_rule` name
+`ui://philo/card.html` (`apps/mcp/views/`), which a supporting client shows in
+the chat. The email card links into Philo to approve; it cannot approve.
+
 Alongside MCP, the server serves a public, hand-written `GET /llms.txt` —
 an agent-oriented tour of every surface (a convention carried from Ollie).
 

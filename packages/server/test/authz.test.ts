@@ -308,6 +308,7 @@ describe('roles on every credential', () => {
       user: { id: userId, email: 'user@example.com', name: 'User', role: 'user' },
       role: 'user',
       actor: `user:${userId}`,
+      appUrl: TEST_PUBLIC_BASE_URL,
     })
   })
 

@@ -60,6 +60,7 @@ import {
   type Role,
 } from '@philo/sdk'
 import { z } from 'zod'
+import { CARD_TOOL, appLink, cardExtra, emailExtra, leadCard, registerCard, ruleExtra } from './cards.ts'
 import { createEvents, serveWebhookEvents } from './events.ts'
 import { VERSION } from './version.ts'
 
@@ -69,6 +70,8 @@ export interface Serving {
   revision?: 'legacy' | 'modern' | undefined
   /** The API stopped accepting the caller's token while a stream was open. */
   onCredentialEnded?: (() => void) | undefined
+  /** Where a person opens Philo, for the links on a card. */
+  appUrl?: string | undefined
 }
 
 /**
@@ -147,10 +150,18 @@ function failure(error: string, detail?: string | undefined, extra: Readonly<Rec
  * else — the API unreachable — is a protocol failure, because there is nothing
  * the model could change in its arguments to fix it.
  */
-async function call(key: string | null, request: () => Promise<unknown>): Promise<CallToolResult> {
+async function call<T>(
+  key: string | null,
+  request: () => Promise<T>,
+  /** What the answer's card needs besides it — ADR-0044. */
+  extra?: (value: T) => Record<string, unknown> | Promise<Record<string, unknown>>,
+): Promise<CallToolResult> {
   try {
     const value = await request()
-    return json(key === null ? value : { [key]: value })
+    const answer = json(key === null ? value : { [key]: value })
+    if (extra === undefined) return answer
+    // The call succeeded; a card without its extras still shows the answer.
+    return { ...answer, ...cardExtra(await Promise.resolve(extra(value)).catch(() => ({}))) }
   } catch (error) {
     if (error instanceof ApiError) return failure(error.code === '' ? `http_${error.status}` : error.code, error.detail, error.extra)
     throw error
@@ -320,6 +331,8 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
   // The same skills for every role (ADR-0025): they are guidance, and a skill
   // about admin work says so and names tools a user's list simply lacks.
   skills?.attach(server)
+  registerCard(server)
+  const { appUrl } = serving
   if (role !== 'admin') hideAdminTools(server)
 
   server.registerTool(
@@ -482,6 +495,26 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
       annotations: { readOnlyHint: true },
     },
     (args) => call('lead', () => philo.leads.get(args.leadId)),
+  )
+
+  server.registerTool(
+    'show_lead',
+    {
+      title: 'Show a lead to the user',
+      description:
+        'Shows your user one lead as a card in the chat: contact details, stage, next step, last contact, and a ' +
+        'link into Philo. For your user to look at; to read a lead yourself use get_lead, which has everything. ' +
+        'In a client without cards, tell them what it says.',
+      inputSchema: z.object({ leadId: LEAD_ID }),
+      annotations: { readOnlyHint: true },
+      ...CARD_TOOL,
+    },
+    ({ leadId }) =>
+      call(
+        'lead',
+        async () => leadCard(philo, await philo.leads.get(leadId)),
+        () => ({ link: appLink(appUrl, `/leads/${leadId}`) }),
+      ),
   )
 
   server.registerTool(
@@ -794,8 +827,10 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
         body: z.string().min(1).max(MAX_MESSAGE_BODY_LENGTH).describe('Plain text; line breaks are kept.'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      ...CARD_TOOL,
     },
-    ({ leadId, ...message }) => call('message', () => philo.leads.sendMessage(leadId, { ...message, draft: true })),
+    ({ leadId, ...message }) =>
+      call('message', () => philo.leads.sendMessage(leadId, { ...message, draft: true }), (sent) => emailExtra(sent, appUrl)),
   )
 
   server.registerTool(
@@ -809,8 +844,10 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
         body: z.string().min(1).max(MAX_MESSAGE_BODY_LENGTH).optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      ...CARD_TOOL,
     },
-    ({ messageId, ...patch }) => call('message', () => philo.messages.updateDraft(messageId, patch)),
+    ({ messageId, ...patch }) =>
+      call('message', () => philo.messages.updateDraft(messageId, patch), (draft) => emailExtra(draft, appUrl)),
   )
 
   server.registerTool(
@@ -1705,8 +1742,10 @@ export function createMcpServer(philo: PhiloClient, role: Role, skills?: SkillsE
         'before saving it.',
       inputSchema: z.object({ funnelId: FUNNEL_ID, ruleId: RULE_ID, ...partialShape() }),
       annotations: { readOnlyHint: true },
+      ...CARD_TOOL,
     },
-    ({ funnelId, ruleId, ...draft }) => call(null, () => philo.funnels.rules.preview(funnelId, ruleId, draft)),
+    ({ funnelId, ruleId, ...draft }) =>
+      call(null, () => philo.funnels.rules.preview(funnelId, ruleId, draft), () => ruleExtra(philo, funnelId, ruleId, draft, appUrl)),
   )
 
   server.registerTool(
